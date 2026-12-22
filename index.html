@@ -25,7 +25,7 @@
 	#fulltip { position: fixed; inset: auto 16px calc(24px + env(safe-area-inset-bottom)); z-index: 12; display: none; color: #fff; background: rgba(10,18,30,.94); padding: 18px 20px; border-radius: 14px; font-size: 16px; line-height: 1.5; }
 	#fulltip ol { margin: 8px 0 14px; padding-left: 22px; }
 	#fulltip button { width: 100%; padding: 12px; border: 0; border-radius: 10px; background: #ffd479; color: #222; font-size: 16px; }
-	#rest { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 8; display: none; gap: 10px; white-space: nowrap; }
+	#rest { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 8; display: none; flex-wrap: wrap; justify-content: center; gap: 10px; width: max-content; max-width: calc(100vw - 20px); white-space: nowrap; }
 	#rest button { padding: 12px 20px; border-radius: 24px; border: 1px solid rgba(255,255,255,.35); background: rgba(10,18,30,.55); color: #fff; font: 16px system-ui, sans-serif; cursor: pointer; }
 	@media (pointer: coarse) { #rest { bottom: calc(180px + env(safe-area-inset-bottom)); } .resting #rest { bottom: calc(40px + env(safe-area-inset-bottom)); } .resting #stick, .resting #jump { visibility: hidden; } }
 	#menu { position: fixed; right: calc(16px + env(safe-area-inset-right)); top: calc(14px + env(safe-area-inset-top)); width: 48px; height: 48px; z-index: 9; padding: 0; border-radius: 50%; border: 1px solid rgba(255,240,210,.3); background: rgba(20,30,24,.5); cursor: pointer; }
@@ -38,7 +38,7 @@
 	#tiles button:hover, #tiles button:focus-visible { filter: brightness(1.15); outline: none; transform: translateY(-4px) scale(1.02); }
 	#tiles button:active { transform: scale(.97); }
 	#tiles canvas { display: block; width: 100%; height: auto; touch-action: auto; pointer-events: none; }
-	#tiles button { margin: 0 clamp(4px, .8vw, 8px); } #tiles .big { grid-column: span 10; } #tiles .small { grid-column: span 10; } #tiles .first { grid-column: 16 / span 10; }
+	#tiles button { margin: 0 clamp(4px, .8vw, 8px); } #tiles .big { grid-column: span 10; } #tiles .small { grid-column: span 10; } #tiles .first { grid-column: 11 / span 10; }
 	@media (max-width: 520px) and (orientation: portrait) { #tiles .grid { width: min(372px, calc(100vw - 18px)); row-gap: 8px; padding-top: 68px; } #tiles .big { grid-column: span 20; } #tiles .small, #tiles .first { grid-column: span 12; } }
 	#info { display: none; }
 	.tech #info { display: block; }
@@ -91,7 +91,7 @@
 <button id="full" aria-label="Vollbild"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
 <button id="menu" aria-label="Menü"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/></svg></button>
 <div id="tiles" role="dialog" aria-label="Menü"><div class="grid"></div></div>
-<div id="rest"><button></button><button style="display:none"></button></div>
+<div id="rest"><button></button><button style="display:none"></button><button style="display:none"></button></div>
 <div id="fulltip"><b>Vollbild auf dem iPhone</b><ol><li>Unten in Safari auf <b>Teilen</b> tippen (Quadrat mit Pfeil, evtl. erst auf „…“)</li><li><b>Zum Home-Bildschirm</b> wählen und hinzufügen</li><li>Waldlichtung über das neue Symbol starten</li></ol><button>Verstanden</button></div>
 <div id="hint">Ins Bild klicken, um loszulaufen<br><small>W A S D laufen · Maus umsehen · Shift rennen · E hinsetzen · M Menü</small></div>
 <script>
@@ -1352,6 +1352,8 @@ U.fireOn = uniform( 1 );
 U.fireGlow = uniform( 1 ); // Helligkeit des Feuerscheins (flackert)
 const FIRE = new THREE.Vector3( FIRE_XZ[ 0 ], terrainHeight( ...FIRE_XZ ), FIRE_XZ[ 1 ] );
 
+const fireMood = { breath: 0, k: 0, boost: 0 }; // Atemübung (0–1, wie stark sie wirkt), frisches Holz
+U.fireSize = uniform( 1 );
 const campfire = ( () => {
 	const group = new THREE.Group();
 	group.position.copy( FIRE );
@@ -1455,6 +1457,19 @@ const campfire = ( () => {
 	}
 	group.add( new THREE.Mesh( mergeGeometries( coalParts ), coalMat ) );
 
+	// Plätze für nachgelegte Scheite: liegen auf, brennen in ein paar Minuten herunter
+	const extra = [ [ 0.7, 0.5, 0.06 ], [ 2.8, 0.62, 0.05 ], [ 4.9, 0.55, 0.07 ] ].map( ( [ a, tilt, lift ] ) => {
+		logParts.length = 0;
+		split( 0.52, 0.045, g => g.rotateZ( tilt ).rotateY( - a ).translate( Math.cos( a ) * 0.13, 0.25 + lift, Math.sin( a ) * 0.13 ) );
+		const m = new THREE.Mesh( logParts[ 0 ], logMat );
+		m.castShadow = true; m.visible = false; group.add( m );
+		return { m, t: 1e9 };
+	} );
+	function feed() {
+		const e = extra.reduce( ( a, b ) => b.t > a.t ? b : a );
+		e.t = 0; fireMood.boost = Math.min( 1.3, fireMood.boost + 0.8 );
+	}
+
 	// Flächen, die sich dem Betrachter zudrehen. aF = ( x, z, Kennzahl, – ), aS2 = ( Breite, Höhe )
 	U.eye = uniform( new THREE.Vector3( 0, 1.7, 5 ) );
 	function cards( list ) {
@@ -1476,7 +1491,7 @@ const campfire = ( () => {
 		const p = uv(), id = varying( aF.z ), y = p.y, t = time.mul( id.fract().mul( 0.3 ).add( 0.9 ) );
 		const lick = sin( time.mul( 2.3 ).add( aF.z.mul( 9 ) ) ).mul( 0.5 ).add( sin( time.mul( 3.7 ).add( aF.z.mul( 5 ) ) ).mul( 0.5 ) );
 		const grow = lick.mul( 0.16 ).add( 1 ); // Zungen schießen unterschiedlich hoch
-		flameMat.positionNode = vec3( aF.x, 0.05, aF.y ).add( side.mul( positionLocal.x.mul( aS2.x ).add( positionLocal.y.mul( positionLocal.y ).mul( lick ).mul( 0.07 ) ) ) ).add( vec3( 0, positionLocal.y.mul( aS2.y ).mul( grow ), 0 ) );
+		flameMat.positionNode = vec3( aF.x, 0.05, aF.y ).add( side.mul( positionLocal.x.mul( aS2.x ).mul( U.fireSize.mul( 0.45 ).add( 0.55 ) ).add( positionLocal.y.mul( positionLocal.y ).mul( lick ).mul( 0.07 ) ) ) ).add( vec3( 0, positionLocal.y.mul( aS2.y ).mul( grow ).mul( U.fireSize ), 0 ) );
 		const sx = p.x.sub( 0.5 ).mul( 2 );
 		const swirl = mx_noise_float( vec3( sx.mul( 1.1 ).add( id.mul( 7 ) ), y.mul( 2.0 ).sub( t.mul( 1.5 ) ), t.mul( 0.35 ) ) );
 		const xx = sx.add( swirl.mul( y.mul( 0.75 ).add( 0.08 ) ) );
@@ -1535,21 +1550,27 @@ const campfire = ( () => {
 	const light = new THREE.PointLight( 0xff7d30, 0, 22, 2 );
 	light.position.set( 0, 0.6, 0 );
 	group.add( light );
-	let level = 1, goal = 1, nextGoal = 0;
+	let level = 1, goal = 1, nextGoal = 0, last = performance.now() / 1000;
 
 	function update() {
 		const on = params.campfire ? 1 : 0, t = performance.now() / 1000;
 		if ( t > nextGoal ) { goal = Math.random() < 0.12 ? 0.62 : 0.82 + Math.random() * 0.36; nextGoal = t + 0.06 + Math.random() * 0.22; }
 		level += ( goal - level ) * 0.16;
-		U.fireOn.value = on * ( 1 - 0.25 * U.rain.value );
+		const dt = Math.min( 0.1, t - last ), mood = fireMood, B = mood.k; last = t;
+		mood.boost *= Math.exp( - dt / 38 );
+		for ( const e of extra ) { e.t += dt; e.m.visible = e.t < 170; if ( e.m.visible ) { const k = 1 - 0.6 * THREE.MathUtils.smoothstep( e.t, 50, 170 ); e.m.scale.set( k, k, k ); } }
+		level += ( 1 - level ) * 0.12 * B; // beim Atmen flackert es kaum
+		const swell = THREE.MathUtils.lerp( 1, 0.3 + 1.35 * mood.breath, B ) * ( 1 + 0.5 * mood.boost );
+		U.fireSize.value = THREE.MathUtils.lerp( 1, 0.5 + 0.85 * mood.breath, B ) * ( 1 + 0.38 * mood.boost );
+		U.fireOn.value = on * ( 1 - 0.25 * U.rain.value ) * THREE.MathUtils.lerp( 1, 0.62 + 0.5 * mood.breath, B );
 		level *= 1 - 0.012 * U.rain.value;
-		U.fireGlow.value = on * level * ( 0.25 + 0.75 * U.night.value );
+		U.fireGlow.value = on * level * swell * ( 0.25 + 0.75 * U.night.value );
 		flames.visible = smoke.visible = sparks.visible = on > 0;
-		light.intensity = 9 * on * level * ( 0.3 + 0.7 * U.night.value );
+		light.intensity = 9 * on * level * swell * ( 0.3 + 0.7 * U.night.value );
 		light.position.set( Math.sin( t * 5.3 ) * 0.05 + ( level - 1 ) * 0.1, 1.0 + level * 0.15, Math.cos( t * 4.1 ) * 0.05 );
 		if ( inVR ) U.eye.value.setFromMatrixPosition( renderer.xr.getCamera().matrixWorld ); else U.eye.value.copy( camera.position );
 	}
-	return { update, position: FIRE };
+	return { update, feed, extra, position: FIRE };
 } )();
 
 // ---------------------------------------------------------------------------
@@ -1569,13 +1590,14 @@ const distant = ( () => {
 		return 1.5 * ( n0 + u * ( n1 - n0 ) + v * ( n2 + u * ( n3 - n2 ) - n0 - u * ( n1 - n0 ) ) );
 	};
 	// Gipfel: Richtung (0 = +z, 90 = +x), Höhe als Winkel von der Lichtung aus, Breite. Sie stehen, wo die Bäume Lücken lassen;
-	// bei 157° bleibt ein Sattel, dort geht die Sonne unter
-	const peaks = [ [ 204, 33, 22 ], [ 180, 26, 15 ], [ 231, 27, 17 ], [ 258, 31, 20 ], [ 292, 27, 18 ], [ 322, 34, 22 ], [ 350, 28, 16 ], [ 18, 35, 21 ], [ 52, 37, 22 ], [ 84, 34, 19 ], [ 112, 28, 16 ], [ 134, 29, 14 ] ];
+	// nur auf einer Hälfte (Mitte 250°): Sonne und Mond ziehen über die andere
+	const peaks = [ [ 204, 33, 22 ], [ 180, 26, 15 ], [ 231, 27, 17 ], [ 258, 31, 20 ], [ 292, 27, 18 ], [ 318, 31, 17 ] ];
 	const crest = Float32Array.from( { length: NA }, ( _, i ) => {
 		const a = i / NA * 360;
 		let h = 0;
 		for ( const [ p, e, w ] of peaks ) { const d = Math.abs( ( a - p + 540 ) % 360 - 180 ) / w; h += ( 300 * Math.tan( M.degToRad( e ) ) * Math.exp( - ( d ** 1.2 ) ) ) ** 4; }
-		return ( h + 98 ** 4 ) ** 0.25;
+		const side = 1 - S( Math.abs( ( a - 250 + 540 ) % 360 - 180 ), 58, 92 ); // läuft zu beiden Seiten in niedrige Waldhügel aus
+		return 24 + ( ( h + 98 ** 4 ) ** 0.25 - 24 ) * side;
 	} );
 	const Y = new Float32Array( NA * NR ), dr = ( R1 - R0 ) / ( NR - 1 ), da = Math.PI * 2 / NA;
 	for ( let i = 0; i < NA; i ++ ) {
@@ -2654,7 +2676,7 @@ function updateHands( dt ) {
 			const b = src.gamepad?.buttons || [], trig = b[ 0 ]?.value || 0, sq = b[ 1 ]?.value || 0;
 			const thumb = [ 3, 4, 5 ].some( k => b[ k ]?.touched || b[ k ]?.pressed );
 			// Daumen, Zeige-, Mittel-, Ring-, kleiner Finger: 0 = gestreckt, 1 = Faust
-			const goal = [ thumb ? 0.8 : 0.4, 0.45 + 0.5 * trig, 0.78 + 0.22 * sq, 0.8 + 0.2 * sq, 0.82 + 0.18 * sq ];
+			const goal = pastime.holding( i ) ? [ 0.75, 0.72, 0.78, 0.8, 0.82 ] : [ thumb ? 0.8 : 0.4, 0.45 + 0.5 * trig, 0.78 + 0.22 * sq, 0.8 + 0.2 * sq, 0.82 + 0.18 * sq ];
 			const k = 1 - Math.exp( - 16 * dt );
 			_wm.copy( grip.matrix ).multiply( GRIP[ src.handedness ] );
 			_wm.decompose( h.bones.wrist.position, h.bones.wrist.quaternion, _hv );
@@ -2794,6 +2816,7 @@ window.addEventListener( 'keydown', e => {
 	if ( e.code === 'Escape' ) closeScreenMenu();
 	if ( ! renderer.xr.isPresenting && e.code === 'KeyE' ) { if ( rest ) standUp(); else if ( aimed ) sitDown( aimed ); }
 	if ( ! renderer.xr.isPresenting && e.code === 'KeyQ' && rest ) switchPose();
+	if ( e.code === 'KeyF' ) pastime.act();
 	if ( e.code === 'Space' && rest && ! renderer.xr.isPresenting ) standUp();
 	else if ( e.code === 'Space' && player.onGround && ! renderer.xr.isPresenting ) { player.vy = JUMP; player.onGround = false; }
 	if ( [ 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight' ].includes( e.code ) ) e.preventDefault();
@@ -3069,15 +3092,21 @@ function spotOnRay( origin, dir, reach ) {
 }
 
 // Knöpfe am Bildschirm; beim Ausruhen verschwindet die Bedienung nach ein paar Sekunden
-const restBar = document.getElementById( 'rest' ), restBtn = restBar.children[ 0 ], poseBtn = restBar.children[ 1 ];
+const restBar = document.getElementById( 'rest' ), restBtn = restBar.children[ 0 ], poseBtn = restBar.children[ 1 ], actBtn = restBar.children[ 2 ];
+let offered = null;
+actBtn.addEventListener( 'click', () => { actBtn.blur(); pastime.act(); } );
+function refreshBar() {
+	restBtn.style.display = rest || aimed ? '' : 'none'; actBtn.style.display = offered ? '' : 'none';
+	restBar.style.display = ! inVR && ( rest || aimed || offered ) ? 'flex' : 'none';
+}
 restBtn.addEventListener( 'click', () => { restBtn.blur(); if ( rest ) standUp(); else if ( aimed ) sitDown( aimed ); } );
 poseBtn.addEventListener( 'click', () => { poseBtn.blur(); switchPose(); } );
 let lastTouched = performance.now(), aimTick = 0;
 for ( const ev of [ 'pointerdown', 'pointermove', 'keydown', 'touchstart' ] ) window.addEventListener( ev, () => { lastTouched = performance.now(); }, { capture: true, passive: true } );
 function restChanged() {
-	aimed = null;
+	aimed = offered = null;
 	const key = MOBILE ? '' : ' (E)';
-	restBar.style.display = rest && ! inVR ? 'flex' : 'none';
+	refreshBar();
 	if ( rest ) {
 		restBtn.textContent = 'Aufstehen' + key;
 		poseBtn.textContent = ( rest.pose.lie ? 'Aufsetzen' : 'Hinlegen' ) + ( MOBILE ? '' : ' (Q)' );
@@ -3088,11 +3117,14 @@ function restChanged() {
 }
 function updateRestUI() {
 	document.body.classList.toggle( 'calm', ! inVR && ( sleep.asleep || ( !! rest && performance.now() - lastTouched > 6000 ) ) );
-	if ( inVR || rest || ++ aimTick % 6 ) return;
+	if ( inVR || ++ aimTick % 6 ) return;
+	const act = pastime.offer(), text = act && pastime.offerText( act );
+	if ( text !== offered ) { offered = text; if ( text ) actBtn.textContent = text; refreshBar(); }
+	if ( rest ) return;
 	const key = transition.t >= 0 ? null : spotOnRay( camera.position, _d2.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ), 8 );
 	if ( key === aimed ) return;
 	aimed = key;
-	restBar.style.display = key ? 'flex' : 'none';
+	refreshBar();
 	if ( key ) restBtn.textContent = `${ SPOTS[ key ].name }: ${ key === 'matte' ? 'hinlegen' : 'hinsetzen' }${ MOBILE ? '' : ' (E)' }`;
 }
 const _d2 = new THREE.Vector3();
@@ -3125,6 +3157,7 @@ const _o = new THREE.Vector3();
 function updateVRRest( dt ) {
 	if ( alignIn >= 0 && ( alignIn -= dt ) < 0 && rest ) alignVR();
 	const xrCam = renderer.xr.getCamera();
+	if ( pastime.hintVR() ) { vrAim = null; labelHint = false; return; }
 	if ( rest ) {
 		if ( vrLabel.visible ) {
 			if ( ( labelLeft -= dt ) < 0 || vrMenuOpen ) vrLabel.visible = false;
@@ -3196,11 +3229,13 @@ for ( let i = 0; i < 2; i ++ ) {
 		if ( ! inVR || sleep.k > 0 || performance.now() - wokeAt < 600 ) return;
 		if ( vrMenuOpen ) { if ( tiles3D.parent && hover[ i ] ) runTile( hover[ i ] ); return; }
 		const free = !! inputs[ i ]?.hand;
+		if ( pastime.grab( i, 'trigger' ) ) return;
 		if ( rest ) { if ( ! free ) fadeTo( () => { if ( rest ) alignVR(); } ); } // mit freien Händen übers Menü, sonst löst jedes Zucken aus
 		else if ( vrAim ) sitDown( vrAim );
 		else if ( free ) pinchHand = i;
 	} );
 	c.addEventListener( 'selectend', () => {
+		if ( pastime.release( i, 'trigger' ) ) return;
 		if ( pinchHand !== i ) return;
 		pinchHand = - 1;
 		if ( ! goal.visible || rest || vrMenuOpen ) return;
@@ -4067,6 +4102,359 @@ const wild = ( () => {
 		} };
 } )();
 
+// ---------------------------------------------------------------------------
+// Ruhige Beschäftigungen: Holz nachlegen, Steine ins Wasser werfen, mit dem Feuer atmen. Nichts wird gezählt.
+//   VR: auf Holzstapel oder Kiesel zeigen (oder hinfassen), Trigger/Greiftaste/Fingerschluss halten, werfen, loslassen
+//   PC: F · Handy: Knopf
+// ---------------------------------------------------------------------------
+
+const pastime = ( () => {
+	const M = THREE.MathUtils, G = 9.8, rnd = ( a, b ) => a + Math.random() * ( b - a ), q0 = mulberry32( 909 ), q = ( a, b ) => a + ( b - a ) * q0();
+	const audio = { wood: null, land: null, plop: null, skip: null };
+	const LOG_L = 0.5;
+
+	// --- Holzstapel: Scheite mit Rinde und hellen Schnittflächen. aCut = 1 an den Enden
+	const woodMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.92 } );
+	{
+		const L = attribute( 'aCut', 'vec4' ); // Schnittfläche, Länge, Umfang, Kennzahl
+		const n = mx_noise_float( vec3( sin( L.z ).mul( 4 ), cos( L.z ).mul( 4 ), L.y.mul( 5 ).add( L.w ) ) ), bark = mix( vec3( 0.05, 0.034, 0.023 ), vec3( 0.21, 0.15, 0.1 ), smoothstep( - 0.25, 0.4, n ) );
+		const rings = sin( L.y.mul( 420 ).add( n.mul( 2 ) ) ).mul( 0.12 ).add( 0.88 );
+		woodMat.colorNode = mix( bark, vec3( 0.46, 0.31, 0.17 ).mul( rings ), L.x );
+		wetted( woodMat, 0.4, 0.5 );
+		woodMat.emissiveNode = woodMat.colorNode.mul( vec3( 1, 0.42, 0.12 ) ).mul( U.fireGlow ).mul( 0.03 );
+	}
+	function logGeo( id ) {
+		const r = q( 0.04, 0.055 ), g = new THREE.CylinderGeometry( r * 0.94, r, LOG_L * q( 0.94, 1.05 ), LOW ? 9 : 14, LOW ? 2 : 5 ).toNonIndexed(), p = g.attributes.position, nn = g.attributes.normal, A = new Float32Array( p.count * 4 );
+		for ( let i = 0; i < p.count; i ++ ) {
+			const x = p.getX( i ), y = p.getY( i ), z = p.getZ( i ), a = Math.atan2( z, x ), cut = Math.abs( nn.getY( i ) ) > 0.7 ? 1 : 0, f = 1 + 0.09 * Math.sin( a * 3 + id ) + 0.05 * Math.sin( a * 5 + id * 2 );
+			A.set( [ cut, cut ? Math.hypot( x, z ) : y, a, id ], i * 4 );
+			p.setXYZ( i, x * f + 0.008 * Math.sin( y * 8 + id ), y, z * f );
+		}
+		g.setAttribute( 'aCut', new THREE.BufferAttribute( A, 4 ) ); g.deleteAttribute( 'uv' );
+		return g;
+	}
+	const pile = V3( 0.68, 0, 0.62 ); pile.y = terrainHeight( pile.x, pile.z );
+	{
+		const parts = [];
+		for ( const [ row, n ] of [ [ 0, 5 ], [ 1, 4 ], [ 2, 3 ], [ 3, 1 ] ] ) for ( let i = 0; i < n; i ++ )
+			parts.push( logGeo( row * 7 + i ).rotateY( q( 0, 6 ) ).rotateX( Math.PI / 2 ).rotateY( q( - 0.06, 0.06 ) ).translate( ( i - ( n - 1 ) / 2 ) * 0.103, 0.045 + row * 0.088, q( - 0.025, 0.025 ) ) );
+		const m = new THREE.Mesh( mergeGeometries( parts ), woodMat );
+		m.position.copy( pile ); m.rotation.y = 0.95; m.castShadow = m.receiveShadow = true;
+		scene.add( m );
+		obstacles.push( { ax: pile.x, az: pile.z, bx: pile.x, bz: pile.z, r: 0.5 } );
+	}
+
+	// --- Kiesel: Häufchen auf dem Steg, rechts neben dem Sitzplatz
+	const stoneMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.62 } );
+	{
+		const id = attribute( 'aTone', 'float' ), n = mx_noise_float( positionGeometry.mul( 70 ) ).mul( 0.5 ).add( 0.5 );
+		stoneMat.colorNode = mix( vec3( 0.13, 0.135, 0.14 ), vec3( 0.36, 0.33, 0.29 ), id ).mul( n.mul( 0.35 ).add( 0.8 ) );
+		wetted( stoneMat, 0.4, 0.2 );
+	}
+	function stoneGeo( i ) {
+		const g = new THREE.SphereGeometry( 1, LOW ? 10 : 16, LOW ? 7 : 10 ), p = g.attributes.position, s = q( 0.026, 0.036 ), a = q( 0, 6 ), n = q( 0.75, 1 ); // rund geschliffen und flach
+		for ( let k = 0; k < p.count; k ++ ) { const f = 1 + 0.07 * Math.sin( p.getX( k ) * 2.4 + a ) + 0.05 * Math.sin( p.getZ( k ) * 3.1 + a * 2 ); p.setXYZ( k, p.getX( k ) * f * s * 1.2, p.getY( k ) * f * s * 0.42, p.getZ( k ) * f * s * n ); }
+		g.computeVertexNormals(); g.deleteAttribute( 'uv' );
+		g.setAttribute( 'aTone', new THREE.BufferAttribute( new Float32Array( p.count ).fill( ( i * 0.37 ) % 1 ), 1 ) );
+		return g;
+	}
+	const cairn = V3( DOCK.x + DOCK.dx * ( DOCK.len - 0.52 ) - DOCK.dz * 0.37, DOCK.y, DOCK.z + DOCK.dz * ( DOCK.len - 0.52 ) + DOCK.dx * 0.37 );
+	{
+		const parts = [];
+		for ( let i = 0; i < 17; i ++ ) { const a = i * 2.4, r = i < 11 ? 0.028 * Math.sqrt( i ) : 0.02 * Math.sqrt( i - 11 ); parts.push( stoneGeo( i ).rotateX( q( - 0.25, 0.25 ) ).rotateY( q( 0, 6 ) ).translate( Math.cos( a ) * r * 1.15, i < 11 ? 0.014 : 0.039, Math.sin( a ) * r * 1.15 ) ); }
+		const m = new THREE.Mesh( mergeGeometries( parts ), stoneMat );
+		m.position.copy( cairn ); m.castShadow = m.receiveShadow = true; scene.add( m );
+	}
+
+	// --- Bewegliche Stücke aus einem kleinen Vorrat
+	const things = [];
+	for ( let i = 0; i < 12; i ++ ) {
+		const wood = i < 4, mesh = new THREE.Mesh( wood ? logGeo( 40 + i ) : stoneGeo( i ), wood ? woodMat : stoneMat );
+		mesh.castShadow = wood; mesh.frustumCulled = false; mesh.position.set( 0, - 50, 0 );
+		scene.add( mesh );
+		things.push( { kind: wood ? 'holz' : 'stein', mesh, state: 'idle', t: 0, vel: V3( 0, 0, 0 ), spin: V3( 0, 0, 0 ), from: V3( 0, 0, 0 ), hand: - 1, trail: [], hops: 0 } );
+	}
+	let warm = 4; // die ersten Bilder unter der Erde mitzeichnen: Shader sind fertig, bevor man wirft
+	const take = kind => {
+		const list = things.filter( t => t.kind === kind && t.state !== 'hand' ), t = list.find( t => t.state === 'idle' ) || list.sort( ( a, b ) => b.t - a.t )[ 0 ];
+		if ( t ) { t.t = 0; t.hops = 0; t.mesh.visible = true; t.mesh.scale.setScalar( 1 ); t.trail.length = 0; }
+		return t;
+	};
+	const idle = t => { t.state = 'idle'; t.mesh.visible = false; t.hand = - 1; };
+
+	// --- Tropfen und Funken
+	const bits = ( n, size, mat ) => {
+		const m = new THREE.InstancedMesh( new THREE.SphereGeometry( size, 6, 5 ), mat, n ), list = Array.from( { length: n }, () => ( { p: V3( 0, - 50, 0 ), v: V3( 0, 0, 0 ), life: 0, full: 1 } ) ), o = new THREE.Object3D();
+		m.frustumCulled = false; m.instanceMatrix.setUsage( THREE.DynamicDrawUsage ); scene.add( m );
+		let next = 0, alive = 1;
+		return { mesh: m, list,
+			emit( p, v, life ) { const b = list[ next ++ % n ]; b.p.copy( p ); b.v.copy( v ); b.life = b.full = life; alive = 1; },
+			update( dt, g, floor ) {
+				m.visible = alive > 0 || warm > 0;
+				if ( ! m.visible ) return;
+				alive = 0;
+				list.forEach( ( b, i ) => {
+					if ( b.life > 0 ) { b.life -= dt; b.v.y -= g * dt; b.p.addScaledVector( b.v, dt ); if ( b.p.y < floor ) b.life = 0; alive ++; }
+					o.position.copy( b.p ); o.scale.setScalar( b.life > 0 ? Math.min( 1, b.life / b.full * 1.6 ) : 0.0001 ); o.updateMatrix(); m.setMatrixAt( i, o.matrix );
+				} );
+				m.instanceMatrix.needsUpdate = true;
+			} };
+	};
+	const dropMat = new THREE.MeshBasicNodeMaterial(); dropMat.colorNode = mix( U.skyLow, U.skyUp, 0.4 ).mul( 0.8 ).add( U.ambient.mul( 0.12 ) );
+	const emberMat = new THREE.MeshBasicNodeMaterial( { fog: false } ); emberMat.colorNode = vec3( 4.2, 1.35, 0.22 );
+	const drops = bits( LOW ? 26 : 44, 0.0075, dropMat ), embers = bits( LOW ? 26 : 44, 0.0055, emberMat );
+	const _p = V3( 0, 0, 0 ), _v = V3( 0, 0, 0 );
+	function splash( x, z, power, dir ) {
+		for ( let i = 0; i < 5 + power * 11; i ++ ) { const a = rnd( 0, 6.283 ), s = rnd( 0.25, 0.75 ) * power; drops.emit( _p.set( x + Math.cos( a ) * 0.03, POND.level + 0.01, z + Math.sin( a ) * 0.03 ), _v.set( Math.cos( a ) * s + dir.x * 0.12, rnd( 0.7, 2.1 ) * Math.sqrt( power ), Math.sin( a ) * s + dir.z * 0.12 ), 0.7 ); }
+	}
+
+	// --- Flug
+	const inPond = ( x, z ) => pondDist( x, z ) < - 0.05 && ! onDock( x, z );
+	function step( t, dt ) {
+		const p = t.mesh.position, v = t.vel;
+		v.y -= G * dt; p.addScaledVector( v, dt );
+		t.mesh.rotation.x += t.spin.x * dt; t.mesh.rotation.y += t.spin.y * dt; t.mesh.rotation.z += t.spin.z * dt;
+		if ( t.kind === 'holz' && v.y < 0 && p.y < FIRE.y + 0.42 && Math.hypot( p.x - FIRE.x, p.z - FIRE.z ) < 0.55 ) return intoFire( t );
+		if ( inPond( p.x, p.z ) ) {
+			if ( p.y > POND.level ) return;
+			const vh = Math.hypot( v.x, v.z );
+			p.y = POND.level;
+			if ( t.kind === 'stein' && vh > 2.3 && - v.y / vh < 0.85 && t.hops < 7 ) { // flach genug: springt übers Wasser
+				t.hops ++;
+				pond.ring( p.x, p.z, 0.65 ); splash( p.x, p.z, 0.35, v ); audio.skip?.( p, 0.75 );
+				v.x *= 0.74; v.z *= 0.74; v.y = Math.min( 1.25, Math.max( 0.72, - v.y * 0.25 ) ); t.mesh.rotation.x = t.mesh.rotation.z = 0;
+				return;
+			}
+			pond.ring( p.x, p.z, t.kind === 'holz' ? 1.6 : 1.15 ); splash( p.x, p.z, t.kind === 'holz' ? 1.3 : 0.8, v ); audio.plop?.( p, t.kind === 'holz' ? 1 : 0.6 );
+			t.state = t.kind === 'holz' ? 'float' : 'sink'; t.t = 0; v.multiplyScalar( 0.12 );
+			return;
+		}
+		const r = t.kind === 'holz' ? 0.045 : 0.014, y = walkHeight( p.x, p.z ) + r;
+		if ( p.y > y ) return;
+		p.y = y;
+		if ( v.y < - 0.9 ) audio.land?.( p, t.kind, Math.min( 1, - v.y / 5 ) );
+		const k = t.kind === 'holz' ? 0.18 : 0.32;
+		v.y = - v.y * k; v.x *= 0.55; v.z *= 0.55; t.spin.multiplyScalar( 0.35 );
+		if ( t.kind === 'holz' ) t.mesh.rotation.z = Math.PI / 2; else { t.mesh.rotation.x *= 0.3; t.mesh.rotation.z *= 0.3; }
+		if ( v.length() < 0.45 ) { t.state = 'lie'; t.t = 0; }
+	}
+	function intoFire( t ) {
+		idle( t );
+		if ( ! params.campfire ) { params.campfire = true; refreshMenus(); } // erloschenes Feuer geht wieder an
+		campfire.feed();
+		for ( let i = 0; i < ( LOW ? 20 : 38 ); i ++ ) { const a = rnd( 0, 6.283 ), r = rnd( 0, 0.22 ); embers.emit( _p.set( FIRE.x + Math.cos( a ) * r, FIRE.y + rnd( 0.15, 0.4 ), FIRE.z + Math.sin( a ) * r ), _v.set( Math.cos( a ) * rnd( 0.1, 0.6 ), rnd( 0.8, 2.6 ), Math.sin( a ) * rnd( 0.1, 0.6 ) ), rnd( 0.5, 1.7 ) ); }
+		audio.wood?.();
+	}
+	const toward = ( from, to, T, v ) => v.set( ( to.x - from.x ) / T, ( to.y - from.y ) / T + G * T / 2, ( to.z - from.z ) / T );
+	const hearth = V3( FIRE.x, FIRE.y + 0.3, FIRE.z );
+	function fling( t ) { // losgelassen: Schwung der Hand, beim Holz mit etwas Hilfe ins Feuer
+		const p = t.mesh.position, tr = t.trail, a = tr[ 0 ], b = tr.at( - 1 );
+		t.vel.set( 0, 0, 0 );
+		if ( a && b && b.t - a.t > 0.01 ) t.vel.copy( b.p ).sub( a.p ).multiplyScalar( 1.3 / ( b.t - a.t ) ).clampLength( 0, 12 );
+		if ( t.kind === 'holz' ) {
+			const h = p.y - hearth.y, T = ( t.vel.y + Math.sqrt( Math.max( 0, t.vel.y ** 2 + 2 * G * Math.max( 0, h ) ) ) ) / G, off = Math.hypot( p.x + t.vel.x * T - FIRE.x, p.z + t.vel.z * T - FIRE.z );
+			const dx = FIRE.x - p.x, dz = FIRE.z - p.z, D = Math.hypot( dx, dz ), vh = Math.hypot( t.vel.x, t.vel.z ), aim = vh > 0.7 && D < 4.5 && ( t.vel.x * dx + t.vel.z * dz ) / ( vh * D ) > 0.8; // grob in die Richtung reicht
+			if ( off < 1.3 || aim ) toward( p, hearth, M.clamp( T, 0.35 + D * 0.09, 1.2 ), t.vel );
+			t.spin.set( rnd( - 2, 2 ), rnd( - 1, 1 ), rnd( - 3, 3 ) );
+		} else t.spin.set( 0, 18, 0 );
+		t.state = 'fly'; t.t = 0; t.hand = - 1;
+	}
+
+	// --- VR: zeigen oder hinfassen, halten, werfen
+	const held = [ null, null ], by = [ null, null ];
+	const _ro = V3( 0, 0, 0 ), _rd = V3( 0, 0, 0 ), _hp = V3( 0, 0, 0 ), _hq = new THREE.Quaternion(), _hs = V3( 1, 1, 1 ), _lay = new THREE.Quaternion().setFromAxisAngle( V3( 1, 0, 0 ), Math.PI / 2 );
+	function handPose( i ) { // Ort und Drehung der greifenden Hand
+		const src = inputs[ i ], h = src && hands[ src.handedness ];
+		if ( src?.hand && h?.seen ) {
+			_hp.copy( h.bones[ 'thumb-tip' ].position ).add( h.bones[ 'index-finger-tip' ].position ).multiplyScalar( 0.5 ).applyMatrix4( rig.matrixWorld );
+			h.bones.wrist.getWorldQuaternion( _hq );
+			return true;
+		}
+		const g = renderer.xr.getControllerGrip( i );
+		if ( ! g.visible ) return false;
+		g.matrixWorld.decompose( _hp, _hq, _hs );
+		return true;
+	}
+	function pointed( i ) {
+		if ( vrMenuOpen || held[ i ] || transition.t >= 0 ) return null;
+		const c = renderer.xr.getController( i );
+		if ( ! c.visible || ! handPose( i ) ) return null;
+		_ro.setFromMatrixPosition( c.matrixWorld ); _rd.set( 0, 0, - 1 ).transformDirection( c.matrixWorld );
+		let best = null, score = 1;
+		for ( const [ kind, c0, r ] of [ [ 'holz', pile, 0.36 ], [ 'stein', cairn, 0.2 ] ] ) {
+			_p.copy( c0 ); if ( kind === 'holz' ) _p.y += 0.17;
+			const near = _hp.distanceTo( _p ) / ( r + 0.06 ), t = _p.clone().sub( _ro ).dot( _rd );
+			let s = near;
+			if ( t > 0.1 && t < 7 ) s = Math.min( s, _v.copy( _ro ).addScaledVector( _rd, t ).distanceTo( _p ) / ( r + t * 0.02 ) );
+			if ( s < score ) { score = s; best = { kind, near: near < 1, at: kind === 'holz' ? pile : cairn }; }
+		}
+		return best;
+	}
+	function grab( i, how ) {
+		if ( ! inVR || sleep.k > 0 ) return false;
+		if ( held[ i ] ) return true;
+		const a = pointed( i ), t = a && take( a.kind );
+		if ( ! t ) return false;
+		t.state = 'hand'; t.hand = i; t.from.copy( a.at ); t.from.y += a.kind === 'holz' ? 0.3 : 0.05; t.mesh.position.copy( t.from );
+		held[ i ] = t; by[ i ] = how;
+		inputs[ i ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.3, 35 );
+		return true;
+	}
+	function release( i, how ) {
+		const t = held[ i ];
+		if ( ! t || by[ i ] !== how ) return false;
+		held[ i ] = null; fling( t );
+		return true;
+	}
+	for ( let i = 0; i < 2; i ++ ) {
+		const c = renderer.xr.getController( i );
+		c.addEventListener( 'squeezestart', () => { if ( ! inputs[ i ]?.hand ) grab( i, 'griff' ); } );
+		c.addEventListener( 'squeezeend', () => release( i, 'griff' ) );
+		c.addEventListener( 'disconnected', () => { if ( held[ i ] ) { idle( held[ i ] ); held[ i ] = null; } } );
+	}
+	renderer.xr.addEventListener( 'sessionend', () => { for ( let i = 0; i < 2; i ++ ) if ( held[ i ] ) { idle( held[ i ] ); held[ i ] = null; } } );
+	renderer.xr.addEventListener( 'sessionstart', () => { warm = 4; } );
+
+	// Beschriftung am Ziel; true = der Hinweis ist gerade zu sehen
+	let labelOn = false;
+	function hintVR() {
+		const was = labelOn; labelOn = false;
+		for ( let i = 0; i < 2; i ++ ) {
+			const a = pointed( i );
+			if ( ! a ) continue;
+			_p.copy( a.at ); _p.y += a.kind === 'holz' ? 0.2 : 0.03;
+			if ( ! a.near ) beam( i, _p );
+			showVRLabel( a.kind === 'holz' ? `Feuerholz\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' }: nehmen · loslassen: werfen` : `Kiesel\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' } · flach übers Wasser werfen`, 0.05 );
+			vrLabel.position.copy( _p ); vrLabel.position.y += a.kind === 'holz' ? 0.42 : 0.3;
+			vrLabel.scale.setScalar( M.clamp( vrLabel.position.distanceTo( _head ) * 0.32, 0.4, 2 ) );
+			vrLabel.lookAt( _head );
+			return labelOn = true;
+		}
+		if ( was ) vrLabel.visible = false;
+		return false;
+	}
+
+	// --- PC und Handy: was bietet sich gerade an?
+	const _c = V3( 0, 0, 0 ), _f = V3( 0, 0, 0 );
+	let cool = 0;
+	function water() { // Blick trifft den Teich: dorthin
+		_c.copy( camera.position ); _f.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion );
+		if ( pondDist( _c.x, _c.z ) > 3 || Math.hypot( _c.x - POND.x, _c.z - POND.z ) > 7 ) return null;
+		const high = _c.y - 0.24 - POND.level, flat = Math.hypot( _f.x, _f.z );
+		if ( _f.y > - 0.3 * flat ) { // Blick übers Wasser: flach werfen, damit der Stein springt
+			for ( let s = high * 1.9; s < 7; s += 0.2 ) { const x = _c.x + _f.x / flat * s, z = _c.z + _f.z / flat * s; if ( pondDist( x, z ) < - 0.2 && ! onDock( x, z, 0.1 ) ) return Object.assign( V3( x, POND.level, z ), { flat: true } ); }
+			return null;
+		}
+		const fy = Math.min( _f.y, - 0.05 ), D = Math.min( 9, ( POND.level - _c.y ) / fy );
+		for ( let s = D; s > 1; s -= 0.25 ) { const x = _c.x + _f.x * s, z = _c.z + _f.z * s; if ( pondDist( x, z ) < - 0.35 && ! onDock( x, z, 0.1 ) ) return V3( x, POND.level, z ); }
+		return null;
+	}
+	function offer() {
+		if ( transition.t >= 0 || breath.on ) return null;
+		_c.copy( camera.position ); _f.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion );
+		if ( Math.hypot( _c.x - FIRE.x, _c.z - FIRE.z ) < 4.6 ) for ( const [ o, wide ] of [ [ hearth, 0.8 ], [ pile, 0.92 ] ] ) if ( _p.copy( o ).sub( _c ).normalize().dot( _f ) > wide ) return 'holz';
+		return water() ? 'stein' : null;
+	}
+	const offerText = k => ( k === 'stein' ? 'Stein werfen' : params.campfire ? 'Holz nachlegen' : 'Feuer anzünden' ) + ( MOBILE ? '' : ' (F)' );
+	function act() {
+		const kind = cool > 0 || inVR ? null : offer(), t = kind && take( kind );
+		if ( ! t ) return;
+		cool = 0.45;
+		const to = kind === 'stein' ? water() : hearth;
+		t.mesh.position.copy( camera.position ).addScaledVector( _f, 0.35 ).add( _p.set( Math.cos( player.yaw ) * 0.22, - 0.24, - Math.sin( player.yaw ) * 0.22 ) );
+		const d = Math.hypot( to.x - t.mesh.position.x, to.z - t.mesh.position.z );
+		toward( t.mesh.position, to, kind === 'stein' ? d / ( to.flat ? rnd( 8, 9.2 ) : 5.5 ) : 0.45 + d * 0.09, t.vel );
+		t.mesh.rotation.set( 0, player.yaw, kind === 'holz' ? Math.PI / 2 : 0 );
+		if ( kind === 'holz' ) t.spin.set( 0, 0, rnd( 2, 4 ) ); else t.spin.set( 0, 18, 0 );
+		t.state = 'fly'; t.t = 0;
+	}
+
+	// --- Atemübung: 4 Sekunden ein, 6 Sekunden aus. Das Feuer atmet vor, die Worte verschwinden nach ein paar Zügen
+	const IN = 4, OUT = 6, ROUNDS = 18;
+	const breath = { on: false, t: 0, k: 0, v: 0 };
+	const wordCanvas = Object.assign( document.createElement( 'canvas' ), { width: 1024, height: 160 } ), wordTex = new THREE.CanvasTexture( wordCanvas );
+	wordTex.colorSpace = THREE.SRGBColorSpace;
+	const word = new THREE.Mesh( new THREE.PlaneGeometry( 2.3, 2.3 * 160 / 1024 ), new THREE.MeshBasicNodeMaterial( { map: wordTex, transparent: true, depthWrite: false, fog: false, toneMapped: false } ) );
+	word.position.set( FIRE.x, FIRE.y + 1.85, FIRE.z ); word.renderOrder = 14; word.visible = false; word.material.opacity = 0; scene.add( word );
+	let said = '';
+	function say( text ) {
+		if ( text === said ) return;
+		said = text;
+		const g = wordCanvas.getContext( '2d' );
+		g.clearRect( 0, 0, 1024, 160 );
+		g.font = `400 ${ text.length > 12 ? 52 : 74 }px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+		g.shadowColor = 'rgba(20,10,4,.9)'; g.shadowBlur = 18; g.fillStyle = '#ffe3b8';
+		g.fillText( text, 512, 80 ); g.fillText( text, 512, 80 );
+		wordTex.needsUpdate = true;
+	}
+	function breathe( on ) {
+		if ( on === breath.on ) return;
+		breath.on = on;
+		if ( ! on ) return;
+		breath.t = - 6; // erst ankommen
+		if ( ! params.campfire ) { params.campfire = true; moodNow = null; refreshMenus(); }
+		const sees = rest && ! rest.pose.lie && [ SPOTS.decke, SPOTS.stamm, SPOTS.huette ].includes( rest.spot );
+		if ( ! sees ) sitDown( 'decke', 'sitzen' );
+	}
+	function updateBreath( dt ) {
+		if ( breath.on && transition.t < 0 && ( ! rest || ! params.campfire ) ) breath.on = false; // aufgestanden oder Feuer aus
+		const b = breath, cycle = IN + OUT, end = ROUNDS * cycle;
+		b.k = M.clamp( b.k + ( b.on && b.t > - 1.5 && b.t < end ? dt / 2.5 : - dt / 4 ), 0, 1 );
+		let show = 0;
+		if ( b.on && transition.t < 0 ) {
+			b.t += dt;
+			if ( b.t < 0 ) { say( 'Atme mit dem Feuer' ); show = M.smoothstep( b.t, - 5.2, - 4.2 ) * ( 1 - M.smoothstep( b.t, - 1.3, - 0.3 ) ); b.v += ( 0 - b.v ) * Math.min( 1, dt * 2 ); }
+			else if ( b.t < end ) {
+				const c = b.t % cycle, inn = c < IN, s = inn ? c / IN : ( c - IN ) / OUT, len = inn ? IN : OUT, n = Math.floor( b.t / cycle );
+				b.v = inn ? 0.5 - 0.5 * Math.cos( Math.PI * s ) : 0.5 + 0.5 * Math.cos( Math.PI * s );
+				say( inn ? 'einatmen' : 'ausatmen' );
+				show = Math.min( 1, s * len / 0.7, ( 1 - s ) * len / 0.7 ) * ( n < 4 ? 1 : Math.max( 0, 1 - ( n - 3 ) * 0.5 ) );
+			} else {
+				say( 'Bleib, solange du magst' );
+				show = M.smoothstep( b.t, end + 1, end + 2.5 ) * ( 1 - M.smoothstep( b.t, end + 7, end + 9 ) );
+				if ( b.t > end + 9 ) b.on = false;
+			}
+		}
+		fireMood.breath = b.v; fireMood.k = M.smoothstep( b.k, 0, 1 );
+		word.material.opacity += ( show * 0.85 - word.material.opacity ) * Math.min( 1, dt * 6 );
+		word.visible = word.material.opacity > 0.01 || warm > 0;
+		if ( word.visible ) word.rotation.y = Math.atan2( U.eye.value.x - word.position.x, U.eye.value.z - word.position.z );
+	}
+
+	function update( dt ) {
+		if ( sleep.asleep ) { breath.on = false; return; }
+		if ( warm > 0 && -- warm === 0 ) for ( const t of things ) if ( t.state === 'idle' ) t.mesh.visible = false;
+		cool -= dt;
+		updateBreath( dt );
+		for ( const t of things ) {
+			if ( t.state === 'idle' ) { if ( warm > 0 ) { t.mesh.visible = true; t.mesh.position.y = - 50; } continue; }
+			t.t += dt;
+			const p = t.mesh.position;
+			if ( t.state === 'hand' ) {
+				if ( ! handPose( t.hand ) ) continue;
+				const k = M.smoothstep( t.t, 0, 0.22 );
+				p.lerpVectors( t.from, _hp, k );
+				t.mesh.quaternion.copy( _hq ); if ( t.kind === 'holz' ) t.mesh.quaternion.multiply( _lay );
+				t.trail.push( { t: t.t, p: _hp.clone() } );
+				while ( t.trail.length > 2 && t.trail[ 0 ].t < t.t - 0.09 ) t.trail.shift();
+			} else if ( t.state === 'fly' ) {
+				for ( let left = Math.min( dt, 0.1 ); left > 0 && t.state === 'fly'; left -= 0.012 ) step( t, Math.min( left, 0.012 ) );
+				if ( t.t > 8 ) idle( t );
+			} else if ( t.state === 'sink' ) {
+				p.addScaledVector( t.vel, dt ); p.y -= dt * 0.35; t.mesh.scale.setScalar( Math.max( 0.01, 1 - t.t / 1.2 ) );
+				if ( t.t > 1.2 ) idle( t );
+			} else if ( t.state === 'float' ) {
+				t.vel.y = 0; t.vel.multiplyScalar( Math.exp( - dt * 0.7 ) );
+				if ( pondDist( p.x + t.vel.x * dt * 9, p.z + t.vel.z * dt * 9 ) < - 0.3 ) p.addScaledVector( t.vel, dt );
+				p.y = POND.level + 0.006 + 0.012 * Math.sin( t.t * 1.9 ) * Math.exp( - t.t * 0.15 ); t.mesh.rotation.x = Math.PI / 2; t.mesh.rotation.y = 0.05 * Math.sin( t.t * 1.3 );
+				if ( t.t > 45 ) { t.mesh.scale.setScalar( Math.max( 0.01, 1 - ( t.t - 45 ) / 2 ) ); if ( t.t > 47 ) idle( t ); }
+			} else if ( t.t > 25 ) { t.mesh.scale.setScalar( Math.max( 0.01, 1 - ( t.t - 25 ) ) ); if ( t.t > 26 ) idle( t ); }
+		}
+		drops.update( dt, G, POND.level - 0.01 ); embers.update( dt, - 0.5, - 99 );
+	}
+	return { audio, things, pile, cairn, breath, held, word, update, grab, release, hintVR, offer, offerText, act, breathe, holding: i => !! held[ i ], fling, take };
+} )();
+
 function updateHammock( dt, now ) { // schaukelt leise; in VR ruhig, sobald man darin liegt (sonst Schwindel)
 	const goal = rest?.spot === SPOTS.matte ? ( inVR ? 0 : 0.022 ) : 0.03;
 	hammock.userData.a = THREE.MathUtils.lerp( hammock.userData.a ?? 0.03, goal, Math.min( 1, dt * 2 ) );
@@ -4330,6 +4718,7 @@ const ICON = { // um den Nullpunkt, Größe etwa ±40
 	musik: g => { g.moveTo( - 14, 22 ); g.lineTo( - 14, - 24 ); g.lineTo( 26, - 32 ); g.lineTo( 26, 14 ); g.moveTo( - 14, 22 ); g.arc( - 23, 22, 9, 0, 7 ); g.moveTo( 26, 14 ); g.arc( 17, 14, 9, 0, 7 ); },
 	leiser: g => { g.moveTo( - 32, - 10 ); g.lineTo( - 16, - 10 ); g.lineTo( 2, - 26 ); g.lineTo( 2, 26 ); g.lineTo( - 16, 10 ); g.lineTo( - 32, 10 ); g.closePath(); g.moveTo( 16, 0 ); g.lineTo( 36, 0 ); },
 	lauter: g => { ICON.leiser( g ); g.moveTo( 26, - 10 ); g.lineTo( 26, 10 ); },
+	atem: g => { for ( const [ y, x, r ] of [ [ - 12, 14, 11 ], [ 4, 24, 10 ], [ 20, 6, 8 ] ] ) { g.moveTo( - 32, y ); g.lineTo( x, y ); if ( y < 20 ) g.arc( x, y - r, r, Math.PI / 2, - Math.PI * 0.8, true ); else g.arc( x, y + r, r, - Math.PI / 2, Math.PI * 0.8 ); } },
 	auf: g => { g.moveTo( 0, 32 ); g.lineTo( 0, - 30 ); g.moveTo( - 22, - 8 ); g.lineTo( 0, - 30 ); g.lineTo( 22, - 8 ); },
 	richten: g => { g.arc( 0, 0, 22, 0, 7 ); for ( const [ x, y ] of [ [ 1, 0 ], [ - 1, 0 ], [ 0, 1 ], [ 0, - 1 ] ] ) { g.moveTo( x * 13, y * 13 ); g.lineTo( x * 35, y * 35 ); } },
 	mehr: g => { for ( const [ y, x ] of [ [ - 20, 12 ], [ 0, - 12 ], [ 20, 6 ] ] ) { g.moveTo( - 32, y ); g.lineTo( x - 8, y ); g.moveTo( x + 8, y ); g.lineTo( 32, y ); g.moveTo( x + 8, y ); g.arc( x, y, 8, 0, 7 ); } },
@@ -4351,6 +4740,7 @@ const TILES = [
 	{ row: 2, icon: ICON.leiser, label: () => 'Leiser', act: () => { sound.master = Math.max( 0, Math.round( sound.master * 10 - 1 ) / 10 ); } },
 	{ row: 2, icon: ICON.lauter, label: () => `Lauter (${ Math.round( sound.master * 10 ) })`, act: () => { sound.master = Math.min( 1, Math.round( sound.master * 10 + 1 ) / 10 ); sound.on = true; } },
 	{ row: 2, icon: ICON.regen, label: () => params.rain > 0 ? 'Regen an' : 'Regen aus', on: () => params.rain > 0, act: () => { params.rain = params.rain > 0 ? 0 : 0.8; } },
+	{ row: 3, icon: ICON.atem, label: () => pastime.breath.on ? 'Atmen beenden' : 'Atemübung', on: () => pastime.breath.on, act: () => pastime.breathe( ! pastime.breath.on ), close: true },
 	{ row: 3, icon: ICON.auf, label: () => 'Aufstehen', off: () => ! rest, act: standUp, close: true },
 	{ row: 3, icon: ICON.richten, label: () => 'Ausrichten', vr: true, off: () => ! rest, act: () => fadeTo( () => { if ( rest && inVR ) alignVR(); } ), close: true },
 	{ row: 3, icon: ICON.mehr, label: () => 'Mehr', act: () => { if ( inVR ) showVRPage( vrMenuMesh ); else { closeScreenMenu(); showTech( ! document.body.classList.contains( 'tech' ) ); } } },
@@ -5233,6 +5623,30 @@ wild.audio.owl = pos => {
 	if ( sound.on ) play( sfx( 'kauz', Math.floor( Math.random() * VARIANTS.kauz ) ), owlVoice.input );
 };
 
+// --- Holz, Steine, Atem
+const tossVoice = spatial( new THREE.Vector3(), 2.6, 1.1 ), anyOf = n => sfx( n, Math.floor( Math.random() * VARIANTS[ n ] ) );
+const toss = ( pos, vol, wet ) => { tossVoice.pa.position.copy( pos ); tossVoice.setVolume( vol, wet ); return sound.on; };
+pastime.audio.plop = ( p, power ) => { if ( toss( p, sound.water * 0.75, 0.25 ) ) play( anyOf( 'platsch' ), tossVoice.input, { gain: 0.5 + 0.5 * power, rate: power > 0.8 ? rnd( 0.6, 0.75 ) : rnd( 0.95, 1.2 ) } ); };
+pastime.audio.skip = p => { if ( toss( p, sound.water * 0.75, 0.25 ) ) play( anyOf( 'plitsch' ), tossVoice.input, { gain: 0.4, rate: rnd( 1.5, 1.8 ) } ); };
+pastime.audio.land = ( p, kind, power ) => { if ( toss( p, sound.steps * 1.2, 0.1 ) ) play( anyOf( kind === 'holz' ? 'steg' : 'wiese' ), tossVoice.input, { gain: 0.3 + 0.6 * power, rate: kind === 'holz' ? rnd( 1.1, 1.3 ) : rnd( 1.3, 1.6 ) } ); };
+pastime.audio.wood = () => {
+	if ( ! sound.on || ! fire ) return;
+	const now = actx.currentTime;
+	play( anyOf( 'steg' ), fire.input, { gain: 0.8, rate: 1.25 } );
+	for ( let i = 0; i < 9; i ++ ) play( anyOf( 'knacks' ), fire.input, { t: now + 0.03 + rnd( 0, 1.1 ) ** 1.6, gain: rnd( 0.2, 0.7 ), rate: rnd( 0.6, 1.5 ) } );
+};
+let breathVoice = null;
+function updateBreathSound( now ) { // leises Strömen, das mit dem Feuer an- und abschwillt
+	const k = fireMood.k, v = fireMood.breath;
+	if ( ! breathVoice ) {
+		if ( k < 0.01 || ! sfx( 'rosa', 1 ) ) return;
+		const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8;
+		breathVoice = { f, g: bus( 0 ) }; f.connect( breathVoice.g ); play( sfx( 'rosa', 1 ), f, { loop: true, rate: 1 } );
+	}
+	breathVoice.g.gain.setTargetAtTime( 0.16 * k * v * v, now, 0.12 );
+	breathVoice.f.frequency.setTargetAtTime( 330 + 420 * v, now, 0.15 );
+}
+
 // --- Lagerfeuer: Fauchen der Flammen, feines Knistern, einzelne Knackser ---------
 let fire = null;
 function updateFire( now, dt ) {
@@ -5245,7 +5659,7 @@ function updateFire( now, dt ) {
 		fire.roar = play( sfx( 'rosa', 0 ), lp, { loop: true, gain: 0.3, rate: 0.8 } ).gain;
 		play( sfx( 'glut' ), fire.input, { loop: true, gain: 0.32 } );
 	}
-	fire.setVolume( params.campfire ? sound.fire * 1.1 : 0, 0.06 );
+	fire.setVolume( params.campfire ? sound.fire * 1.1 * ( 1 + 0.35 * fireMood.boost ) * ( 1 - 0.35 * fireMood.k ) : 0, 0.06 );
 	if ( ! params.campfire ) return;
 	fire.a += ( Math.random() - fire.a ) * Math.min( 1, dt * 9 ); // Flammen flackern hörbar
 	fire.roar.gain.setTargetAtTime( 0.18 + 0.5 * fire.a * fire.a, now, 0.05 );
@@ -5333,6 +5747,7 @@ function updateSound( dt ) {
 	updateWind( dt );
 	updateSteps();
 	updateFire( now, dt );
+	updateBreathSound( now );
 	updateBirds( now );
 	updateCrickets( now );
 	updateBrook();
@@ -5423,6 +5838,7 @@ function animate() {
 		vrLocomotion( dt );
 		body.update( dt );
 		wild.update( dt );
+		pastime.update( dt );
 		distant.update( dt );
 		updateSound( dt );
 		renderer.render( scene, camera ); // in VR direkt rendern (MSAA des XR-Framebuffers)
@@ -5430,6 +5846,7 @@ function animate() {
 		desktopMove( dt );
 		body.update( dt );
 		wild.update( dt );
+		pastime.update( dt );
 		distant.update( dt );
 		updateSound( dt );
 		pipeline.render();
@@ -5450,7 +5867,7 @@ async function bench( n = 25 ) {
 	renderer.setAnimationLoop( animate );
 	return + ms.toFixed( 1 );
 }
-window.__demo = { distant, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
