@@ -337,6 +337,15 @@ function wetted( mat, darken, gloss, where = float( 1 ) ) {
 	mat.roughnessNode = mix( mat.roughnessNode ?? float( mat.roughness ), float( gloss ), w );
 }
 
+// Schnee: bleibt liegen, wo die Fläche nach oben zeigt; Rand leicht unregelmäßig (Sinus statt Rauschen, das kostet fast nichts)
+const SNOW = vec3( 0.62, 0.67, 0.76 );
+const snowLump = p => sin( p.x.mul( 2.9 ).add( sin( p.z.mul( 2.1 ) ).mul( 1.8 ) ) ).mul( sin( p.z.mul( 3.7 ).add( sin( p.x.mul( 1.7 ) ).mul( 1.6 ) ) ) );
+function snowed( mat, amount = 1, lo = 0.4, hi = 0.75 ) {
+	const k = smoothstep( lo, hi, normalWorld.y.add( snowLump( positionWorld.mul( 2 ) ).mul( 0.1 ) ) ).mul( U.winter ).mul( amount );
+	mat.colorNode = mix( mat.colorNode, SNOW, k );
+	mat.roughnessNode = mix( mat.roughnessNode ?? float( mat.roughness ), float( 0.85 ), k );
+}
+
 // Wind als TSL-Funktion: großräumige Böen (Noise) + schnelles Flattern (Sinus)
 const windAt = Fn( ( [ p, freq ] ) => {
 	const t = time.mul( U.windSpeed );
@@ -406,6 +415,26 @@ const params = {
 };
 let noClouds = MOBILE; // in VR auf schwachen Geräten: Wolken-Shader aus
 
+// Jahreszeit: Schalter für alle Farben. Umgestellt wird während der Schwarzblende, neu gebaut werden muss nichts
+U.spring = uniform( 0 ); U.autumn = uniform( 0 ); U.winter = uniform( 0 );
+const SEASONS = { fruehling: 'Frühling', sommer: 'Sommer', herbst: 'Herbst', winter: 'Winter' };
+const season = {
+	now: 'sommer', calls: [],
+	get cold() { return this.now === 'herbst' || this.now === 'winter'; },
+	on( fn ) { this.calls.push( fn ); fn( this.now ); },
+	apply( name ) {
+		this.now = name;
+		U.spring.value = + ( name === 'fruehling' ); U.autumn.value = + ( name === 'herbst' ); U.winter.value = + ( name === 'winter' );
+		for ( const fn of this.calls ) fn( name );
+	},
+	// wie gern ein Tier zu dieser Zeit singt
+	song( kind ) { return { fruehling: { amsel: 1.3, rotkehlchen: 1.2, meise: 1.2, fink: 1.2, zilpzalp: 1.3, specht: 1.3, grille: 0 }, herbst: { amsel: 0.25, fink: 0.2, zilpzalp: 0.15, kuckuck: 0, taube: 0.6, specht: 0.7, grille: 0.35 }, winter: { amsel: 0.12, rotkehlchen: 0.7, meise: 0.6, fink: 0, zilpzalp: 0, taube: 0, specht: 0.45, kuckuck: 0, grille: 0 } }[ this.now ]?.[ kind ] ?? 1; }
+};
+{
+	let first = query.get( 'jahreszeit' )?.replace( 'ü', 'ue' );
+	try { first ||= localStorage.getItem( 'waldlichtung-jahreszeit' ); } catch { /* ohne Speicher: Sommer */ }
+	if ( SEASONS[ first ] ) season.apply( first );
+}
 U.flash = uniform( 0 ); U.flashDir = uniform( new THREE.Vector3( - 1, 0.3, 0 ).normalize() ); // Wetterleuchten
 U.breathWind = uniform( 1 ); U.breathGlow = uniform( 1 ); // Atemübung: Wind, Glühwürmchen und Sterne gehen mit
 let hemiBase = 1;
@@ -548,6 +577,7 @@ function updateSun() {
 	hemi.intensity = THREE.MathUtils.lerp( 0.32, 0.25 + 0.75 * e, dayK );
 
 	hemi.color.lerp( _c1.setRGB( 0.1, 0.13, 0.2 ).lerp( _c2.setRGB( 0.7, 0.78, 0.84 ), dayK ), wk );
+	if ( season.now === 'winter' ) hemi.groundColor.lerp( _c1.setRGB( 0.1, 0.12, 0.2 ).lerp( _c2.setRGB( 0.5, 0.56, 0.66 ), dayK ), 0.8 ); // Schnee wirft Licht zurück
 	hemiBase = hemi.intensity *= 1 + 0.6 * wk * dayK;
 
 	// Nebel: Tag bläulich, Dämmerung warm, Nacht tiefblau
@@ -588,8 +618,8 @@ function updateSun() {
 	sky.visible = nightK < 0.995 && open; // nachts völlig vom Sternenhimmel verdeckt
 
 	U.fireflyGlow.value = params.fireflies * 2.2 * nightK * ( 1 - wk );
-	fireflies.visible = nightK > 0.02 && open;
-	butterflies.visible = dayK > 0.3 && wk < 0.4;
+	fireflies.visible = nightK > 0.02 && open && ! season.cold;
+	butterflies.visible = dayK > 0.3 && wk < 0.4 && ! season.cold;
 
 	if ( shadowHelper.visible ) shadowHelper.update();
 }
@@ -675,6 +705,12 @@ function addTiles( geo, mat, half, n, pad, setup ) { // Kacheln über das Quadra
 	// Streu: feine helle/dunkle Sprenkel, im Wald stärker
 	const litter = mx_noise_float( p.mul( 7 ) ).mul( 0.55 ).add( mx_noise_float( p.mul( 19 ) ).mul( 0.45 ) );
 	let final = col.mul( n2.mul( 0.2 ).add( mix( float( 0.36 ), float( 0.6 ), inForest ) ) ).mul( litter.mul( inForest.mul( 0.7 ).add( 0.45 ) ).add( 1 ) );
+	{ // Herbst: Laub am Boden, Frühling: frischeres Grün
+		const fallen = smoothstep( 0.02, 0.22, litter ).mul( inForest.mul( 0.45 ).add( 0.45 ) );
+		final = mix( final, mix( vec3( 0.36, 0.17, 0.035 ), vec3( 0.42, 0.29, 0.06 ), smoothstep( 0.35, 0.65, n2 ) ).mul( 0.62 ), fallen.mul( U.autumn ) );
+		final = mix( final, final.mul( vec3( 1.02, 1.28, 0.9 ) ), U.spring.mul( inForest.oneMinus() ) );
+	}
+	let snowOn = float( 1 );
 	mat.roughnessNode = mix( float( 0.95 ), float( 0.8 ), path );
 	if ( wet ) { // Ufer: feuchte Erde, darunter Schlamm und Kiesel
 		const s = attribute( 'aShore', 'float' ).add( n2.sub( 0.5 ).mul( 0.35 ) );
@@ -682,9 +718,11 @@ function addTiles( geo, mat, half, n, pad, setup ) { // Kacheln über das Quadra
 		const mud = mix( vec3( 0.055, 0.042, 0.026 ), vec3( 0.17, 0.15, 0.115 ), pebble.mul( 0.75 ) ).mul( litter.mul( 0.5 ).add( 1 ) );
 		final = mix( mud, final, smoothstep( 0.02, 0.42, s ) );
 		mat.roughnessNode = mix( float( 0.5 ), float( 0.95 ), smoothstep( 0.0, 0.3, s ) );
+		snowOn = smoothstep( - 0.02, 0.14, s );
 	}
 	mat.colorNode = final;
 	wetted( mat, 0.38, 0.55 );
+	mat.colorNode = mix( mat.colorNode, SNOW.mul( n2.mul( 0.1 ).add( 0.92 ) ).mul( litter.mul( 0.05 ).add( 1 ) ), U.winter.mul( snowOn ).mul( mix( float( 1 ), smoothstep( - 0.75, - 0.2, litter ), inForest ) ) );
 	if ( ! wet ) { // Pfützen auf dem Pfad spiegeln den Himmel
 		const pud = smoothstep( 0.52, 0.62, mx_noise_float( p.mul( 0.8 ).add( 3 ) ).mul( 0.5 ).add( 0.5 ) ).mul( smoothstep( 0.6, 0.95, path ) ).mul( U.wet );
 		const fres = pow( normalize( cameraPosition.sub( positionWorld ) ).y.max( 0 ).oneMinus(), 3 ).mul( 0.85 ).add( 0.05 );
@@ -876,14 +914,17 @@ const grass = ( () => {
 	const h = uv().y;
 	const bend = h.mul( h ).mul( windAt( aWind.xy, 3.1 ) ).mul( 0.26 );
 	const give = pushAt( aWind.xy, false ).mul( h ).toVar();
-	mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ).add( give.x ), bend.mul( bend ).mul( - 0.5 ).sub( give.z ), U.windDir.y.mul( bend ).add( give.y ) ) );
+	mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ).add( give.x ), bend.mul( bend ).mul( - 0.5 ).sub( give.z ).sub( U.winter.mul( 0.17 ) ), U.windDir.y.mul( bend ).add( give.y ) ) ); // im Winter schauen nur die langen Halme aus dem Schnee
 	// Normale nach oben (beide Seiten gleich): weiches Licht, keine schwarzen Halmrückseiten mehr.
 	// Leicht zur Halmseite gekippt, damit Halme rund wirken.
 	mat.normalNode = transformNormalToView( normalize( vec3( sin( aWind.z.mul( 40 ) ).mul( 0.35 ), 1, cos( aWind.z.mul( 40 ) ).mul( 0.35 ) ) ) );
 
 	const patch = varying( mx_noise_float( aWind.xy.mul( 0.15 ) ).mul( 0.5 ).add( 0.5 ) );
 	const baseC = vec3( 0.045, 0.085, 0.016 );
-	const tipC = mix( vec3( 0.16, 0.30, 0.045 ), vec3( 0.36, 0.38, 0.10 ), patch.mul( patch ) );
+	let tipC = mix( vec3( 0.16, 0.30, 0.045 ), vec3( 0.36, 0.38, 0.10 ), patch.mul( patch ) );
+	tipC = mix( tipC, vec3( 0.17, 0.38, 0.05 ), U.spring.mul( 0.7 ) );
+	tipC = mix( tipC, mix( vec3( 0.32, 0.27, 0.07 ), vec3( 0.42, 0.27, 0.09 ), patch ), U.autumn.mul( 0.85 ) );
+	tipC = varying( mix( tipC, vec3( 0.5, 0.47, 0.4 ), U.winter ) );
 	const dry = smoothstep( 0.9, 0.97, aWind.z ); // vereinzelt trockene Halme
 	mat.colorNode = mix( mix( baseC, tipC, pow( h, 0.75 ) ), vec3( 0.42, 0.34, 0.16 ), dry.mul( h ) ).mul( aWind.z.mul( 0.5 ).add( 0.75 ) );
 	const viewDir = normalize( positionWorld.sub( cameraPosition ) );
@@ -1018,7 +1059,7 @@ const swayAt = amount => {
 };
 
 // Gemeinsames Material für Nadeln, Laub (Baum) und Farn
-function foliageMaterial( tex, dark, light, warm, flutter, tree = true, farBoost = 0.9 ) {
+function foliageMaterial( tex, dark, light, warm, flutter, tree = true, farBoost = 0.9, kind = 'nadel' ) {
 	const mat = new THREE.MeshStandardNodeMaterial( { side: THREE.DoubleSide, roughness: 0.75 } );
 	const solid = uv().x.greaterThan( 5 );
 	const tx = texture( tex, uv() );
@@ -1034,12 +1075,26 @@ function foliageMaterial( tex, dark, light, warm, flutter, tree = true, farBoost
 	// Maske; in der Ferne etwas großzügiger, sonst dünnen die Kronen durch Mip-Mapping aus
 	const dist = positionView.z.negate();
 	const alpha = select( solid, float( 1 ), tx.g.mul( smoothstep( 6, 60, dist ).mul( farBoost ).add( 1 ) ) );
-	mat.opacityNode = alpha.clamp( 0, 1 );
+	mat.opacityNode = ( kind === 'laub' || kind === 'birke' ? alpha.mul( U.winter.mul( 0.4 ).oneMinus() ) : alpha ).clamp( 0, 1 ); // im Winter lichter
 	mat.alphaTest = 0.45;
 
 	const shadeTex = select( solid, tx.r.mul( tx.g.mul( 0.75 ).add( 0.25 ) ), tx.r );
 	const base = mix( vec3( ...dark ), vec3( ...light ), shadeTex );
-	const c = mix( base, vec3( ...warm ).mul( shadeTex.add( 0.4 ) ), tx.b.mul( aRnd ).mul( 0.75 ) ).mul( aRnd.mul( 0.35 ).add( 0.82 ) );
+	let c = mix( base, vec3( ...warm ).mul( shadeTex.add( 0.4 ) ), tx.b.mul( aRnd ).mul( 0.75 ) ).mul( aRnd.mul( 0.35 ).add( 0.82 ) );
+	{ // Jahreszeiten; jeder Baum hat seinen eigenen Farbton
+		const own = varying( aRnd.mul( 5.3 ).fract() ), tone = shadeTex.mul( 0.95 ).add( 0.22 ), leafy = kind === 'laub' || kind === 'birke';
+		if ( leafy ) {
+			const gold = vec3( 0.66, 0.44, 0.05 ), red = kind === 'birke' ? vec3( 0.7, 0.4, 0.04 ) : mix( vec3( 0.6, 0.23, 0.03 ), vec3( 0.42, 0.075, 0.03 ), smoothstep( 0.6, 0.75, own ) );
+			const fall = mix( c.mul( vec3( 1.5, 1.05, 0.8 ) ), mix( gold, red, smoothstep( 0.3, 0.45, own ) ).mul( tone ).mul( tx.b.mul( 0.5 ).add( 0.7 ) ), smoothstep( 0.06, 0.14, own ) );
+			c = mix( c, fall, U.autumn );
+			c = mix( c, c.mul( vec3( 1.12, 1.25, 0.85 ) ), U.spring );
+			if ( kind === 'laub' ) c = mix( c, mix( vec3( 1, 0.86, 0.87 ), vec3( 1, 0.5, 0.64 ), smoothstep( 0.5, 0.6, own ) ).mul( tone.mul( 0.9 ).add( 0.12 ) ), U.spring.mul( step( 0.22, own ) ).mul( smoothstep( 0.1, 0.35, tx.b ).mul( 0.4 ).add( 0.6 ) ) ); // blühende Bäume
+			c = mix( c, mix( vec3( 0.2, 0.18, 0.18 ), vec3( 0.7, 0.74, 0.82 ), smoothstep( 0.1, 0.75, select( solid, float( 0.32 ), shadeTex ) ) ), U.winter ); // Raureif
+		} else {
+			if ( kind === 'farn' ) c = mix( c, vec3( 0.36, 0.18, 0.05 ).mul( tone ), max( U.autumn, U.winter ) );
+			c = mix( c, SNOW, smoothstep( 0.3, 0.85, normalWorld.y.abs().add( tx.r.mul( 0.5 ) ).sub( 0.25 ) ).mul( U.winter ).mul( 0.8 ) );
+		}
+	}
 	mat.colorNode = c.mul( aShade );
 	const viewDir = normalize( positionWorld.sub( cameraPosition ) );
 	const back = pow( max( dot( viewDir, U.sunDir ), 0 ), 3 );
@@ -1067,6 +1122,7 @@ function barkMaterial( birch, sway, lying = false ) {
 	if ( sway ) moss = max( moss, smoothstep( 1.0, 1.6, p.y.sub( attribute( 'aTree', 'vec4' ).y ).add( fine.mul( 1.6 ) ) ).oneMinus().mul( 0.7 ) );
 	mat.colorNode = mix( bark, vec3( 0.075, 0.13, 0.03 ), moss );
 	wetted( mat, 0.4, 0.55 );
+	snowed( mat, 1, lying ? 0.45 : 0.55, 0.85 );
 	return mat;
 }
 
@@ -1149,8 +1205,8 @@ const treeSpots = [];
 	}
 
 	const needleMat = foliageMaterial( needleTex, [ 0.016, 0.042, 0.02 ], [ 0.11, 0.21, 0.075 ], [ 0.11, 0.15, 0.045 ], 0.02, true, 0.15 );
-	const leafMat = foliageMaterial( leafTex, [ 0.035, 0.085, 0.015 ], [ 0.21, 0.36, 0.06 ], [ 0.33, 0.29, 0.06 ], 0.045 );
-	const birchLeafMat = foliageMaterial( leafTex, [ 0.055, 0.11, 0.02 ], [ 0.27, 0.38, 0.08 ], [ 0.48, 0.38, 0.08 ], 0.06 );
+	const leafMat = foliageMaterial( leafTex, [ 0.035, 0.085, 0.015 ], [ 0.21, 0.36, 0.06 ], [ 0.33, 0.29, 0.06 ], 0.045, true, 0.9, 'laub' );
+	const birchLeafMat = foliageMaterial( leafTex, [ 0.055, 0.11, 0.02 ], [ 0.27, 0.38, 0.08 ], [ 0.48, 0.38, 0.08 ], 0.06, true, 0.9, 'birke' );
 	const barkMat = barkMaterial( false, true ), birchMat = barkMaterial( true, true );
 
 	const tpl = {};
@@ -1289,6 +1345,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 	rockMat.colorNode = mix( stone, mix( vec3( 0.06, 0.11, 0.02 ), vec3( 0.16, 0.24, 0.05 ), speck ), moss );
 	rockMat.roughnessNode = mix( float( 0.78 ), float( 1.0 ), moss );
 	wetted( rockMat, 0.42, 0.35 );
+	snowed( rockMat );
 
 	const spots = [ [ 5, 2, 1.2 ], [ 6.2, 3.4, 0.6 ], [ - 6, 5, 0.9 ], [ 2, - 8, 1.6 ], [ - 9, - 6, 0.7 ], [ 9, - 5, 1.0 ], [ - 2, 9, 0.5 ],
 		[ 4.3, 3.2, 0.26 ], [ 3.7, - 6.9, 0.35 ], [ - 5.2, 5.9, 0.3 ], [ 8.2, - 4, 0.3 ] ];
@@ -1360,6 +1417,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 	flowers.receiveShadow = true;
 	flowers.frustumCulled = false;
 	scene.add( flowers );
+	season.on( () => { flowers.visible = ! season.cold; } );
 }
 {
 	const q0 = mulberry32( 808 ), q = ( a, b ) => a + ( b - a ) * q0();
@@ -1383,7 +1441,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 	}
 	const geo = b.build();
 	geo.setAttribute( 'aRnd', new THREE.Float32BufferAttribute( rndA, 1 ) );
-	const ferns = new THREE.Mesh( geo, foliageMaterial( fernTex, [ 0.03, 0.075, 0.015 ], [ 0.16, 0.30, 0.05 ], [ 0.26, 0.29, 0.06 ], 0.02, false ) );
+	const ferns = new THREE.Mesh( geo, foliageMaterial( fernTex, [ 0.03, 0.075, 0.015 ], [ 0.16, 0.30, 0.05 ], [ 0.26, 0.29, 0.06 ], 0.02, false, 0.9, 'farn' ) );
 	ferns.receiveShadow = true;
 	ferns.castShadow = ! LOW;
 	scene.add( ferns );
@@ -1409,6 +1467,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 		const m = new THREE.Mesh( mergeGeometries( list ), mat );
 		m.castShadow = m.receiveShadow = true;
 		scene.add( m );
+		season.on( n => { m.visible = n !== 'winter'; } );
 	}
 }
 
@@ -1783,7 +1842,7 @@ const distant = ( () => {
 	const mat = new THREE.MeshBasicNodeMaterial( { fog: false } );
 	{
 		const t = texture( tex( nor, THREE.NoColorSpace ) );
-		mat.colorNode = lit( texture( tex( col, THREE.SRGBColorSpace ) ).rgb, normalize( t.rgb.mul( 2 ).sub( 1 ) ), t.a, 1 );
+		mat.colorNode = lit( mix( texture( tex( col, THREE.SRGBColorSpace ) ).rgb, vec3( 0.66, 0.7, 0.78 ), smoothstep( - 40, 60, positionWorld.y ).mul( smoothstep( 0.35, 0.75, t.g ) ).mul( U.winter ).mul( 0.8 ) ), normalize( t.rgb.mul( 2 ).sub( 1 ) ), t.a, 1 );
 	}
 	const SECT = 6, SA = LOW ? 60 : MID ? 84 : 120, SR = LOW ? 20 : 34, meshes = [];
 	for ( let s = 0; s < SECT; s ++ ) { // in Stücken, damit nur die Blickrichtung gezeichnet wird
@@ -1890,7 +1949,7 @@ const pond = ( () => {
 	const rings = Array.from( { length: LOW ? 5 : 8 }, () => uniform( new THREE.Vector4( 0, 0, - 99, 0 ) ) );
 	const clock = uniform( 0 );
 	let ringNext = 0;
-	const ring = ( x, z, power = 1 ) => { rings[ ringNext ++ % rings.length ].value.set( x, z, clock.value, power ); };
+	const ring = ( x, z, power = 1 ) => { if ( season.now === 'winter' ) return; rings[ ringNext ++ % rings.length ].value.set( x, z, clock.value, power ); };
 
 	function waterMaterial( brook ) {
 		const m = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false } );
@@ -1924,6 +1983,7 @@ const pond = ( () => {
 			const d = g.fract().sub( 0.5 ).sub( c ), l = max( d.length(), 0.001 ), x = l.sub( age.mul( 0.3 ) );
 			slope = slope.add( d.div( l ).mul( sin( x.mul( 60 ) ).mul( x.mul( x ).mul( - 700 ).exp() ).mul( age.oneMinus().mul( age.oneMinus() ) ) ).mul( U.rain ).mul( 0.5 ).div( calm ) );
 		}
+		if ( ! brook ) slope = slope.mul( U.winter.mul( 0.97 ).oneMinus() ); // zugefroren: spiegelglatt
 		const N = normalize( vec3( slope.x.negate(), 1, slope.y.negate() ) );
 		const facing = max( dot( view.negate(), N ), 0 );
 		const R0 = view.sub( N.mul( dot( view, N ).mul( 2 ) ) ), R = normalize( vec3( R0.x, max( R0.y, 0.015 ), R0.z ) );
@@ -1944,7 +2004,7 @@ const pond = ( () => {
 		}
 		const pan = texture( panorama, vec2( atan( hit.y, hit.x ).div( 6.2832 ).add( 0.5 ), up.div( PAN_H ).clamp( 0.002, 0.998 ) ) );
 		const tree = pan.b.mul( smoothstep( PAN_H * 0.9, PAN_H, up ).oneMinus() ).mul( brook ? 0.8 : 1 );
-		const treeC = mix( vec3( 0.036, 0.058, 0.02 ).mul( pan.r.mul( 1.7 ).add( 0.1 ) ).mul( U.ambient ), U.fogColor, pan.g.mul( pan.g ).mul( 0.4 ) );
+		const treeC = mix( vec3( 0.036, 0.058, 0.02 ).mul( pan.r.mul( 1.7 ).add( 0.1 ) ).mul( U.ambient ), mix( U.fogColor, U.ambient.mul( 0.45 ), U.winter ), pan.g.mul( pan.g ).mul( 0.4 ).add( U.winter.mul( 0.35 ) ) );
 		refl = mix( refl.add( U.sunColor.mul( glint ) ), treeC, tree );
 		// Feuerschein
 		const toFire = normalize( vec3( FIRE.x, 0.45, FIRE.z ).sub( positionWorld ) );
@@ -1956,7 +2016,16 @@ const pond = ( () => {
 		const under = deep.mul( fresnel.oneMinus() ), alpha = fresnel.add( under );
 		const col = refl.mul( fresnel ).add( body.mul( under ) ).div( alpha );
 		m.colorNode = mix( col, vec3( 0.42, 0.46, 0.46 ).mul( U.ambient ), foam );
-		m.opacityNode = max( alpha, foam ).mul( smoothstep( 0.0, 0.025, depth ) ).mul( brook ? attribute( 'aEnd', 'float' ) : float( 1 ) ).clamp( 0, 1 );
+		let cover = max( alpha, foam );
+		if ( ! brook ) { // Eis: milchig-blau, feine Risse, vom Rand her verschneit
+			const warp = sin( p.y.mul( 1.7 ).add( 0.6 ) ).mul( 0.9 ).add( sin( p.x.mul( 4.3 ).add( p.y.mul( 3.1 ) ) ).mul( 0.16 ) ), line = ( v, w ) => smoothstep( 0, w, v.abs() ).oneMinus();
+			const crack = max( line( sin( p.x.mul( 1.9 ).add( warp ) ), 0.03 ), line( sin( p.y.mul( 2.3 ).sub( p.x.mul( 1.1 ) ).add( warp.mul( 1.3 ) ) ), 0.025 ).mul( 0.7 ) );
+			const dust = smoothstep( 0.1, 0.75, snowLump( vec3( p.x, 0, p.y ).mul( 0.8 ) ).mul( 0.35 ).add( smoothstep( 0.03, 0.32, depth ).oneMinus() ) );
+			const ice = refl.mul( fresnel.mul( 0.75 ).add( 0.12 ) ).add( vec3( 0.17, 0.26, 0.32 ).add( crack.mul( 0.16 ) ).mul( U.ambient ).mul( 0.62 ) );
+			m.colorNode = mix( m.colorNode, mix( ice, SNOW.mul( U.ambient ).mul( 0.95 ), dust ), U.winter );
+			cover = mix( cover, float( 1 ), U.winter );
+		}
+		m.opacityNode = cover.mul( smoothstep( 0.0, 0.025, depth ) ).mul( brook ? attribute( 'aEnd', 'float' ) : float( 1 ) ).clamp( 0, 1 );
 		return m;
 	}
 
@@ -2061,7 +2130,8 @@ const pond = ( () => {
 		g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) );
 		g.setAttribute( 'color', new THREE.Float32BufferAttribute( C, 3 ) );
 		g.setAttribute( 'aWind', new THREE.Float32BufferAttribute( W, 3 ) );
-		const mat = new THREE.MeshStandardNodeMaterial( { vertexColors: true, roughness: 0.75, side: THREE.DoubleSide } );
+		const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.75, side: THREE.DoubleSide } );
+		{ const c = attribute( 'color', 'vec3' ); mat.colorNode = mix( c, vec3( 0.36, 0.27, 0.13 ).mul( c.g.mul( 3.2 ).add( 0.25 ) ), max( U.autumn.mul( 0.75 ), U.winter ) ); }
 		const aw = attribute( 'aWind', 'vec3' ), bend = aw.z.mul( aw.z ).mul( windAt( aw.xy, 2.1 ) ).mul( 0.2 );
 		const give = pushAt( aw.xy, true ).mul( smoothstep( 0, 0.75, aw.z ) );
 		mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ).add( give.x ), bend.mul( bend ).mul( - 0.4 ).sub( give.z ), U.windDir.y.mul( bend ).add( give.y ) ) );
@@ -2118,6 +2188,7 @@ const pond = ( () => {
 		const m = new THREE.Mesh( g, mat );
 		m.receiveShadow = true;
 		scene.add( m );
+		season.on( n => { m.visible = n !== 'winter'; } );
 	}
 
 	// --- Steg aus verwitterten Brettern
@@ -2137,6 +2208,7 @@ const pond = ( () => {
 		const wet = smoothstep( WL - 0.02, WL + 0.12, positionWorld.y );
 		mat.colorNode = mix( vec3( 0.085, 0.066, 0.046 ), vec3( 0.27, 0.235, 0.185 ), grain.mul( 0.7 ).add( blot.mul( 0.3 ) ) ).mul( attribute( 'aTone', 'float' ) ).mul( wet.mul( 0.65 ).add( 0.35 ) );
 		wetted( mat, 0.42, 0.3 );
+		snowed( mat, blot.mul( 1.4 ).clamp( 0, 1 ) );
 		const m = new THREE.Mesh( mergeGeometries( parts ), mat );
 		m.position.set( DOCK.x, DOCK.y, DOCK.z );
 		m.rotation.y = Math.atan2( DOCK.dx, DOCK.dz ); // lokale z-Achse zeigt aufs Wasser
@@ -2248,8 +2320,10 @@ const frogs = ( () => {
 	}
 	const eye = new THREE.Vector3();
 	let chorus = false, chorusT = 3;
+	season.on( () => { for ( const f of list ) f.group.scale.setScalar( season.cold ? 0.0001 : 1 ); } ); // Winterruhe
 	function update( dt ) {
 		pond.clock.value += dt;
+		if ( season.cold ) return;
 		eye.setFromMatrixPosition( inVR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld );
 		// Chor: einer fängt an, die anderen fallen ein, dann ist wieder Ruhe
 		const dusk = 1 - THREE.MathUtils.smoothstep( params.sunElevation, - 4, 9 ), many = params.frogs;
@@ -2514,6 +2588,7 @@ const hammock = ( () => {
 	const moss = smoothstep( 0.5, 0.72, mx_noise_float( positionLocal.mul( 2.3 ) ).mul( 0.5 ).add( 0.5 ).add( grain.mul( 0.2 ).sub( 0.08 ) ) );
 	roofMat.colorNode = mix( mix( vec3( 0.075, 0.063, 0.052 ), vec3( 0.24, 0.215, 0.18 ), grain.mul( 0.7 ).add( blot.mul( 0.3 ) ) ).mul( G.w ), vec3( 0.075, 0.12, 0.03 ), moss.mul( 0.85 ) );
 	wetted( roofMat, 0.42, 0.32 );
+	snowed( roofMat, 1, 0.3, 0.6 );
 	for ( const [ list, mat ] of [ [ wood, woodMat ], [ roof, roofMat ] ] ) {
 		const m = new THREE.Mesh( mergeGeometries( list ), mat );
 		m.castShadow = m.receiveShadow = true;
@@ -3548,7 +3623,8 @@ const rain = ( () => {
 
 	const toward = ( v, goal, step ) => v < goal ? Math.min( goal, v + step ) : Math.max( goal, v - step );
 	function apply() {
-		drops.visible = U.rain.value > 0.005;
+		if ( season.now === 'winter' ) { U.wet.value = U.drip.value = 0; } // es schneit (siehe falling)
+		drops.visible = U.rain.value > 0.005 && season.now !== 'winter';
 		splashes.visible = drops.visible || U.drip.value > 0.01;
 		drips.visible = U.drip.value > 0.01;
 	}
@@ -4362,7 +4438,7 @@ const pastime = ( () => {
 	}
 
 	// --- Flug
-	const inPond = ( x, z ) => pondDist( x, z ) < - 0.05 && ! onDock( x, z );
+	const inPond = ( x, z ) => season.now !== 'winter' && pondDist( x, z ) < - 0.05 && ! onDock( x, z );
 	function step( t, dt ) {
 		const p = t.mesh.position, v = t.vel;
 		v.y -= G * dt; p.addScaledVector( v, dt );
@@ -4382,12 +4458,12 @@ const pastime = ( () => {
 			t.state = t.kind === 'holz' ? 'float' : 'sink'; t.t = 0; v.multiplyScalar( 0.12 );
 			return;
 		}
-		const r = t.kind === 'holz' ? 0.045 : 0.014, y = walkHeight( p.x, p.z ) + r;
+		const r = t.kind === 'holz' ? 0.045 : 0.014, ice = season.now === 'winter' && pondDist( p.x, p.z ) < - 0.02 && ! onDock( p.x, p.z ), y = ( ice ? POND.level : walkHeight( p.x, p.z ) ) + r;
 		if ( p.y > y ) return;
 		p.y = y;
-		if ( v.y < - 0.9 ) audio.land?.( p, t.kind, Math.min( 1, - v.y / 5 ) );
+		if ( v.y < - 0.9 ) audio.land?.( p, ice ? 'eis' : t.kind, Math.min( 1, - v.y / 5 ) );
 		const k = t.kind === 'holz' ? 0.18 : 0.32;
-		v.y = - v.y * k; v.x *= 0.55; v.z *= 0.55; t.spin.multiplyScalar( 0.35 );
+		v.y = - v.y * k; v.x *= ice ? 0.93 : 0.55; v.z *= ice ? 0.93 : 0.55; t.spin.multiplyScalar( 0.35 );
 		if ( t.kind === 'holz' ) t.mesh.rotation.z = Math.PI / 2; else { t.mesh.rotation.x *= 0.3; t.mesh.rotation.z *= 0.3; }
 		if ( v.length() < 0.45 ) { t.state = 'lie'; t.t = 0; }
 	}
@@ -4731,17 +4807,17 @@ const ritual = ( () => {
 				any = true; b.t += dt;
 				if ( b.state === 'float' ) {
 					// ganz langsame Strömung: erst weg vom Steg, dann im weiten Bogen über den Teich; Laternen stupsen sich nur sanft
-					const dx = b.p.x - POND.x, dz = b.p.z - POND.z, l = Math.hypot( dx, dz ) || 1, away = Math.exp( - b.t / 45 ), rim = Math.max( 0, pondDist( b.p.x, b.p.z ) + 0.75 ), s = 0.036;
+					const dx = b.p.x - POND.x, dz = b.p.z - POND.z, l = Math.hypot( dx, dz ) || 1, away = Math.exp( - b.t / 45 ), rim = Math.max( 0, pondDist( b.p.x, b.p.z ) + 0.75 ), s = season.now === 'winter' ? 0 : 0.036; // auf dem Eis bleibt sie stehen
 					let ax = DOCK.dx * away - dz / l * ( 1 - away ), az = DOCK.dz * away + dx / l * ( 1 - away ); ax -= dx / l * rim * 2.4; az -= dz / l * rim * 2.4;
 					ax += Math.sin( b.t * 0.13 + i * 2 ) * 0.4 + U.windDir.value.x * 0.2; az += Math.cos( b.t * 0.11 + i ) * 0.4 + U.windDir.value.y * 0.2;
 					if ( b.t > 8 ) { const u = ( b.p.x - DOCK.x ) * DOCK.dx + ( b.p.z - DOCK.z ) * DOCK.dz, v = ( b.p.z - DOCK.z ) * DOCK.dx - ( b.p.x - DOCK.x ) * DOCK.dz; if ( u < DOCK.len + 0.45 && Math.abs( v ) < DOCK.half + 0.35 ) { ax += DOCK.dx * 2; az += DOCK.dz * 2; } }
 					for ( const o of boats ) if ( o !== b && o.state === 'float' ) { const ex = b.p.x - o.p.x, ez = b.p.z - o.p.z, d = Math.hypot( ex, ez ); if ( d < 0.42 && d > 0.001 ) { ax += ex / d * ( 0.42 - d ) * 14; az += ez / d * ( 0.42 - d ) * 14; } }
 					const f = 1 - Math.exp( - dt * 0.7 ); b.v.x += ( ax * s - b.v.x ) * f; b.v.z += ( az * s - b.v.z ) * f; b.p.addScaledVector( b.v, dt );
-					b.spin += ( Math.sin( b.t * 0.07 + i ) * 0.06 - b.spin ) * f; b.yaw += b.spin * dt; b.p.y = POND.level - 0.004 + 0.003 * Math.sin( b.t * 1.3 + i );
+					b.spin += ( Math.sin( b.t * 0.07 + i ) * 0.06 - b.spin ) * f; b.yaw += b.spin * dt; b.p.y = s ? POND.level - 0.004 + 0.003 * Math.sin( b.t * 1.3 + i ) : POND.level + 0.002; if ( ! s ) b.v.set( 0, 0, 0 );
 					if ( b.t > 540 ) b.k = Math.max( 0, 1 - ( b.t - 540 ) / 6 ); if ( b.k <= 0 ) b.state = 'off';
 				} else if ( b.state === 'glide' ) { // aus der Hand aufs Wasser
 					const k = Math.min( 1, b.t / b.T ), e = M.smootherstep( k, 0, 1 ); b.p.lerpVectors( b.from, b.to, e ); b.p.y += Math.sin( Math.PI * k ) * 0.06;
-					if ( k >= 1 ) { b.state = 'float'; b.t = 0; b.v.set( DOCK.dx * 0.1, 0, DOCK.dz * 0.1 ); pond.ring( b.p.x, b.p.z, 0.7 ); audio.set?.( b.p, true ); }
+					if ( k >= 1 ) { b.state = 'float'; b.t = 0; b.v.set( DOCK.dx * 0.1, 0, DOCK.dz * 0.1 ); pond.ring( b.p.x, b.p.z, 0.7 ); audio.set?.( b.p, season.now !== 'winter' ); }
 				} else if ( b.state === 'back' ) { b.k -= dt * 2.5; if ( b.k <= 0 ) b.state = 'off'; }
 				if ( b.state !== 'back' && b.state !== 'float' ) b.k = Math.min( 1, b.k + dt * 3 );
 			}
@@ -4793,7 +4869,7 @@ const ritual = ( () => {
 		{ id: 'stock', at: at( - 0.05, 0.05, 0.15 ), r: 0.085, up: 0.2, label: () => say( 'Marshmallow', 'über die Glut halten, dann essen' ), go() { if ( ! params.campfire ) { params.campfire = true; refreshMenus(); } fresh(); } }
 	] ) pastime.extras.push( { ...x, free: () => st[ x.id ].where === 'tisch' && transition.t < 0, take( i ) { x.go?.(); pick( x.id, i ); }, drop: () => home( x.id ) } );
 	const inHand = [ null, null ];
-	pastime.extras.push( { id: 'laterne', at: spare.clone().setY( spare.y + 0.18 ), r: 0.17, up: 0.28, free: () => true, label: () => say( 'Wasserlaterne', 'aufs Wasser setzen' ),
+	pastime.extras.push( { id: 'laterne', at: spare.clone().setY( spare.y + 0.18 ), r: 0.17, up: 0.28, free: () => true, label: () => say( 'Wasserlaterne', season.now === 'winter' ? 'aufs Eis stellen' : 'aufs Wasser setzen' ),
 		take( i ) { inHand[ i ] = lantern( spare ); }, drop( i ) { const b = inHand[ i ]; inHand[ i ] = null; if ( b ) launch( b, b.p.x, b.p.z ); } } );
 	const fresh = () => { toast.value = 0; glow.value = 0; eaten = 0; marsh.scale.setScalar( 1 ); };
 
@@ -4808,7 +4884,7 @@ const ritual = ( () => {
 			if ( close( tray, 2.6 ) && looks( tray, 0.9 ) ) return looks( at( - 0.05, 0, 0.15 ), 0.992 ) ? 'marshmallow' : 'tee';
 			return close( spare, 1.9 ) && looks( spare, 0.9 ) ? 'laterne' : null;
 		},
-		text: k => ( { tee: 'Tee einschenken', 'tee-trinken': 'Einen Schluck trinken', 'tasse-ab': 'Tasse abstellen', marshmallow: 'Marshmallow rösten', essen: `Essen: ${ taste() }`, 'stock-ab': 'Stock weglegen', laterne: 'Laterne anzünden', 'laterne-los': 'Aufs Wasser setzen' } )[ k ],
+		text: k => ( { tee: 'Tee einschenken', 'tee-trinken': 'Einen Schluck trinken', 'tasse-ab': 'Tasse abstellen', marshmallow: 'Marshmallow rösten', essen: `Essen: ${ taste() }`, 'stock-ab': 'Stock weglegen', laterne: 'Laterne anzünden', 'laterne-los': season.now === 'winter' ? 'Aufs Eis stellen' : 'Aufs Wasser setzen' } )[ k ],
 		act( k ) {
 			if ( k === 'tee' ) { mine = 'tasse'; brew.want = true; }
 			else if ( k === 'tee-trinken' ) brew.sipT = 0;
@@ -4955,7 +5031,7 @@ const touch = ( () => {
 	const reedHere = ( x, y, z ) => y < POND.level + 1.25 && y > POND.level - 0.1 && pond.reeds.some( r => ( r.x - x ) ** 2 + ( r.z - z ) ** 2 < 0.13 );
 	const surface = ( x, z ) => { // Wasserspiegel oder null
 		if ( onDock( x, z ) ) return null;
-		if ( pondDist( x, z ) < - 0.03 ) return { y: POND.level, brook: false };
+		if ( pondDist( x, z ) < - 0.03 ) return season.now === 'winter' ? null : { y: POND.level, brook: false };
 		const b = brookDist( x, z );
 		return b.s < - 0.03 ? { y: b.y, brook: true } : null;
 	};
@@ -5013,7 +5089,7 @@ const touch = ( () => {
 		}
 
 		// Regentropfen auf der Hand
-		if ( U.rain.value > 0.05 && ! ( onShelter( _p.x, _p.z, 0.3 ) && _p.y < SHELTER.ridgeY + SHELTER.y ) && ( st.rainT -= dt ) < 0 ) { st.rainT = rnd( 0.08, 0.5 ) / U.rain.value; buzz( i, rnd( 0.04, 0.16 ), 9 ); }
+		if ( U.rain.value > 0.05 && season.now !== 'winter' && ! ( onShelter( _p.x, _p.z, 0.3 ) && _p.y < SHELTER.ridgeY + SHELTER.y ) && ( st.rainT -= dt ) < 0 ) { st.rainT = rnd( 0.08, 0.5 ) / U.rain.value; buzz( i, rnd( 0.04, 0.16 ), 9 ); }
 	}
 
 	const mark = V(); let next = 4;
@@ -5045,6 +5121,71 @@ const touch = ( () => {
 	return { opts, audio, slots, state, grassHere, reedHere, surface, buzz,
 		set( on ) { opts.buzz = on; try { localStorage.setItem( 'waldlichtung-vibration', on ? 'an' : 'aus' ); } catch { /* Speicher gesperrt */ } },
 		update( dt ) { if ( sleep.asleep ) return; hand( 0, dt ); hand( 1, dt ); legs( dt ); } };
+} )();
+
+// ---------------------------------------------------------------------------
+// Was durch die Luft kommt: Blütenblätter im Frühling, bunte Blätter im Herbst, Schneeflocken im Winter.
+//   Ein Kasten wandert mit dem Betrachter; dazu liegen Blütenblätter bzw. Laub auf der Wiese.
+// ---------------------------------------------------------------------------
+
+const falling = ( () => {
+	const q0 = mulberry32( 1212 ), N = LOW ? 2400 : MID ? 3600 : 5200, B = 18, H = 9, amount = uniform( 0 );
+	const quads = ( n, fn ) => {
+		const g = new THREE.BufferGeometry(), P = [], A = [], I = [];
+		for ( let i = 0; i < n; i ++ ) { const v = fn( i ); if ( ! v ) continue; const b = P.length / 3; for ( const [ x, y ] of [ [ - 1, - 1 ], [ 1, - 1 ], [ - 1, 1 ], [ 1, 1 ] ] ) { P.push( x, y, 0 ); A.push( ...v ); } I.push( b, b + 1, b + 2, b + 2, b + 1, b + 3 ); }
+		g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'aR', new THREE.Float32BufferAttribute( A, 4 ) ); g.setIndex( I );
+		return g;
+	};
+	const corner = varying( positionGeometry.xy ), a = attribute( 'aR', 'vec4' ), wrap = ( v, m ) => v.sub( v.div( m ).floor().mul( m ) );
+	const T = uniform( 0 ), petal = vec3( 0.86, 0.62, 0.68 ), light = U.ambient.mul( 0.72 ).add( U.sunColor.mul( 0.2 ) );
+	const leafC = k => mix( mix( vec3( 0.6, 0.38, 0.05 ), vec3( 0.55, 0.19, 0.03 ), smoothstep( 0.3, 0.4, k ) ), mix( vec3( 0.36, 0.06, 0.025 ), vec3( 0.24, 0.13, 0.06 ), smoothstep( 0.8, 0.85, k ) ), smoothstep( 0.6, 0.7, k ) );
+	const outline = ( mat, tone ) => { // Umriss: Flocke rund und weich, Blatt spitz zulaufend
+		const l = corner.length(), leaf = corner.x.abs().sub( corner.y.oneMinus().mul( corner.y.add( 1.05 ) ).max( 0 ).sqrt().mul( 0.62 ) );
+		mat.opacityNode = mix( step( leaf, 0 ), smoothstep( 0.25, 1, l ).oneMinus().mul( 0.9 ), U.winter );
+		mat.colorNode = mix( mix( petal, leafC( tone ), U.autumn ).mul( corner.x.abs().mul( 6 ).clamp( 0, 1 ).mul( 0.2 ).add( 0.8 ) ), vec3( 1.5, 1.53, 1.6 ), U.winter ).mul( light );
+	};
+	const mat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide } );
+	{
+		const speed = mix( mix( float( 0.45 ), float( 0.7 ), U.autumn ), float( 0.8 ), U.winter ).mul( a.w.mul( 0.5 ).add( 0.75 ) );
+		const base = U.eye.y.sub( 3 ), y = wrap( a.y.mul( H ).sub( T.mul( speed ) ).sub( base ), H ).add( base ), sw = a.w.mul( 40 ).add( T.mul( a.x.add( 0.7 ) ) );
+		const xz = wrap( a.xz.mul( B ).add( U.windDir.mul( T.mul( 0.35 ) ) ).add( vec2( sin( sw ), cos( sw.mul( 0.8 ) ) ).mul( 0.35 ) ).sub( U.eye.xz ).add( B / 2 ), B ).sub( B / 2 );
+		const c = vec3( xz.x.add( U.eye.x ), y, xz.y.add( U.eye.z ) ), d = xz.length(), o = c.xz.sub( vec2( SHELTER.x, SHELTER.z ) );
+		const fwd = o.x.mul( SHELTER.fx ).add( o.y.mul( SHELTER.fz ) ).abs(), across_ = o.x.mul( SHELTER.fz ).sub( o.y.mul( SHELTER.fx ) ).abs();
+		const dry = step( fwd, SHELTER.eaveZ ).mul( step( across_, SHELTER.roofX ) ).mul( step( y, SHELTER.y + SHELTER.ridgeY ) );
+		const keep = step( a.w, amount ).mul( dry.oneMinus() ).mul( smoothstep( 0.35, 1, d ) );
+		const e = U.eye.sub( c ), side = normalize( vec3( e.z, 0, e.x.negate() ) ), size = mix( mix( float( 0.016 ), float( 0.042 ), U.autumn ), float( 0.0105 ), U.winter ).mul( a.x.mul( 0.5 ).add( 0.75 ) ).mul( keep );
+		// Blätter trudeln (Achsen drehen sich), Flocken schauen immer her
+		const r = sw.mul( 2.1 ), t = sw.mul( 1.4 ).add( 2 ), X = mix( vec3( cos( r ), sin( t ).mul( 0.5 ), sin( r ) ), side, U.winter ), Y = mix( vec3( sin( r ).mul( sin( t ) ).negate(), cos( t ).mul( 0.7 ), cos( r ).mul( sin( t ) ) ), vec3( 0, 1, 0 ), U.winter );
+		mat.positionNode = c.add( X.mul( positionGeometry.x ).add( Y.mul( positionGeometry.y ) ).mul( size ).mul( max( d.mul( 0.24 ).mul( U.winter ), 1 ) ) );
+		outline( mat, varying( a.w.mul( 7.3 ).fract() ) );
+	}
+	const air = new THREE.Mesh( quads( N, () => [ q0(), q0(), q0(), q0() ] ), mat ); air.frustumCulled = false; air.renderOrder = 12.8; scene.add( air );
+
+	const lieMat = new THREE.MeshStandardNodeMaterial( { side: THREE.DoubleSide, roughness: 0.8 } );
+	{
+		const r = a.w.mul( 60 ), size = mix( float( 0.013 ), float( 0.045 ), U.autumn ).mul( a.w.mul( 0.5 ).add( 0.75 ) ), x = positionGeometry.x, y = positionGeometry.y;
+		lieMat.positionNode = a.xyz.add( vec3( x.mul( cos( r ) ).sub( y.mul( sin( r ) ) ), x.mul( sin( r.mul( 3 ) ) ).mul( 0.45 ).add( y.mul( cos( r.mul( 5 ) ) ).mul( 0.4 ) ), x.mul( sin( r ) ).add( y.mul( cos( r ) ) ) ).mul( size ) );
+		lieMat.normalNode = transformNormalToView( vec3( 0, 1, 0 ) );
+		outline( lieMat, varying( a.w.mul( 7.3 ).fract() ) ); lieMat.alphaTest = 0.5;
+		lieMat.colorNode = mix( petal, leafC( varying( a.w.mul( 7.3 ).fract() ) ), U.autumn );
+	}
+	const lying = new THREE.Mesh( quads( LOW ? 1500 : MID ? 3000 : 5000, () => {
+		const w = q0() * 6.283, r = 2 + Math.pow( q0(), 0.6 ) * 14, x = Math.cos( w ) * r, z = Math.sin( w ) * r;
+		if ( nearFire( x, z, 1 ) || waterDist( x, z ) < 0.05 || onDock( x, z, 0.05 ) || onShelter( x, z, 0.05 ) ) return null;
+		return [ x, terrainHeight( x, z ) + ( onBlanket( x, z, 0 ) ? 0.09 : 0.02 + 0.1 * q0() * q0() ), z, q0() ];
+	} ), lieMat ); lying.receiveShadow = true; lying.frustumCulled = false; scene.add( lying );
+
+	let warm = 4;
+	for ( const e of [ 'sessionstart', 'sessionend' ] ) renderer.xr.addEventListener( e, () => { warm = 4; } );
+	return { air, lying, amount, update( dt ) {
+		if ( sleep.asleep ) return;
+		if ( warm > 0 ) warm --;
+		T.value = ( T.value + dt * ( 0.6 + 0.5 * U.windStrength.value ) ) % 7200;
+		const n = season.now; // im Winter schneit es immer ein klein wenig, bei „Schneefall“ richtig
+		amount.value = n === 'winter' ? 0.035 + 0.96 * U.rain.value : ( LOW ? 1.6 : 1.2 ) * ( 1 - 0.7 * weather.k ) * ( n === 'herbst' ? 0.03 : n === 'fruehling' ? 0.045 : 0 );
+		air.visible = amount.value > 0.001 || warm > 0;
+		lying.visible = n === 'herbst' || n === 'fruehling' || warm > 0;
+	} };
 } )();
 
 // ---------------------------------------------------------------------------
@@ -5111,7 +5252,7 @@ const air = ( () => {
 			wisps.visible = haze.value > 0.01 || warm > 0;
 			beamK.value = shafts ? 0.12 * M.smoothstep( e, 1, 5 ) * ( 1 - M.smoothstep( e, 16, 30 ) ) * M.clamp( U.mist.value, 0, 1.6 ) * ( 1 - weather.k ) * settings.godraysPower : 0;
 			beams3.visible = beamK.value > 0.004 || warm > 0;
-			if ( opts.storm && U.rain.value > 0.45 && weather.k > 0.9 && ( st.wait -= dt ) < 0 ) { strike(); st.wait = rnd( 35, 95 ) * often; }
+			if ( opts.storm && season.now !== 'winter' && U.rain.value > 0.45 && weather.k > 0.9 && ( st.wait -= dt ) < 0 ) { strike(); st.wait = rnd( 35, 95 ) * often; }
 			let f = 0;
 			if ( st.t >= 0 ) { st.t += dt; for ( const [ t, p ] of st.pulses ) { const x = st.t - t; f += p * ( x < 0 ? Math.max( 0, 1 + x / 0.1 ) : Math.exp( - x / 0.24 ) ); } if ( st.t > 2.4 ) { st.t = - 1; f = 0; } }
 			const v = f * st.power * weather.k;
@@ -5584,7 +5725,7 @@ const tame = ( () => {
 			const p = pick( list.slice( 0, 3 ) ).p; root.visible = true; jump( aside( p ), p, 'in' ); st.left = rnd( 45, 90 ); st.sing = rnd( 1.5, 3 ); return true;
 		}
 		function update( dt ) {
-			const night = params.sunElevation < 6 && weather.k < 0.25;
+			const night = params.sunElevation < 6 && weather.k < 0.25 && ! season.cold;
 			if ( st.state === 'off' ) { if ( wild.opts.on && night && calm > 0.5 && ( st.wait -= dt ) < 0 ) st.wait = start() ? rnd( 50, 130 ) * often : 5; return; }
 			st.t += dt; let e = 0;
 			if ( st.state === 'sit' ) {
@@ -5613,7 +5754,7 @@ const tame = ( () => {
 		const wings = [ - 1, 1 ].map( s => { const m = new THREE.Mesh( new THREE.CircleGeometry( 0.5, 10 ).rotateX( - Math.PI / 2 ).scale( 0.72, 1, 0.36 ).translate( s * 0.36, 0, 0.1 ), film ); m.position.set( s * 0.08, 0.22, - 0.2 ); root.add( m ); all.push( m ); return m; } );
 		const st = { ph: rnd( 0, 60 ), k: 0, visit: 0, wait: rnd( 30, 70 ) * often, speed: 1, yaw: 0, day: false }, was = V3( 0, 0, 0 ), pos = root.position;
 		function update( dt ) {
-			st.day = params.sunElevation > 12 && weather.k < 0.3;
+			st.day = params.sunElevation > 12 && weather.k < 0.3 && ! season.cold;
 			root.visible = st.day;
 			if ( ! st.day ) return;
 			st.ph += dt * 0.16 * ( 1 - 0.8 * st.k );
@@ -5644,13 +5785,13 @@ const tame = ( () => {
 		return { root, st,
 			update( dt ) {
 				if ( st.state === 'off' ) {
-					if ( ! wild.opts.on || ! ok() || calm < 0.55 ) return;
+					if ( ! wild.opts.on || season.cold || ! ok() || calm < 0.55 ) return;
 					const a = freeAnchor( true ); if ( ! a || ( st.wait -= dt ) > 0 ) return;
 					const w = viewYaw + rnd( - 0.9, 0.9 ); pos.set( eye.x - Math.sin( w ) * 3.6, eye.y + rnd( - 0.5, 0.4 ), eye.z - Math.cos( w ) * 3.6 ); vel.set( 0, 0, 0 );
 					Object.assign( st, { state: 'in', t: 0, at: a, left: rnd( 18, 40 ) } ); a.guest = st; root.visible = true;
 				}
 				st.t += dt;
-				const a = st.at, bad = ! a.ok || a.v > 0.6 || ! ok();
+				const a = st.at, bad = ! a.ok || a.v > 0.6 || season.cold || ! ok();
 				if ( st.state !== 'out' && ( bad || st.left < 0 || st.state === 'in' && st.t > 25 ) ) { a.guest = null; st.state = 'out'; st.t = 0; st.wait = rnd( ...gap ) * often; const w = rnd( 0, 6.28 ); st.off = V3( Math.sin( w ) * 5, 2.2, Math.cos( w ) * 5 ).add( pos ); }
 				if ( st.state === 'sit' ) { st.left -= dt; pos.copy( a.p ); animate( dt, st, 1 ); root.rotation.set( 0, st.yaw, 0 ); return; }
 				if ( st.state === 'out' && st.t > 5 ) { st.state = 'off'; root.visible = false; return; }
@@ -5693,7 +5834,7 @@ const tame = ( () => {
 	// ----- Wer kommt als Nächstes? Nur Arten, die um diese Zeit auch singen; meist einer allein
 	const plan = { wait: rnd( 18, 45 ) * often, last: '' };
 	function invite( name ) {
-		const list = birds2.filter( b => b.state === 'off' && ( name ? b.name === name : b.name !== plan.last ) ).map( b => ( { b, w: name ? 1 : SPECIES[ b.name ].act( params.sunElevation ) * ( b.K.level > 2 ? 1.25 : 1 ) } ) );
+		const list = birds2.filter( b => b.state === 'off' && ( name ? b.name === name : b.name !== plan.last ) ).map( b => ( { b, w: name ? 1 : SPECIES[ b.name ].act( params.sunElevation ) * season.song( b.name ) * ( b.K.level > 2 ? 1.25 : 1 ) } ) );
 		for ( let i = 0; i < 4 && list.length; i ++ ) {
 			let r = Math.random() * list.reduce( ( n, o ) => n + o.w, 0 ); if ( ! r ) return false;
 			const k = list.findIndex( o => ( r -= o.w ) <= 0 ), [ o ] = list.splice( Math.max( 0, k ), 1 );
@@ -5774,6 +5915,7 @@ gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onCh
 } );
 function savedQualityBlocked() { try { return ! localStorage.getItem( 'waldlichtung-grafik' ); } catch { return true; } }
 
+season.on( n => heaven.setTime( { fruehling: 13, sommer: 17.9, herbst: 23.5, winter: 5.5 }[ n ] ) );
 gui.add( air.opts, 'storm' ).name( 'Fernes Gewitter bei Regen' );
 gui.add( heaven.opts, 'on' ).name( 'Sternbilder zeigen' );
 gui.add( wild.opts, 'on' ).name( 'Tiere & Überraschungen' ).onChange( v => wild.set( v ) );
@@ -6004,12 +6146,16 @@ const ICON = { // um den Nullpunkt, Größe etwa ±40
 	tee: g => { g.moveTo( - 26, - 8 ); g.lineTo( - 22, 26 ); g.lineTo( 12, 26 ); g.lineTo( 16, - 8 ); g.closePath(); g.moveTo( 16, - 2 ); g.bezierCurveTo( 36, - 4, 34, 18, 14, 16 ); for ( const x of [ - 14, 4 ] ) { g.moveTo( x, - 16 ); g.bezierCurveTo( x - 7, - 22, x + 7, - 28, x, - 35 ); } },
 	stock: g => { g.moveTo( - 34, 32 ); g.lineTo( 4, - 4 ); g.save(); g.translate( 14, - 14 ); g.rotate( - Math.PI / 4 ); g.roundRect( - 14, - 12, 30, 24, 8 ); g.restore(); },
 	laterne: g => { g.moveTo( - 15, 14 ); g.lineTo( - 15, - 26 ); g.lineTo( 15, - 26 ); g.lineTo( 15, 14 ); g.moveTo( - 24, 14 ); g.lineTo( 24, 14 ); g.moveTo( 0, 4 ); g.bezierCurveTo( - 9, - 2, - 2, - 8, 0, - 15 ); g.bezierCurveTo( 2, - 8, 9, - 2, 0, 4 ); for ( const y of [ 24, 33 ] ) { g.moveTo( - 32, y ); g.bezierCurveTo( - 20, y - 6, - 12, y + 6, 0, y ); g.bezierCurveTo( 12, y - 6, 20, y + 6, 32, y ); } },
+	fruehling: g => { for ( let i = 0; i < 5; i ++ ) { const a = i * 1.2566 - 1.5708, c = Math.cos( a ), d = Math.sin( a ); g.moveTo( c * 21 + 13, d * 21 ); g.arc( c * 21, d * 21, 13, 0, 7 ); } g.moveTo( 6, 0 ); g.arc( 0, 0, 6, 0, 7 ); },
+	sommer: g => { g.moveTo( 0, 34 ); g.lineTo( 0, 4 ); g.moveTo( 0, 18 ); g.lineTo( 11, 8 ); g.moveTo( 8, 22 ); g.arc( 12, 4, 17, 1.6, - 0.9, true ); g.arc( 0, - 16, 18, 0, Math.PI, true ); g.arc( - 12, 4, 17, - 2.2, - 4.7, true ); },
+	herbst: g => { g.moveTo( - 30, 32 ); g.lineTo( 14, - 14 ); g.moveTo( - 18, 20 ); g.bezierCurveTo( - 34, - 6, - 6, - 34, 32, - 32 ); g.bezierCurveTo( 34, 6, 6, 34, - 18, 20 ); g.moveTo( - 4, 5 ); g.lineTo( - 6, - 12 ); g.moveTo( - 4, 5 ); g.lineTo( 13, 6 ); },
+	winter: g => { for ( let i = 0; i < 6; i ++ ) { const a = i * Math.PI / 3, p = ( r, o ) => [ Math.cos( a ) * r - Math.sin( a ) * o, Math.sin( a ) * r + Math.cos( a ) * o ]; g.moveTo( 0, 0 ); g.lineTo( ...p( 35, 0 ) ); g.moveTo( ...p( 31, - 10 ) ); g.lineTo( ...p( 21, 0 ) ); g.lineTo( ...p( 31, 10 ) ); } },
 	raus: g => { g.moveTo( 6, - 30 ); g.lineTo( - 28, - 30 ); g.lineTo( - 28, 30 ); g.lineTo( 6, 30 ); g.moveTo( - 8, 0 ); g.lineTo( 34, 0 ); g.moveTo( 20, - 14 ); g.lineTo( 34, 0 ); g.lineTo( 20, 14 ); },
 	zu: g => { g.moveTo( - 22, - 22 ); g.lineTo( 22, 22 ); g.moveTo( 22, - 22 ); g.lineTo( - 22, 22 ); }
 };
 const isAt = ( key, lie ) => !! rest && rest.spot === SPOTS[ key ] && ( lie === undefined || !! rest.pose.lie === lie );
 const TILES = [
-	...Object.keys( MOODS ).map( name => ( { row: 0, art: ART[ name ], label: () => name, on: () => moodNow === name && ! params.cycle, act: () => setMood( name ), close: true } ) ),
+	...Object.keys( MOODS ).map( name => ( { row: 0, art: g => ART[ name === 'Froschkonzert' && season.cold ? 'steg' : name ]( g ), label: () => name === 'Froschkonzert' && season.cold ? 'Mond überm Teich' : name === 'Sommerregen' ? { fruehling: 'Frühlingsregen', sommer: name, herbst: 'Herbstregen', winter: 'Schneefall' }[ season.now ] : name, on: () => moodNow === name && ! params.cycle, act: () => setMood( name ), close: true } ) ),
 	{ row: 1, art: ART.sitzen, label: () => 'Am Feuer sitzen', on: () => isAt( 'decke', false ), act: () => sitDown( 'decke', 'sitzen' ), close: true },
 	{ row: 1, art: ART.liegen, label: () => 'Am Feuer liegen', on: () => isAt( 'decke', true ), act: () => sitDown( 'decke', 'liegen' ), close: true },
 	{ row: 1, art: ART.stamm, label: () => 'Baumstamm', on: () => isAt( 'stamm' ), act: () => sitDown( 'stamm' ), close: true },
@@ -6020,8 +6166,9 @@ const TILES = [
 	...[ [ 'tee', 'Tee trinken', ICON.tee ], [ 'marshmallow', 'Marshmallow', ICON.stock ], [ 'laterne', 'Wasserlaterne', ICON.laterne ] ].map( ( [ k, name, icon ] ) => ( { row: 2, icon, label: () => name, on: () => ritual.busy( k ), act: () => { if ( ritual.busy( k ) ) ritual.end(); else ritual.start( k ); }, close: true } ) ),
 	{ row: 2, icon: ICON.musik, label: () => sound.musicOn ? 'Musik an' : 'Musik aus', on: () => sound.musicOn, act: () => { sound.musicOn = ! sound.musicOn; } },
 	{ row: 2, icon: ICON.timer, label: () => sleep.minutes ? `Schlaf ${ sleep.minutes } min` : 'Schlaf-Timer', on: () => sleep.minutes > 0, act: () => setTimer( TIMES[ ( TIMES.indexOf( sleep.minutes ) + 1 ) % TIMES.length ] ) },
-	/*JAHR*/
-	{ row: 3, icon: ICON.regen, label: () => params.rain > 0 ? 'Regen an' : 'Regen aus', on: () => params.rain > 0, act: () => { params.rain = params.rain > 0 ? 0 : 0.8; } },
+	...Object.keys( SEASONS ).map( k => ( { row: 3, icon: ICON[ k ], label: () => SEASONS[ k ], on: () => season.now === k, act: () => setSeason( k ), close: true } ) ),
+
+	{ row: 3, icon: ICON.regen, label: () => `${ season.now === 'winter' ? 'Schneefall' : 'Regen' } ${ params.rain > 0 ? 'an' : 'aus' }`, on: () => params.rain > 0, act: () => { params.rain = params.rain > 0 ? 0 : 0.8; } },
 	{ row: 3, icon: ICON.tag, label: () => params.cycle ? 'Zeit läuft' : 'Zeit steht', on: () => params.cycle, act: () => { params.cycle = ! params.cycle; } },
 	{ row: 4, icon: ICON.leiser, label: () => 'Leiser', act: () => { sound.master = Math.max( 0, Math.round( sound.master * 10 - 1 ) / 10 ); } },
 	{ row: 4, icon: ICON.lauter, label: () => `Lauter (${ Math.round( sound.master * 10 ) })`, act: () => { sound.master = Math.min( 1, Math.round( sound.master * 10 + 1 ) / 10 ); sound.on = true; } },
@@ -6782,7 +6929,7 @@ function updateBirds( now ) {
 		const S = SPECIES[ b.kind ];
 		if ( b.guest || now + 0.3 < b.next ) continue; // zu Besuch: singt, wenn das sichtbare Tier singt
 		// nicht alle durcheinander: höchstens drei gleichzeitig, sonst kurz warten
-		if ( singing >= 3 || Math.random() > S.act( params.sunElevation ) * ( 1 - 0.8 * weather.k ) ) { b.next = now + rnd( 2, 7 ); continue; }
+		if ( singing >= 3 || Math.random() > S.act( params.sunElevation ) * season.song( b.kind ) * ( 1 - 0.8 * weather.k ) ) { b.next = now + rnd( 2, 7 ); continue; }
 		const buf = sfx( b.kind, pick( b.songs ) ), t = Math.max( b.next, now + 0.05 );
 		if ( ! buf ) { b.next = now + 1.5; continue; }
 		play( buf, b.input, { t, rate: b.voice * rnd( 0.99, 1.01 ), gain: rnd( 0.75, 1 ) } );
@@ -6795,7 +6942,7 @@ function updateBirds( now ) {
 const crickets = [ [ 6, 9 ], [ - 7.5, 8 ], [ 10, - 7 ], [ - 5, - 11 ] ].slice( 0, LOW ? 3 : 4 ).map( ( [ x, z ], i ) => ( {
 	...spatial( new THREE.Vector3( x, terrainHeight( x, z ) + 0.1, z ), 4, 0.9 ), v: i, next: rnd( 0, 3 ) } ) );
 function updateCrickets( now ) {
-	const night = ( 1 - THREE.MathUtils.smoothstep( params.sunElevation, 2, 14 ) ) * ( 1 - weather.k );
+	const night = ( 1 - THREE.MathUtils.smoothstep( params.sunElevation, 2, 14 ) ) * ( 1 - weather.k ) * season.song( 'grille' );
 	for ( const c of crickets ) {
 		if ( now + 0.3 < c.next ) continue;
 		c.setVolume( sound.crickets * night * 0.09, 0.18 );
@@ -6810,7 +6957,7 @@ function updateCrickets( now ) {
 }
 let bee = null;
 function updateBee( now ) {
-	const day = params.sunElevation > 12 && weather.k < 0.3;
+	const day = params.sunElevation > 12 && weather.k < 0.3 && ! season.cold;
 	if ( ! bee ) {
 		if ( ! day || ! sfx( 'hummel' ) ) return;
 		bee = spatial( new THREE.Vector3(), 1.1, 1.6 );
@@ -6884,7 +7031,7 @@ frogs.audio.splash = ( f, power ) => {
 const busRain = bus( 0 );
 let rainSound = null;
 function updateRainSound( now ) {
-	const r = U.rain.value, d = U.drip.value;
+	const r = season.now === 'winter' ? 0 : U.rain.value, d = U.drip.value;
 	if ( ! rainSound ) {
 		if ( d < 0.01 || [ sfx( 'regen', 0 ), sfx( 'regen', 1 ), sfx( 'dach' ) ].includes( null ) ) return;
 		const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.3; lp.connect( busRain );
@@ -6961,7 +7108,7 @@ const tossVoice = spatial( new THREE.Vector3(), 2.6, 1.1 ), anyOf = n => sfx( n,
 const toss = ( pos, vol, wet ) => { tossVoice.pa.position.copy( pos ); tossVoice.setVolume( vol, wet ); return sound.on; };
 pastime.audio.plop = ( p, power ) => { if ( toss( p, sound.water * 0.75, 0.25 ) ) play( anyOf( 'platsch' ), tossVoice.input, { gain: 0.5 + 0.5 * power, rate: power > 0.8 ? rnd( 0.6, 0.75 ) : rnd( 0.95, 1.2 ) } ); };
 pastime.audio.skip = p => { if ( toss( p, sound.water * 0.75, 0.25 ) ) play( anyOf( 'plitsch' ), tossVoice.input, { gain: 0.4, rate: rnd( 1.5, 1.8 ) } ); };
-pastime.audio.land = ( p, kind, power ) => { if ( toss( p, sound.steps * 1.2, 0.1 ) ) play( anyOf( kind === 'holz' ? 'steg' : 'wiese' ), tossVoice.input, { gain: 0.3 + 0.6 * power, rate: kind === 'holz' ? rnd( 1.1, 1.3 ) : rnd( 1.3, 1.6 ) } ); };
+pastime.audio.land = ( p, kind, power ) => { if ( toss( p, sound.steps * 1.2, 0.1 ) ) play( anyOf( kind === 'wiese' || kind === 'stein' ? 'wiese' : 'steg' ), tossVoice.input, { gain: 0.3 + 0.6 * power, rate: kind === 'eis' ? rnd( 1.9, 2.4 ) : kind === 'holz' ? rnd( 1.1, 1.3 ) : rnd( 1.3, 1.6 ) } ); };
 const touchVoice = spatial( new THREE.Vector3(), 0.6, 1.2 ), touching = ( p, v ) => { touchVoice.pa.position.copy( p ); touchVoice.setVolume( v, 0.06 ); return sound.on; };
 touch.audio.rub = ( p, power, reed ) => { if ( touching( p, sound.steps * 0.7 ) ) play( anyOf( 'streif' ), touchVoice.input, { gain: ( reed ? 0.55 : 0.65 ) * power, rate: reed ? rnd( 0.75, 0.95 ) : rnd( 1, 1.25 ) } ); };
 touch.audio.dip = ( p, power ) => { if ( touching( p, sound.water * 0.7 ) ) play( anyOf( 'plitsch' ), touchVoice.input, { gain: 0.12 + 0.4 * Math.min( 1, power ), rate: rnd( 0.95, 1.35 ) } ); };
@@ -7189,6 +7336,7 @@ function animate() {
 		tame.update( dt );
 		heaven.update( dt );
 		air.update( dt );
+		falling.update( dt );
 		updateSound( dt );
 		rig.updateMatrixWorld(); renderer.xr.updateCamera( camera ); // Kopfhaltung dieses Bildes
 		forest.update( renderer.xr.getCamera().cameras );
@@ -7203,6 +7351,7 @@ function animate() {
 		tame.update( dt );
 		heaven.update( dt );
 		air.update( dt );
+		falling.update( dt );
 		updateSound( dt );
 		camera.updateMatrixWorld();
 		forest.update( flatCams, settings.aa.startsWith( 'TRAA' ) ); // TRAA merkt sich die Lage je Platz in der Liste
@@ -7224,7 +7373,14 @@ async function bench( n = 25 ) {
 	renderer.setAnimationLoop( animate );
 	return + ms.toFixed( 1 );
 }
-window.__demo = { ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+function setSeason( name ) {
+	if ( season.now === name ) return;
+	fadeTo( () => {
+		season.apply( name ); rain.jump(); updateSun(); refreshMenus();
+		try { localStorage.setItem( 'waldlichtung-jahreszeit', name ); } catch { /* gilt dann nur bis zum Schließen */ }
+	} );
+}
+window.__demo = { season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
