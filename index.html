@@ -1055,12 +1055,12 @@ function barkMaterial( birch, sway, lying = false ) {
 const forest = ( () => {
 	const sorts = [], eyes = [ [], [] ], m = new THREE.Matrix4(), fr = new THREE.Frustum(), eye = new THREE.Vector3(), last = new THREE.Vector3( 1e9, 0, 0 );
 	for ( const e of eyes ) for ( let i = 0; i < 6; i ++ ) e.push( new THREE.Plane() );
-	function add( list, meshes, tree, rnd ) { // list: x, y, z, s je Baum
+	function add( key, list, meshes, tree, rnd ) { // list: x, y, z, s je Baum
 		const box = new THREE.Box3();
 		for ( const o of meshes ) { o.geometry.computeBoundingBox(); box.union( o.geometry.boundingBox ); }
 		const cy = ( box.min.y + box.max.y ) / 2, rad = Math.hypot( Math.max( - box.min.x, box.max.x ), Math.max( - box.min.z, box.max.z ), ( box.max.y - box.min.y ) / 2 );
 		const n = list.length, s = {
-			n, shown: n, meshes, order: Array.from( { length: n }, ( _, i ) => i ), vis: new Uint8Array( n ).fill( 1 ), d: new Float32Array( n ),
+			key, n, shown: n, meshes, order: Array.from( { length: n }, ( _, i ) => i ), vis: new Uint8Array( n ).fill( 1 ), d: new Float32Array( n ),
 			ball: Float32Array.from( list.flatMap( t => [ t.x, t.y + cy * t.s, t.z, rad * t.s + 1 ] ) ), // 1 m Luft für den Wind
 			parts: [ [ tree, 4 ], [ rnd, 1 ], [ meshes[ 0 ].instanceMatrix, 16 ] ].map( ( [ a, w ] ) => ( { a, w, src: a.array.slice() } ) )
 		};
@@ -1103,6 +1103,7 @@ const forest = ( () => {
 	return { add, update, sorts };
 } )();
 
+const solids = []; // Flächen, auf denen Tiere landen können (Stamm, Felsen)
 const treeSpots = [];
 {
 	const kinds = {}; // Schlüssel -> Liste von Instanzen
@@ -1183,7 +1184,7 @@ const treeSpots = [];
 			mesh.frustumCulled = false;
 			scene.add( mesh ); meshes.push( mesh );
 		}
-		forest.add( list, meshes, treeAttr, rndAttr );
+		forest.add( key, list, meshes, treeAttr, rndAttr );
 	}
 }
 
@@ -1210,8 +1211,28 @@ const treeSpots = [];
 		new THREE.CircleGeometry( 0.385, 28 ).rotateX( - Math.PI / 2 ).translate( 0, 3.47, 0 ),
 		new THREE.CircleGeometry( 0.455, 28 ).rotateX( Math.PI / 2 ).translate( 0, - 3.47, 0 ) ] ) ), ringMat );
 	for ( const m of [ log, ends ] ) { m.castShadow = m.receiveShadow = true; scene.add( m ); }
+	solids.push( log );
 	const lx = Math.cos( 0.5 ) * 3.5, lz = - Math.sin( 0.5 ) * 3.5;
 	obstacles.push( { ax: - 3.5 - lx, az: - 3 - lz, bx: - 3.5 + lx, bz: - 3 + lz, r: 0.75 } );
+}
+
+// Zwei abgestorbene, abgebrochene Stämme am Rand: Klopfplatz für den Specht, Ausguck für größere Vögel
+const snags = [];
+{
+	const list = [ [ - 3.4, - 9.4, 3.7, 0.24 ], [ 3.9, 9.6, 3.3, 0.21 ] ].map( ( [ x, z, H, r ] ) => {
+		const g = new THREE.CylinderGeometry( r * 0.72, r, H, LOW ? 10 : 18, LOW ? 4 : 10 ).translate( 0, H / 2, 0 ), p = g.attributes.position, y0 = terrainHeight( x, z ) - 0.12;
+		for ( let i = 0; i < p.count; i ++ ) {
+			const y = p.getY( i ), a = Math.atan2( p.getZ( i ), p.getX( i ) ), f = 1 + 0.035 * Math.sin( a * 7 + y ) + 0.8 * Math.exp( - y * 5 ) * ( 0.7 + 0.3 * Math.sin( a * 4 ) );
+			if ( y > H - 0.01 && Math.hypot( p.getX( i ), p.getZ( i ) ) > 0.02 ) p.setY( i, H - 0.2 - 0.17 * Math.sin( a * 3 + x ) ); // Bruchkante
+			p.setX( i, p.getX( i ) * f ); p.setZ( i, p.getZ( i ) * f );
+		}
+		const parts = [ g, limbGeo( V3( 0, H * 0.82, 0 ), V3( - 0.55, H * 0.93, 0.3 ), 0.06, 0.03 ), limbGeo( V3( 0, H * 0.42, 0 ), V3( 0.2, H * 0.49, - 0.45 ), 0.05, 0.035 ) ];
+		parts[ 0 ].computeVertexNormals();
+		snags.push( { x, z, top: V3( x, y0 + H - 0.01, z ), at: h => ( { c: V3( x, y0 + h, z ), r: r * ( 1 - 0.28 * h / H ) } ) } );
+		obstacles.push( { ax: x, az: z, bx: x, bz: z, r: 0.5 } );
+		return mergeGeometries( parts ).translate( x, y0, z );
+	} );
+	const m = new THREE.Mesh( mergeGeometries( list ), barkMaterial( false, false ) ); m.castShadow = m.receiveShadow = true; scene.add( m );
 }
 
 // ---------------------------------------------------------------------------
@@ -1258,10 +1279,10 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 		m.position.set( x, terrainHeight( x, z ) + s * 0.22, z );
 		m.rotation.y = x * 2.1 + z;
 		m.castShadow = m.receiveShadow = true;
-		if ( LOW ) { m.updateMatrix(); all.push( g.applyMatrix4( m.matrix ) ); } else scene.add( m );
+		if ( LOW ) { m.updateMatrix(); all.push( g.applyMatrix4( m.matrix ) ); } else { scene.add( m ); solids.push( m ); }
 		if ( s > 0.4 ) obstacles.push( { ax: x, az: z, bx: x, bz: z, r: s * 1.3 + 0.3 } );
 	}
-	if ( LOW ) { const m = new THREE.Mesh( mergeGeometries( all ), rockMat ); m.castShadow = m.receiveShadow = true; scene.add( m ); } // ein Aufruf statt elf
+	if ( LOW ) { const m = new THREE.Mesh( mergeGeometries( all ), rockMat ); m.castShadow = m.receiveShadow = true; scene.add( m ); solids.push( m ); } // ein Aufruf statt elf
 }
 
 // ---------------------------------------------------------------------------
@@ -2164,6 +2185,9 @@ const frogs = ( () => {
 	homes.sort( ( a, b ) => Math.hypot( a.x - tipX, a.z - tipZ ) - Math.hypot( b.x - tipX, b.z - tipZ ) );
 	const list = [], N = Math.min( LOW ? 5 : 6, homes.length - 1 ), rnd = ( a, b ) => a + Math.random() * ( b - a );
 	const audio = { croak: null, splash: null };
+	// Gäste auf dem Steg: wer still dort sitzt, bekommt Besuch. n = Richtung zum Wasser
+	const decks = [ [ DOCK.len - 0.22, - 1 ], [ DOCK.len - 0.22, 1 ], [ DOCK.len - 0.85, - 1 ], [ DOCK.len - 0.85, 1 ], [ 1.15, - 1 ], [ 1.15, 1 ] ].map( ( [ u, s ] ) => ( { x: DOCK.x + DOCK.dx * u - DOCK.dz * s * 0.43, z: DOCK.z + DOCK.dz * u + DOCK.dx * s * 0.43, y: DOCK.y + 0.002, nx: - DOCK.dz * s, nz: DOCK.dx * s, deck: true, free: true } ) );
+	let visitT = 12;
 	const facing = h => Math.atan2( - ( POND.x + rnd( - 1.5, 1.5 ) - h.x ), - ( POND.z + rnd( - 1.5, 1.5 ) - h.z ) );
 	for ( let i = 0; i < N; i ++ ) {
 		const home = homes[ i === 0 ? 0 : Math.min( homes.length - 1, Math.round( i * ( homes.length - 1 ) / N ) ) ];
@@ -2191,11 +2215,12 @@ const frogs = ( () => {
 		const { x, z } = f.group.position;
 		pond.ring( x, z, power );
 		audio.splash?.( f, power );
-		f.state = 'under'; f.group.visible = false; f.t = rnd( 14, 38 );
+		f.state = 'under'; f.group.visible = false; f.t = f.visit ? rnd( 3, 7 ) : rnd( 14, 38 );
 		f.home.free = true;
 	}
 	function flee( f ) { // auf das Wasser, möglichst weg vom Betrachter
-		const p = f.group.position, a = Math.atan2( p.z - eye.z, p.x - eye.x );
+		if ( f.palm ) { f.palm.guest = null; f.palm = null; }
+		const p = f.group.position, deck = f.home.deck, a = deck ? Math.atan2( f.home.nz, f.home.nx ) : Math.atan2( p.z - eye.z, p.x - eye.x );
 		for ( let k = 0; k < 9; k ++ ) {
 			const w = a + ( k % 2 ? 1 : - 1 ) * k * 0.35, x = p.x + Math.cos( w ) * 0.55, z = p.z + Math.sin( w ) * 0.55;
 			if ( pondDist( x, z ) < - 0.25 && ! onDock( x, z, 0.12 ) || k === 8 ) { hop( f, x, POND.level - 0.05, z, 0.2, () => plunge( f, 1.2 ) ); return; }
@@ -2212,6 +2237,16 @@ const frogs = ( () => {
 		// ab und zu berührt ein Insekt das Wasser
 		if ( Math.random() < dt * 0.22 ) { const a = rnd( 0, 6.28 ), l = pondRadius( a ) * Math.sqrt( Math.random() ) * 0.85; pond.ring( POND.x + Math.cos( a ) * l, POND.z + Math.sin( a ) * l, 0.3 ); }
 
+		// Besuch auf dem Steg
+		if ( onDock( eye.x, eye.z, 0.3 ) && tame.calm > 0.6 && wild.opts.on ) {
+			if ( ( visitT -= dt ) < 0 ) {
+				visitT = rnd( 30, 80 );
+				const free = decks.filter( h => h.free && Math.hypot( h.x - eye.x, h.z - eye.z ) > 0.42 && Math.hypot( h.x - eye.x, h.z - eye.z ) < 1.8 ).sort( ( a, b ) => Math.hypot( a.x - eye.x, a.z - eye.z ) - Math.hypot( b.x - eye.x, b.z - eye.z ) ), guests = list.filter( f => f.home.deck || f.visit || f.palm ).length;
+				const f = guests < 2 && list.filter( f => ( f.state === 'sit' || f.state === 'under' ) && ! f.home.deck && ! f.palm ).sort( ( a, b ) => a.group.position.distanceTo( eye ) - b.group.position.distanceTo( eye ) )[ 0 ];
+				if ( f && free.length ) { f.visit = free[ Math.floor( Math.random() * Math.min( 2, free.length ) ) ]; if ( f.state === 'sit' ) flee( f ); else f.t = Math.min( f.t, 2 ); }
+			}
+		} else visitT = Math.max( visitT, 8 );
+
 		for ( const f of list ) {
 			f.t += f.state === 'under' ? - dt : dt;
 			if ( f.state === 'hop' ) {
@@ -2225,6 +2260,11 @@ const frogs = ( () => {
 			}
 			if ( f.state === 'under' ) {
 				if ( f.t > 0 ) continue;
+				if ( f.visit ) { // taucht neben dem Steg auf und hüpft herauf
+					const h = f.home = f.visit; f.visit = null; h.free = false;
+					f.group.position.set( h.x + h.nx * 0.45, POND.level - 0.05, h.z + h.nz * 0.45 ); pond.ring( f.group.position.x, f.group.position.z, 0.6 );
+					hop( f, h.x, h.y, h.z, 0.24, () => { f.next = rnd( 45, 80 ); f.group.rotation.y = Math.atan2( h.x - eye.x, h.z - eye.z ) + rnd( - 0.7, 0.7 ); } ); f.call = null; continue;
+				}
 				const free = homes.filter( h => h.free && Math.hypot( h.x - eye.x, h.z - eye.z ) > 1.4 );
 				if ( ! free.length ) { f.t = 5; continue; }
 				const h = f.home = free[ Math.floor( Math.random() * free.length ) ], a = rnd( 0, 6.28 );
@@ -2236,15 +2276,21 @@ const frogs = ( () => {
 			}
 			// sitzt: atmet, dreht sich ein wenig, quakt
 			const p = f.group.position, d = Math.hypot( p.x - eye.x, p.z - eye.z );
-			let near = d < ( rest ? 0.45 : 1.25 );
-			if ( inVR ) for ( const h of Object.values( hands ) ) if ( h.seen && h.tip.distanceTo( p ) < 0.22 ) near = true;
+			// wer ruhig ist, darf näher heran
+			let near = d < ( rest ? 0.45 : 1.25 ) * ( 1 - 0.75 * tame.calm );
+			for ( const a of tame.palms ) if ( a.ok && a !== f.palm && a.p.distanceTo( p ) < 0.24 && ( a.v > 0.35 || tame.calm < 0.4 ) ) near = true;
+			if ( f.palm ) { if ( ! f.palm.ok || f.palm.v > 0.7 ) near = true; else p.copy( f.palm.p ); }
+			else if ( ! near && ! f.call && f.t > 5 ) { // eine stille, niedrige Hand direkt daneben: hinüberhüpfen
+				const a = tame.palms.find( a => a.ok && a.still > 2.5 && ! a.guest && a.p.distanceTo( p ) < 0.6 && a.p.y < p.y + 0.4 );
+				if ( a ) { a.guest = f; hop( f, a.p.x, a.p.y, a.p.z, 0.14, () => { f.palm = a; f.next = rnd( 18, 35 ); a.buzz(); } ); if ( ! f.home.deck ) { f.home.free = true; f.home = { x: a.p.x, z: a.p.z, nx: p.x > POND.x ? - 1 : 1, nz: 0, deck: false, free: true }; } continue; }
+			}
 			if ( near ) { flee( f ); continue; }
 			f.breath += dt;
 			f.body.scale.y = 1 + 0.022 * Math.sin( f.breath * 5.2 );
 			if ( f.t > f.next && ! f.call ) {
 				const free = homes.filter( h => h.free && Math.hypot( h.x - p.x, h.z - p.z ) < 1.1 && Math.hypot( h.x - eye.x, h.z - eye.z ) > 1.3 );
 				f.next = f.t + rnd( 20, 70 );
-				if ( Math.random() < 0.25 ) { flee( f ); continue; }
+				if ( f.home.deck || f.palm || Math.random() < 0.25 ) { flee( f ); continue; }
 				if ( free.length ) { const h = free[ Math.floor( Math.random() * free.length ) ]; f.home.free = true; h.free = false; f.home = h; hop( f, h.x, h.y, h.z, 0.17, () => pond.ring( h.x, h.z, 0.35 ) ); continue; }
 				f.group.rotation.y += rnd( - 0.8, 0.8 );
 			}
@@ -2253,7 +2299,7 @@ const frogs = ( () => {
 				f.call = { t: 0, n: FROG_CALLS[ v ][ 0 ], gap: FROG_CALLS[ v ][ 1 ] / f.voice, len: FROG_CALLS[ v ][ 2 ] / f.voice };
 				audio.croak?.( f, v, vol );
 				f.callAt = rnd( 1.2, 5 ) / many + f.call.n * f.call.gap;
-				if ( Math.random() < 0.3 ) pond.ring( p.x, p.z, 0.22 ); // das Quaken lässt das Wasser zittern
+				if ( Math.random() < 0.3 && ! f.home.deck && ! f.palm ) pond.ring( p.x, p.z, 0.22 ); // das Quaken lässt das Wasser zittern
 			}
 			let puff = 0;
 			if ( f.call ) {
@@ -2265,7 +2311,7 @@ const frogs = ( () => {
 			for ( const [ i, m ] of f.sacs.entries() ) { m.visible = f.puff > 0.05; m.scale.setScalar( Math.max( 0.01, f.puff ) ); m.position.x = ( i ? 1 : - 1 ) * ( 0.012 + 0.0085 * f.puff ) * F; }
 		}
 	}
-	return { list, homes, update, audio, flee, startChorus() { chorus = false; chorusT = 1.2; } };
+	return { list, homes, decks, visit() { visitT = 0; }, update, audio, flee, startChorus() { chorus = false; chorusT = 1.2; } };
 } )();
 
 // ---------------------------------------------------------------------------
@@ -3923,6 +3969,16 @@ const wild = ( () => {
 			if ( best ) places.push( best );
 		}
 
+		// ruhig geblieben? Dann kommt es heran, soweit der Weg frei ist (Körpermitte bleibt gut 1,9 m entfernt)
+		const wayTo = () => {
+			const dx = eye.x - pos.x, dz = eye.z - pos.z, d = Math.hypot( dx, dz ), n = Math.floor( ( d - 1.9 ) / 0.25 ); let last = 0;
+			for ( let i = 1; i <= n; i ++ ) {
+				const x = pos.x + dx / d * i * 0.25, z = pos.z + dz / d * i * 0.25;
+				if ( waterDist( x, z ) < 0.45 || onShelter( x, z, 0.75 ) || onDock( x, z, 0.5 ) || nearFire( x, z, 1.7 ) || obstacles.some( o => { const ex = o.bx - o.ax, ez = o.bz - o.az, l = ex * ex + ez * ez, k = l ? clamp( ( ( x - o.ax ) * ex + ( z - o.az ) * ez ) / l, 0, 1 ) : 0; return Math.hypot( x - o.ax - ex * k, z - o.az - ez * k ) < o.r + 0.3; } ) ) break;
+				last = i;
+			}
+			return last * 0.25 > 1.2 ? { x: pos.x + dx / d * last * 0.25, z: pos.z + dz / d * last * 0.25 } : null;
+		};
 		const st = { state: 'off', t: 0, yaw: 0, speed: 0, phase: 0, graze: 0, lookYaw: 0, eating: true, next: 0, stay: 0, place: null, twitch: 0, fear: 0 };
 		const pos = root.position, step = { last: 0 };
 		function start() {
@@ -3938,7 +3994,7 @@ const wild = ( () => {
 			const front = list.filter( o => o.a < 0.55 ), clear = front.filter( o => free( o.p ) ), wider = list.filter( o => o.a < 1.1 && free( o.p ) );
 			const seen = clear.length ? clear : wider.length ? wider : front, pool = seen.length ? seen : list.sort( ( a, b ) => a.a - b.a ).slice( 0, 3 );
 			st.place = pool[ Math.floor( Math.random() * pool.length ) ].p;
-			Object.assign( st, { state: 'come', t: 0, speed: 0.9, graze: 0, lookYaw: 0, eating: true, next: 0, stay: rnd( 55, 100 ), fear: 0, side: Math.random() < 0.5 ? - 1 : 1 } );
+			Object.assign( st, { state: 'come', t: 0, speed: 0.9, graze: 0, lookYaw: 0, eating: true, next: 0, stay: rnd( 55, 100 ), fear: 0, close: null, side: Math.random() < 0.5 ? - 1 : 1 } );
 			pos.set( st.place.ox, 0, st.place.oz );
 			st.yaw = Math.atan2( pos.x - st.place.x, pos.z - st.place.z );
 			root.visible = true;
@@ -3950,7 +4006,7 @@ const wild = ( () => {
 			const dx = eye.x - pos.x, dz = eye.z - pos.z, d = Math.hypot( dx, dz ), r = Math.hypot( pos.x, pos.z );
 			let want = st.yaw, speed = 0, graze = 0, watch = 0;
 			// zu nah oder zu hastig: weg ist es
-			if ( st.state !== 'flee' && r < 30 && ( d < ( rest ? 4 : 6 ) || d < 11 && eyeSpeed > 4.5 ) ) { st.state = 'flee'; st.t = 0; audio.step?.( pos, 0.5, 'ast' ); }
+			if ( st.state !== 'flee' && r < 30 && ( d < ( rest ? 4 : 6 ) * ( 1 - 0.76 * tame.calm ) || d < 11 && eyeSpeed > 4.5 ) ) { st.state = 'flee'; st.t = 0; audio.step?.( pos, 0.5, 'ast' ); }
 			if ( st.state === 'come' ) {
 				want = Math.atan2( pos.x - st.place.x, pos.z - st.place.z ); speed = 0.9;
 				if ( Math.hypot( pos.x - st.place.x, pos.z - st.place.z ) < 0.4 ) { st.state = 'turn'; st.t = 0; st.goal = st.yaw + st.side * 1.25; }
@@ -3960,8 +4016,15 @@ const wild = ( () => {
 				if ( Math.abs( turn( want - st.yaw ) ) < 0.12 ) { st.state = 'stay'; st.t = 0; st.next = 3; st.eating = false; }
 			} else if ( st.state === 'stay' ) {
 				if ( ( st.next -= dt ) < 0 ) { st.eating = ! st.eating; st.next = st.eating ? rnd( 6, 14 ) : rnd( 3, 7 ); }
-				watch = st.eating && d > 9 ? 0 : 1; graze = watch ? 0 : 1;
-				if ( st.t > st.stay ) { st.state = 'go'; st.t = 0; }
+				watch = st.eating && ( d > 9 || tame.calm > 0.7 ) ? 0 : 1; graze = watch ? 0 : 1;
+				if ( st.t > 9 && ! st.close && tame.calm > 0.8 ) { st.close = wayTo() ?? {}; if ( st.close.z !== undefined ) { st.state = 'near'; st.t = 0; } }
+				if ( st.t > st.stay ) { st.state = st.close?.z !== undefined ? 'back' : 'go'; st.t = 0; }
+			} else if ( st.state === 'near' ) { // Schritt für Schritt, dazwischen lauscht es
+				const l = Math.hypot( pos.x - st.close.x, pos.z - st.close.z ); want = Math.atan2( pos.x - st.close.x, pos.z - st.close.z ); watch = 1; speed = st.t % 6 < 3.8 ? 0.5 : 0;
+				if ( l < 0.3 || tame.calm < 0.4 ) { st.state = 'stay'; st.t = 0; st.stay = rnd( 35, 60 ); st.next = rnd( 5, 9 ); st.eating = false; }
+			} else if ( st.state === 'back' ) {
+				want = Math.atan2( pos.x - st.place.x, pos.z - st.place.z ); speed = 0.8;
+				if ( Math.hypot( pos.x - st.place.x, pos.z - st.place.z ) < 0.6 ) { st.state = 'go'; st.t = 0; }
 			} else if ( st.state === 'go' ) {
 				want = Math.atan2( pos.x - st.place.ox, pos.z - st.place.oz ); speed = 0.95;
 			} else if ( st.state === 'flee' ) {
@@ -3978,6 +4041,7 @@ const wild = ( () => {
 			const fx = - Math.sin( st.yaw ), fz = - Math.cos( st.yaw );
 			pos.x += fx * st.speed * dt; pos.z += fz * st.speed * dt;
 			for ( const t of treeSpots ) pushOut( pos, t.x, t.z, 0.5 );
+			if ( run || st.state === 'back' ) for ( const o of obstacles ) { const ex = o.bx - o.ax, ez = o.bz - o.az, l = ex * ex + ez * ez, k = l ? clamp( ( ( pos.x - o.ax ) * ex + ( pos.z - o.az ) * ez ) / l, 0, 1 ) : 0; pushOut( pos, o.ax + ex * k, o.az + ez * k, o.r + 0.2 ); }
 			st.phase += st.speed * dt / ( run ? 2.7 : 0.92 );
 			const ph = st.phase * 6.28319, go = clamp( st.speed / 0.8, 0, 1 );
 			pos.y = terrainHeight( pos.x, pos.z ) - 0.015 + ( run ? 0.3 * Math.max( 0, Math.sin( ph ) ) : 0.008 * Math.sin( ph * 2 ) * go );
@@ -4076,7 +4140,7 @@ const wild = ( () => {
 			const ahead = V3( eye.x - Math.sin( viewYaw ) * 6.5, eye.y + rnd( 1.1, 1.7 ), eye.z - Math.cos( viewYaw ) * 6.5 ), r = Math.hypot( ahead.x, ahead.z );
 			if ( r > 10.5 ) { ahead.x *= 10.5 / r; ahead.z *= 10.5 / r; }
 			safe( ahead );
-			const spots = perches.filter( p => { const d = p.distanceTo( eye ), a = Math.abs( turn( Math.atan2( - ( p.x - eye.x ), - ( p.z - eye.z ) ) - viewYaw ) ); return d > 4 && d < 16 && a < 0.8 && ! ( onShelter( eye.x, eye.z ) && onShelter( p.x, p.z, 0.5 ) ); } );
+			const spots = perches.filter( p => { const d = p.distanceTo( eye ), a = Math.abs( turn( Math.atan2( - ( p.x - eye.x ), - ( p.z - eye.z ) ) - viewYaw ) ); return d > 4 - 2 * tame.calm && d < 16 && a < 0.8 && ! ( onShelter( eye.x, eye.z ) && onShelter( p.x, p.z, 0.5 ) ); } );
 			st.land = ( perch ?? Math.random() < 0.5 ) && spots.length ? spots[ Math.floor( Math.random() * spots.length ) ] : null;
 			st.t = 0;
 			let ok;
@@ -4130,9 +4194,9 @@ const wild = ( () => {
 			head.rotation.set( clamp( Math.atan2( eye.y - pos.y - 0.4, Math.hypot( pos.x - eye.x, pos.z - eye.z ) ), - 0.6, 0.3 ) * 0.6, st.headYaw, 0 );
 			sit.scale.y = 1 + 0.008 * Math.sin( st.t * 2 );
 			if ( st.call && st.t > st.call ) { st.call = 0; audio.owl?.( pos ); }
-			if ( st.t > st.stay || pos.distanceTo( eye ) < 2.6 || eyeSpeed > 4.5 && pos.distanceTo( eye ) < 7 ) leave();
+			if ( st.t > st.stay || pos.distanceTo( eye ) < 2.6 * ( 1 - 0.7 * tame.calm ) || eyeSpeed > 4.5 && pos.distanceTo( eye ) < 7 ) leave();
 		}
-		return { root, st, perches, start, update, get busy() { return st.state !== 'off'; } };
+		return { root, st, perches, roofFree, start, update, get busy() { return st.state !== 'off'; } };
 	} )();
 
 	// ----- Zeitplan: jede Überraschung zählt nur, solange die Bedingungen passen
@@ -4148,7 +4212,7 @@ const wild = ( () => {
 	renderer.xr.addEventListener( 'sessionstart', () => { warm = 4; } );
 	renderer.xr.addEventListener( 'sessionend', () => { warm = 4; } );
 
-	return { opts, star, deer, owl, plan, audio,
+	return { opts, star, deer, owl, plan, audio, kit: { loft, tint, join, blend },
 		set( on ) { opts.on = on; try { localStorage.setItem( 'waldlichtung-ueberraschungen', on ? 'an' : 'aus' ); } catch { /* Speicher gesperrt */ } },
 		update( dt ) {
 			if ( sleep.asleep ) return;
@@ -4652,6 +4716,455 @@ const touch = ( () => {
 		update( dt ) { if ( sleep.asleep ) return; hand( 0, dt ); hand( 1, dt ); legs( dt ); } };
 } )();
 
+// ---------------------------------------------------------------------------
+// Zutrauliche Tiere: ab und zu kommt eines, das man sonst nur hört, und lässt sich ansehen. Wer ruhig bleibt,
+//   zu dem kommen sie näher – kleine Vögel, Schmetterling und Glühwürmchen bis auf die stille Hand oder das Knie.
+//   Die Stimme gehört immer zum Tier: Schnabel, Kehle und Trommelschlag folgen der Lautstärke des Klangs.
+// ---------------------------------------------------------------------------
+
+const tame = ( () => {
+	const { loft, tint, join, blend } = wild.kit, M = THREE.MathUtils, clamp = M.clamp;
+	const rnd = ( a, b ) => a + Math.random() * ( b - a ), turn = a => Math.atan2( Math.sin( a ), Math.cos( a ) ), near = ( v, goal, k ) => v + ( goal - v ) * Math.min( 1, k );
+	const often = query.get( 'ueberraschungen' ) === 'oft' ? 0.12 : 1;
+	const audio = {}, eye = V3( 0, 0, 0 ), lastEye = V3( 0, 0, 0 ), look = V3( 0, 0, 0 ), _v = V3( 0, 0, 0 ), _t = V3( 0, 0, 0 );
+	let calm = 0, speed = 0, viewYaw = 0;
+	const angleTo = p => Math.abs( turn( Math.atan2( - ( p.x - eye.x ), - ( p.z - eye.z ) ) - viewYaw ) );
+
+	// ----- Vögel: ein Bauplan, acht Arten. Maße in Rumpflängen, Blick nach –z
+	const feather = new THREE.MeshStandardNodeMaterial( { roughness: 0.8 } ), vane = new THREE.MeshStandardNodeMaterial( { roughness: 0.8, side: THREE.DoubleSide } );
+	for ( const m of [ feather, vane ] ) m.colorNode = attribute( 'color', 'vec3' ).mul( mx_noise_float( positionGeometry.mul( vec3( 34, 34, 11 ) ) ).mul( 0.28 ).add( 1 ) );
+	const BLACK = [ 0.012, 0.012, 0.014 ], WHITE = [ 0.72, 0.7, 0.64 ], EYE = [ 0.004, 0.004, 0.004 ], HORN = [ 0.05, 0.042, 0.035 ];
+	const up = ( y, a = - 0.05, w = 0.09 ) => clamp( ( y - a ) / w, 0, 1 ), bar = ( v, c, w ) => clamp( 1.6 - Math.abs( v - c ) / w, 0, 1 );
+	// size = Rumpflänge in m, level = wie nah er sich traut (3 = auf die Hand), body/head/wing = Farbe je Stelle
+	const KINDS = {
+		rotkehlchen: { size: 0.115, level: 3, tail: [ 0.5, 0.15 ], beak: [ 0.13, 0.03, HORN ], leg: [ 0.16, 0.09, 0.06 ], tone: [ 0.15, 0.105, 0.055 ],
+			body: ( x, y, z ) => blend( blend( [ 0.6, 0.55, 0.46 ], [ 0.15, 0.105, 0.055 ], up( y ) ), [ 0.62, 0.17, 0.022 ], ( 1 - up( y, 0.02 ) ) * clamp( ( - z + 0.02 ) / 0.1, 0, 1 ) ),
+			head: ( x, y, z ) => blend( [ 0.15, 0.105, 0.055 ], [ 0.62, 0.17, 0.022 ], clamp( ( - z - 0.03 + ( 0.02 - y ) * 0.9 ) / 0.05, 0, 1 ) * ( 1 - up( y, 0.06, 0.03 ) ) ),
+			wing: () => [ 0.13, 0.09, 0.05 ] },
+		meise: { size: 0.115, level: 3, tail: [ 0.52, 0.15 ], beak: [ 0.1, 0.035, HORN ], leg: [ 0.09, 0.11, 0.14 ], tone: [ 0.1, 0.13, 0.17 ],
+			body: ( x, y, z ) => blend( blend( [ 0.72, 0.55, 0.055 ], [ 0.2, 0.23, 0.06 ], up( y ) ), BLACK, bar( x, 0, 0.032 ) * ( 1 - up( y, - 0.1 ) ) + clamp( ( - z - 0.36 ) / 0.05, 0, 1 ) ),
+			head: ( x, y, z ) => blend( BLACK, WHITE, clamp( 1.7 - Math.hypot( y + 0.035, ( z - 0.005 ) * 0.8 ) / 0.05, 0, 1 ) * ( Math.abs( x ) > 0.07 ? 1 : 0 ) ),
+			wing: ( y, z ) => blend( [ 0.1, 0.14, 0.2 ], WHITE, bar( z, - 0.06, 0.018 ) ) },
+		fink: { size: 0.12, level: 3, tail: [ 0.55, 0.15 ], beak: [ 0.12, 0.05, [ 0.2, 0.22, 0.26 ] ], leg: [ 0.15, 0.09, 0.07 ], tone: [ 0.05, 0.045, 0.045 ],
+			body: ( x, y ) => blend( [ 0.5, 0.21, 0.13 ], [ 0.21, 0.1, 0.05 ], up( y, 0, 0.1 ) ),
+			head: ( x, y ) => blend( [ 0.52, 0.21, 0.12 ], [ 0.15, 0.21, 0.29 ], up( y, 0.035, 0.04 ) ),
+			wing: ( y, z ) => blend( [ 0.035, 0.032, 0.03 ], WHITE, bar( z, - 0.14, 0.035 ) + bar( z, 0.03, 0.018 ) ) },
+		zilpzalp: { size: 0.1, level: 3, tail: [ 0.5, 0.13 ], beak: [ 0.12, 0.022, HORN ], leg: [ 0.02, 0.018, 0.016 ], tone: [ 0.12, 0.115, 0.055 ],
+			body: ( x, y ) => blend( [ 0.52, 0.48, 0.3 ], [ 0.18, 0.175, 0.075 ], up( y ) ),
+			head: ( x, y, z ) => blend( blend( [ 0.5, 0.46, 0.28 ], [ 0.17, 0.165, 0.07 ], up( y, - 0.05 ) ), [ 0.58, 0.54, 0.32 ], bar( y, 0.075, 0.014 ) * ( z < 0.02 ? 1 : 0 ) ),
+			wing: () => [ 0.13, 0.125, 0.055 ] },
+		amsel: { size: 0.185, level: 2, ground: true, tail: [ 0.62, 0.17 ], beak: [ 0.19, 0.038, [ 0.85, 0.3, 0.015 ] ], leg: [ 0.06, 0.04, 0.025 ], ring: [ 0.8, 0.36, 0.03 ], tone: BLACK,
+			body: () => BLACK, head: () => BLACK, wing: () => [ 0.016, 0.015, 0.015 ] },
+		taube: { size: 0.27, level: 1, ground: true, tail: [ 0.5, 0.2 ], beak: [ 0.11, 0.032, [ 0.75, 0.33, 0.08 ] ], leg: [ 0.45, 0.12, 0.12 ], small: 0.72, tone: [ 0.2, 0.23, 0.28 ],
+			body: ( x, y, z ) => blend( blend( blend( [ 0.36, 0.34, 0.36 ], [ 0.21, 0.24, 0.29 ], up( y, 0, 0.1 ) ), [ 0.4, 0.23, 0.25 ], clamp( ( - z - 0.05 ) / 0.15, 0, 1 ) * ( 1 - up( y, 0.05 ) ) ), WHITE, bar( z, - 0.4, 0.045 ) * ( Math.abs( x ) > 0.045 && y > 0 ? 1 : 0 ) ),
+			head: ( x, y, z ) => blend( [ 0.2, 0.24, 0.3 ], [ 0.08, 0.22, 0.17 ], clamp( ( z - 0.06 ) / 0.05, 0, 1 ) * ( 1 - up( y, 0 ) ) ),
+			wing: ( y, z ) => z > 0.3 ? BLACK : blend( [ 0.22, 0.24, 0.29 ], WHITE, bar( y, - 0.1, 0.03 ) ) },
+		kuckuck: { size: 0.2, level: 0, far: 4.5, tail: [ 0.95, 0.2 ], beak: [ 0.15, 0.034, [ 0.07, 0.06, 0.03 ] ], leg: [ 0.7, 0.45, 0.04 ], small: 0.82, ring: [ 0.75, 0.48, 0.03 ], tone: [ 0.09, 0.11, 0.135 ],
+			body: ( x, y, z ) => z < - 0.2 ? [ 0.19, 0.22, 0.27 ] : blend( blend( WHITE, [ 0.05, 0.05, 0.055 ], Math.sin( z * 62 ) > 0.35 ? 0.85 : 0 ), [ 0.15, 0.18, 0.22 ], up( y ) ),
+			head: () => [ 0.19, 0.22, 0.27 ], wing: () => [ 0.12, 0.14, 0.17 ] },
+		specht: { size: 0.17, level: 0, trunk: true, tail: [ 0.5, 0.13 ], beak: [ 0.27, 0.04, HORN ], leg: [ 0.1, 0.1, 0.1 ], tone: BLACK,
+			body: ( x, y, z ) => blend( blend( [ 0.58, 0.51, 0.4 ], BLACK, up( y ) ), [ 0.62, 0.02, 0.015 ], ( 1 - up( y, 0.02 ) ) * clamp( ( z - 0.2 ) / 0.06, 0, 1 ) ),
+			head: ( x, y, z ) => z > 0.075 && y > - 0.02 ? [ 0.62, 0.02, 0.015 ] : blend( blend( WHITE, BLACK, up( y, 0.05, 0.03 ) ), BLACK, bar( y + z * 0.25, - 0.075, 0.018 ) ),
+			wing: ( y, z ) => y > 0.02 && z < 0.12 ? WHITE : blend( BLACK, WHITE, z > 0.02 && Math.sin( z * 60 ) > 0.45 ? 1 : 0 ) }
+	};
+	const LEG = 0.36, all = [];
+	const mesh = ( geo, mat, parent ) => { const m = new THREE.Mesh( geo, mat ); m.castShadow = ! LOW; m.receiveShadow = true; parent.add( m ); all.push( m ); return m; };
+	const ball = ( r, x, y, z, col, sx = 1, sy = 1, sz = 1, w = 8, h = 6 ) => tint( new THREE.SphereGeometry( r, w, h ).scale( sx, sy, sz ).translate( x, y, z ), col );
+
+	function makeBird( name ) {
+		const K = KINDS[ name ], hs = K.small ?? 1, root = new THREE.Group(), tilt = new THREE.Group(), neck = new THREE.Group(), head = new THREE.Group(), jaw = new THREE.Group(), tail = new THREE.Group();
+		root.rotation.order = head.rotation.order = 'YXZ'; root.scale.setScalar( K.size ); root.visible = false; scene.add( root );
+		root.add( tilt ); tilt.position.y = LEG; tilt.add( neck, tail );
+		mesh( loft( [ [ 0, 0.03, 0.5, 0.02, 0.02 ], [ 0, 0.03, 0.4, 0.1, 0.09 ], [ 0, 0, 0.14, 0.21, 0.215 ], [ 0, - 0.01, - 0.12, 0.225, 0.24 ], [ 0, 0.04, - 0.33, 0.165, 0.185 ], [ 0, 0.09, - 0.46, 0.12, 0.13 ], [ 0, 0.11, - 0.53, 0.01, 0.01 ] ], LOW ? 18 : 30, LOW ? 14 : 22, K.body ), feather, tilt );
+		neck.position.set( 0, 0.1, - 0.42 ); neck.add( head ); head.scale.setScalar( hs );
+		const [ bl, br, bc ] = K.beak, beak = ( len, r, y ) => tint( new THREE.ConeGeometry( r, len, 7 ).rotateX( - Math.PI / 2 ).scale( 1, 0.62, 1 ).translate( 0, y, - 0.145 - len / 2 ), bc );
+		const skull = new THREE.SphereGeometry( 1, LOW ? 16 : 26, LOW ? 12 : 20 ).scale( 0.15, 0.142, 0.168 );
+		mesh( join( [ tint( skull, K.head ).translate( 0, 0.06, - 0.02 ), beak( bl, br, 0.008 ).translate( 0, 0.045, - 0.005 ),
+			...[ - 1, 1 ].flatMap( s => [ ...( K.ring ? [ ball( 0.036, s * 0.112, 0.085, - 0.085, K.ring ) ] : [] ), ball( 0.031, s * 0.118, 0.086, - 0.089, EYE ), ball( 0.0085, s * 0.142, 0.1, - 0.1, [ 0.9, 0.9, 0.9 ] ) ] ) ] ), feather, head );
+		head.add( jaw ); jaw.position.set( 0, 0.045, - 0.1 );
+		mesh( beak( bl * 0.86, br * 0.82, - 0.01 ).translate( 0, 0, 0.1 ), feather, jaw );
+		{ // Schwanz: nach hinten etwas breiter
+			const g = new THREE.BoxGeometry( K.tail[ 1 ], 0.028, K.tail[ 0 ], 1, 1, 3 ).translate( 0, 0, K.tail[ 0 ] / 2 ), p = g.attributes.position;
+			for ( let i = 0; i < p.count; i ++ ) p.setX( i, p.getX( i ) * ( 0.75 + 0.5 * p.getZ( i ) / K.tail[ 0 ] ) );
+			tail.position.set( 0, 0.045, 0.4 ); mesh( tint( g, K.tone ), feather, tail );
+		}
+		const folded = mesh( join( [ - 1, 1 ].map( s => tint( new THREE.SphereGeometry( 1, 10, 14 ).rotateX( Math.PI / 2 ).scale( 0.055, 0.14, 0.4 ), ( x, y, z ) => K.wing( y, z ) ).rotateX( - 0.06 ).rotateY( - s * 0.16 ).translate( s * 0.19, 0.045, 0.12 ) ) ), feather, tilt );
+		const legs = mesh( join( [ - 1, 1 ].flatMap( s => {
+			const a = V3( s * 0.075, 0.26, 0.05 ), b = V3( s * 0.085, 0.13, 0.1 ), c = V3( s * 0.085, 0.014, 0.02 ), limb = ( p, q, r0, r1 ) => tint( limbGeo( p, q, r0, r1 ), K.leg );
+			return [ limb( a, b, 0.022, 0.013 ), limb( b, c, 0.013, 0.012 ), ...[ - 0.45, 0, 0.45, Math.PI ].map( w => limb( c, V3( c.x - Math.sin( w ) * 0.1, 0.006, c.z - Math.cos( w ) * 0.11 ), 0.012, 0.006 ) ) ];
+		} ) ), feather, root );
+		const wings = [ - 1, 1 ].map( s => { // offen: eine gewölbte Fläche, hinten gezackt
+			const nx = 9, nz = 3, P = [], C = [], I = [], span = name === 'taube' || name === 'kuckuck' ? 1.35 : 1.12;
+			for ( let i = 0; i <= nx; i ++ ) for ( let j = 0; j <= nz; j ++ ) {
+				const u = i / nx, v = j / nz, chord = 0.46 * Math.sqrt( Math.max( 0.02, 1 - u ** 2.6 ) ) - ( j === nz ? 0.035 * ( i % 2 ) : 0 );
+				P.push( s * u * span, 0.05 * Math.sin( v * Math.PI ) * ( 1 - 0.6 * u ), - 0.16 + 0.12 * u * u + chord * v ); C.push( ...K.wing( 0.1 - 0.2 * v, - 0.2 + 0.5 * u ) );
+				if ( i < nx && j < nz ) { const a = i * ( nz + 1 ) + j, b = a + nz + 1; I.push( ...( s > 0 ? [ a, a + 1, b, a + 1, b + 1, b ] : [ a, b, a + 1, a + 1, b, b + 1 ] ) ); }
+			}
+			const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'color', new THREE.Float32BufferAttribute( C, 3 ) ); g.setIndex( I ); g.computeVertexNormals();
+			const m = mesh( g, vane, tilt ); m.position.set( s * 0.1, 0.1, - 0.06 ); m.rotation.order = 'YXZ'; m.userData.s = s; return m;
+		} );
+		return { name, K, root, tilt, neck, head, jaw, tail, folded, legs, wings, state: 'off', t: 0, lean: 0.45 };
+	}
+
+	// ----- Landeplätze: Baumstamm, Felsen, Steg, Hütte, Decke. Höhe per Lot auf die echten Flächen
+	const spots = [];
+	{
+		const ray = new THREE.Raycaster(), down = V3( 0, - 1, 0 );
+		for ( const m of solids ) m.updateMatrixWorld();
+		const drop = ( x, z, o ) => { ray.set( _v.set( x, 9, z ), down ); const h = ray.intersectObjects( solids, false )[ 0 ]; if ( h && h.point.y > terrainHeight( x, z ) + 0.22 && h.face.normal.y > 0.7 ) spots.push( { p: h.point.clone(), ...o } ); };
+		for ( let l = - 2.9; l <= 2.95; l += 0.45 ) drop( - 3.5 + Math.cos( 0.5 ) * l, - 3 - Math.sin( 0.5 ) * l, { low: true } );
+		for ( const o of obstacles ) if ( o.ax === o.bx && o.az === o.bz ) for ( const [ dx, dz ] of [ [ 0, 0 ], [ 0.35, 0.2 ], [ - 0.3, 0.3 ] ] ) drop( o.ax + dx * o.r, o.az + dz * o.r, { low: true } );
+		for ( const u of [ 0.7, 1.5, DOCK.len - 0.3 ] ) for ( const s of [ - 1, 1 ] ) spots.push( { p: V3( DOCK.x + DOCK.dx * u - DOCK.dz * s * 0.42, DOCK.y + 0.002, DOCK.z + DOCK.dz * u + DOCK.dx * s * 0.42 ), low: true, flat: true } );
+		for ( const v of [ - 1.3, - 0.7, 0.7, 1.3 ] ) { const [ x, z ] = shelterPoint( v, 1 ); spots.push( { p: V3( x, SHELTER.y + 0.002, z ), low: true, flat: true } ); }
+		for ( const [ a, b ] of [ [ - 1, - 1 ], [ 1, - 1 ], [ - 1, 1 ], [ 1, 1 ] ] ) { const c = Math.cos( BLANKET.yaw ), s = Math.sin( BLANKET.yaw ), dx = a * 0.68, dz = b * 0.92, x = BLANKET.x + dx * c + dz * s, z = BLANKET.z - dx * s + dz * c; spots.push( { p: V3( x, terrainHeight( x, z ) + 0.035, z ), low: true, flat: true } ); }
+		for ( const p of wild.owl.perches ) if ( p.y > SHELTER.y + 2 || Math.hypot( p.x - DOCK.x, p.z - DOCK.z ) < 4 ) spots.push( { p: p.clone(), high: true } );
+	}
+	for ( const s of snags ) spots.push( { p: s.top.clone(), high: true } );
+	const trunks = [ ...snags ]; // Stämme am Rand der Lichtung, an denen der Specht klopfen kann
+	for ( const s of forest.sorts ) if ( /^(laub|birke)\dnah/.test( s.key ) ) {
+		const wood = s.meshes[ 1 ].geometry.attributes.position; let seg = 0; while ( Math.abs( wood.getY( seg ) - wood.getY( 0 ) ) < 1e-4 ) seg ++;
+		const rows = LOW ? 5 : 9, H = wood.getY( 0 );
+		for ( let i = 0; i < s.n; i ++ ) {
+			const m = new THREE.Matrix4().fromArray( s.parts[ 2 ].src, i * 16 );
+			const x = m.elements[ 12 ], z = m.elements[ 14 ]; if ( Math.hypot( x, z ) > 21 ) continue;
+			const ring = r => { const c = V3( 0, 0, 0 ); for ( let k = 0; k < seg - 1; k ++ ) c.add( _v.fromBufferAttribute( wood, r * seg + k ) ); c.divideScalar( seg - 1 ); return { c, r: _v.fromBufferAttribute( wood, r * seg ).distanceTo( c ) }; };
+			trunks.push( { x, z, at( h ) { // Mitte und Halbmesser in Höhe h über dem Fuß
+				const sc = m.getMaxScaleOnAxis(), f = clamp( ( 1 - h / sc / H ) * ( rows - 1 ), 0, rows - 1.001 ), a = ring( Math.floor( f ) ), b = ring( Math.floor( f ) + 1 ), k = f - Math.floor( f );
+				return { c: a.c.lerp( b.c, k ).applyMatrix4( m ), r: M.lerp( a.r, b.r, k ) * sc };
+			} } );
+		}
+	}
+	const edge = treeSpots.filter( t => t.type && Math.hypot( t.x, t.z ) < 22 );
+	const clearOf = ( x, z ) => waterDist( x, z ) > 0.35 && ! onShelter( x, z, 0.5 ) && ! onDock( x, z, 0.2 ) && ! nearFire( x, z, 1.25 ) && ! obstacles.some( o => { const ex = o.bx - o.ax, ez = o.bz - o.az, l = ex * ex + ez * ez, k = l ? clamp( ( ( x - o.ax ) * ex + ( z - o.az ) * ez ) / l, 0, 1 ) : 0; return Math.hypot( x - o.ax - ex * k, z - o.az - ez * k ) < o.r + 0.1; } );
+	const freeOfLegs = p => ! body.inner.visible || body.legs.every( l => l.ankle.distanceTo( p ) > 0.3 && l.knee.distanceTo( p ) > 0.3 && l.hip.distanceTo( p ) > 0.45 );
+	const taken = p => birds2.some( b => b.state !== 'off' && b.goal && b.goal.p.distanceTo( p ) < 0.4 );
+
+	function findSpot( b, stage ) {
+		const [ lo, hi ] = [ [ b.K.far ?? 2.8, b.K.far ? 17 : 9.5 ], [ 1.4, 3.2 ], [ 0.75, 1.7 ] ][ stage ], inside = onShelter( eye.x, eye.z, 0.2 );
+		if ( b.K.trunk ) {
+			const list = trunks.filter( t => { const d = Math.hypot( t.x - eye.x, t.z - eye.z ); return d > 3.5 && d < 21; } ).map( t => ( { t, a: angleTo( t ) + Math.hypot( t.x - eye.x, t.z - eye.z ) * 0.05 } ) ).sort( ( p, q ) => p.a - q.a );
+			if ( ! list.length || list[ 0 ].a > 2 ) return null;
+			const { c, r } = list[ Math.floor( rnd( 0, Math.min( 2, list.length ) ) ) ].t.at( rnd( 1.9, 2.8 ) ), a = Math.atan2( eye.x - c.x, eye.z - c.z ) + ( Math.random() < 0.5 ? - 1 : 1 ) * rnd( 0.5, 0.9 ); // schräg von der Seite zu sehen
+			return { p: V3( c.x + Math.sin( a ) * r * 0.97, c.y, c.z + Math.cos( a ) * r * 0.97 ), yaw: a, trunk: true };
+		}
+		const ok = s => { const d = Math.hypot( s.p.x - eye.x, s.p.z - eye.z ); return d > lo && d < hi && ! ( inside && s.high && s.p.y > SHELTER.y + 2 ) && ! taken( s.p ) && freeOfLegs( s.p ); };
+		let list = spots.filter( s => ok( s ) && ( ! b.K.far || s.high || s.p.y > 0.7 ) && angleTo( s.p ) < 0.7 );
+		if ( b.K.ground && ( ! list.length || Math.random() < 0.6 ) ) for ( let i = 0; i < 24; i ++ ) {
+			const a = viewYaw + rnd( - 0.6, 0.6 ), d = rnd( lo, Math.min( hi, 6.5 ) ), x = eye.x - Math.sin( a ) * d, z = eye.z - Math.cos( a ) * d;
+			if ( Math.hypot( x, z ) < CLEARING - 1.5 && clearOf( x, z ) && ! onBlanket( x, z, 0.1 ) ) { list = [ { p: V3( x, terrainHeight( x, z ), z ), flat: true, grass: true } ]; if ( ok( list[ 0 ] ) ) break; list = []; }
+		}
+		if ( ! list.length ) list = spots.filter( s => ok( s ) && ( ! b.K.far || s.high || s.p.y > 0.7 ) && angleTo( s.p ) < 1.5 );
+		return list.length ? { ...list[ Math.floor( Math.random() * list.length ) ] } : null;
+	}
+
+	// ----- Hand und Knie als Landeplatz
+	const palms = [ 0, 1 ].map( () => ( { p: V3( 0, 0, 0 ), was: V3( 0, 0, 0 ), still: 0, v: 0, ok: false, guest: null, buzz: null } ) ), knee = { p: V3( 0, 0, 0 ), v: 0, ok: false, still: 9, guest: null };
+	const TOPS = [ 'index-finger-metacarpal', 'middle-finger-metacarpal', 'index-finger-phalanx-proximal', 'middle-finger-phalanx-proximal', 'ring-finger-phalanx-proximal', 'index-finger-phalanx-intermediate', 'middle-finger-phalanx-intermediate' ];
+	function updateHandsAndKnee( dt ) {
+		for ( let i = 0; i < 2; i ++ ) {
+			const a = palms[ i ], h = inputs[ i ] && hands[ inputs[ i ].handedness ];
+			a.ok = !! ( inVR && h?.seen );
+			if ( ! a.ok ) { a.still = 0; a.v = 0; continue; }
+			let top = - 1e9;
+			for ( const n of TOPS ) { const b = h.bones[ n ]; if ( ! b ) continue; _v.copy( b.position ).applyMatrix4( rig.matrixWorld ); if ( _v.y > top + ( a.guest ? 0.012 : 0 ) ) { top = _v.y; _t.copy( _v ); } } // höchste Stelle der Hand
+			_t.y += 0.013;
+			const v = _t.distanceTo( a.was ) / Math.max( dt, 0.004 ); a.was.copy( _t );
+			a.v = near( a.v, Math.min( v, 6 ), dt * 9 ); a.p.lerp( _t, a.p.distanceTo( _t ) > 0.3 ? 1 : 1 - Math.exp( - 22 * dt ) );
+			const d = Math.hypot( _t.x - eye.x, _t.z - eye.z ), reach = d > 0.2 && _t.y < eye.y + 0.2 && _t.y > eye.y - 1;
+			a.still = a.v < 0.16 && reach && ! pastime.holding( i ) && ! vrMenuOpen ? a.still + dt : a.v > 0.4 || ! reach ? 0 : a.still;
+		}
+		const l = body.legs[ 1 ];
+		knee.ok = !! ( rest && body.inner.visible && rest.spot !== SPOTS.matte && transition.t < 0 );
+		if ( knee.ok ) knee.p.copy( l.knee ).lerp( l.ankle, 0.06 ).add( _v.set( 0, 0.075, 0 ) );
+	}
+	const freeAnchor = small => palms.filter( a => a.ok && a.still > 2 && ! a.guest ).sort( ( a, b ) => angleTo( a.p ) - a.p.y - angleTo( b.p ) + b.p.y )[ 0 ] || ( small && knee.ok && calm > 0.85 && ! knee.guest ? knee : null );
+
+	// ----- Verhalten
+	const birds2 = [], dirv = V3( 0, 0, 0 );
+	const letGo = b => { if ( b.goal?.anchor ) b.goal.anchor.guest = null; };
+	function flyTo( b, goal, out = false ) {
+		const from = b.root.position.clone();
+		for ( let i = 0; i < 12; i ++ ) {
+			const L = goal.p, d = _v.set( L.x - from.x, 0, L.z - from.z ), len = d.length(), n = d.normalize().clone(), lift = out ? 0.3 : clamp( len * 0.09, 0.12, 0.8 ) + i * 0.35;
+			const a = from.clone().lerp( L, 0.4 ).add( _t.set( rnd( - 0.12, 0.12 ) * len, 0, rnd( - 0.12, 0.12 ) * len ) ); a.y = Math.max( M.lerp( from.y, L.y, out ? 0.45 : 0.6 ) + lift, terrainHeight( a.x, a.z ) + ( len > 3 ? 1.2 : 0.3 ) );
+			const back = Math.min( 0.9, len * 0.25 ), c = goal.trunk ? V3( L.x + Math.sin( goal.yaw ) * 0.9, L.y - 0.25, L.z + Math.cos( goal.yaw ) * 0.9 ) : V3( L.x - n.x * back, L.y + ( out ? 0 : 0.12 + back * 0.25 ), L.z - n.z * back );
+			b.curve = new THREE.CatmullRomCurve3( [ from, a, c, L.clone() ], false, 'centripetal' );
+			if ( wild.owl.roofFree( b.curve ) ) break;
+		}
+		letGo( b );
+		b.len = Math.max( 0.05, b.curve.getLength() ); b.u = 0; b.goal = goal; b.out = out; b.state = 'fly'; b.t = 0; b.song = null; b.aim0 = goal.p.clone();
+		if ( goal.anchor ) goal.anchor.guest = b;
+		b.root.visible = true; pose( b, true );
+		if ( b.near ) audio.flutter?.( b.root.position, b.K.size );
+	}
+	function pose( b, air ) { b.folded.visible = b.legs.visible = ! air; for ( const w of b.wings ) w.visible = air; }
+	function treeSpot( from, wide ) {
+		const l = edge.filter( t => { const a = turn( Math.atan2( - ( t.x - from.x ), - ( t.z - from.z ) ) - viewYaw ); return Math.abs( a ) < wide && Math.hypot( t.x - from.x, t.z - from.z ) > 4; } ), t = pick( l.length ? l : edge );
+		return V3( t.x, terrainHeight( t.x, t.z ) + rnd( 4, 6.5 ), t.z );
+	}
+	function come( b ) {
+		const goal = findSpot( b, 0 ); if ( ! goal ) return false;
+		b.root.position.copy( treeSpot( eye, 1.3 ) ); b.stage = 0; b.near = false; b.left = rnd( 60, 110 ); b.moveAt = rnd( 12, 22 ); b.yaw = 0; b.hold = 0;
+		flyTo( b, goal ); return true;
+	}
+	function leave( b, scared ) { b.near = eye.distanceTo( b.root.position ) < 6; flyTo( b, { p: treeSpot( b.root.position, scared ? 1.2 : 1.8 ) }, true ); audio.home?.( b.name ); }
+	function land( b ) {
+		const g = b.goal;
+		if ( b.out ) { b.state = 'off'; b.root.visible = false; b.goal = null; return; }
+		b.state = 'sit'; b.t = 0; b.near = true; pose( b, false );
+		b.look = b.lookGoal = b.nod = 0; b.next = 0.4; b.sing = rnd( 1.5, 4 ); b.hopAt = rnd( 4, 9 ); b.peck = 0; b.flick = 1; b.hopT = - 1;
+		if ( g.trunk ) b.yaw = g.yaw;
+		if ( g.anchor?.buzz ) { g.anchor.buzz(); b.sing = rnd( 3, 6 ); }
+		b.root.rotation.set( g.trunk ? 1.42 : 0, b.yaw, 0 );
+	}
+	function update1( b, dt ) {
+		if ( b.state === 'off' ) return;
+		b.t += dt;
+		const pos = b.root.position, K = b.K, g = b.goal;
+		if ( b.state === 'fly' ) {
+			const left = ( 1 - b.u ) * b.len, brake = b.out ? 1 : M.smoothstep( left, 0, 1.6 ), off = M.smoothstep( b.u * b.len, 0, 1.2 ), small = K.size < 0.15;
+			b.u += dt * ( 0.7 + ( small ? 4.6 : 5.6 ) * brake * ( 0.35 + 0.65 * off ) ) / b.len;
+			if ( b.u >= 1 ) { if ( ! b.out ) pos.copy( g.anchor ? g.anchor.p : g.p ); land( b ); return; }
+			b.curve.getPointAt( b.u, pos ); b.curve.getTangentAt( b.u, dirv );
+			if ( g.anchor ) pos.addScaledVector( _v.subVectors( g.anchor.p, b.aim0 ), b.u ); // die Hand bewegt sich noch etwas
+			const y = Math.atan2( - dirv.x, - dirv.z ), dy = turn( y - b.yaw );
+			b.yaw += dy * Math.min( 1, dt * 9 ); b.roll = near( b.roll ?? 0, clamp( dy * 1.6, - 0.7, 0.7 ), dt * 6 );
+			// kleine Vögel: ein paar Schläge, kurz anlegen, weiter – die Bahn wippt mit
+			const cyc = Math.sin( b.t * ( small ? 9 : 2.2 ) ), work = Math.max( M.smoothstep( cyc, - 0.5, 0 ), 1 - brake, 1 - off );
+			if ( small ) pos.y += 0.05 * Math.sin( b.t * 9 - 1.2 ) * brake * off;
+			b.root.rotation.set( clamp( Math.asin( clamp( dirv.y, - 1, 1 ) ), - 0.7, 0.7 ) * 0.7 + ( 1 - brake ) * 0.7, b.yaw, b.roll );
+			b.lean = near( b.lean, 0.08, dt * 10 ); b.tilt.rotation.x = b.lean; b.neck.rotation.x = - b.lean; b.head.rotation.set( 0, 0, 0 ); b.jaw.rotation.x = 0; b.tail.rotation.x = - 0.1 + 0.5 * ( 1 - brake );
+			b.ph = ( b.ph ?? 0 ) + dt * 6.283 * ( small ? 12 : K.size > 0.24 ? 5.5 : 6.5 );
+			for ( const w of b.wings ) w.rotation.set( 0, - w.userData.s * ( 1 - work ) * 0.9, w.userData.s * ( 0.12 + work * 0.95 * Math.sin( b.ph ) ) );
+			return;
+		}
+
+		// ----- sitzt
+		if ( g.anchor ) { // Hand oder Knie: mitgehen, bei hastiger Bewegung auffliegen
+			if ( ! g.anchor.ok || g.anchor.v > 0.75 ) { leave( b, true ); return; }
+			pos.copy( g.anchor.p );
+		}
+		const d = Math.hypot( pos.x - eye.x, pos.z - eye.z );
+		b.left -= dt;
+		const hasty = palms.some( a => a.ok && a.v > 1.3 && a.p.distanceTo( pos ) < 0.8 && a !== g.anchor );
+		if ( hasty || speed > 0.45 && d < 2.2 || speed > 3.4 && d < 6.5 || K.far && d < 3.2 && speed > 0.3 || weather.k > 0.5 || b.left < 0 && ! b.song || transition.t >= 0 && d < 1.5 ) { leave( b, true ); return; }
+
+		// näher kommen, wenn es ruhig bleibt
+		const seat = ! b.song && b.t > 4 && K.level > 2 && ! g.anchor && freeAnchor( calm > 0.8 );
+		if ( seat && d < 7 ) { b.left = Math.max( b.left, rnd( 28, 50 ) ); flyTo( b, { p: seat.p.clone(), anchor: seat } ); return; }
+		if ( b.t > b.moveAt && ! b.song ) {
+			b.t = 0; b.moveAt = rnd( 10, 20 );
+			const want = Math.min( K.level, 2, calm > 0.7 ? 2 : calm > 0.4 ? 1 : 0, b.stage + 1 );
+			if ( ! g.anchor && want >= b.stage && ( want > b.stage || Math.random() < 0.3 ) ) { const s = findSpot( b, want ); if ( s && s.p.distanceTo( pos ) > 0.3 ) { b.stage = want; flyTo( b, s ); return; } }
+		}
+
+		// Stimme: Schnabel und Kehle folgen dem Klang
+		let e = 0;
+		if ( b.song ) {
+			b.song.t += dt; const i = Math.floor( b.song.t / b.song.step );
+			if ( i >= b.song.env.length ) { b.song = null; b.sing = rnd( ...( K.trunk ? [ 5, 12 ] : [ 5, 13 ] ) ); } else e = b.song.env[ i ];
+		} else if ( ( b.sing -= dt ) < 0 ) { b.song = audio.sing?.( b.name, pos ) ?? null; b.sing = 2; b.peck = 0; if ( b.song ) { b.song.t = 0; b.lookGoal = K.trunk ? 0 : rnd( - 0.6, 0.6 ); } }
+		b.e = e > ( b.e ?? 0 ) ? e : near( b.e ?? 0, e, dt * 26 );
+
+		// Kopf: ruckartig, mal zum Betrachter (kleine Vögel schauen mit einem Auge), mal in die Runde
+		if ( ( b.next -= dt ) < 0 && ! b.song ) {
+			b.next = rnd( 0.5, 2.4 ); b.flick = Math.random() < 0.4 ? 1 : b.flick;
+			const toYou = turn( Math.atan2( pos.x - eye.x, pos.z - eye.z ) - b.yaw ), side = ( Math.random() < 0.5 ? - 1 : 1 ) * 0.75;
+			b.lookGoal = g.trunk ? rnd( - 0.8, 0.8 ) : clamp( Math.random() < 0.55 ? toYou + side : rnd( - 1.5, 1.5 ), - 1.8, 1.8 ); b.nodGoal = rnd( - 0.25, 0.2 );
+			if ( ( g.flat || g.anchor ) && b.t > 2 && Math.random() < ( K.ground ? 0.45 : 0.22 ) ) b.peck = 1;
+		}
+		b.look = near( b.look, b.lookGoal, 1 - Math.exp( - 22 * dt ) ); b.nod = near( b.nod, b.song ? 0.28 : b.nodGoal ?? 0, 1 - Math.exp( - 16 * dt ) );
+		b.peck = Math.max( 0, b.peck - dt * 1.9 ); b.flick = Math.max( 0, b.flick - dt * 3.2 );
+		const dip = Math.sin( Math.PI * clamp( b.peck, 0, 1 ) ) ** 2;
+
+		// kleine Hüpfer auf der Stelle, auf ebenem Grund auch ein Stück weiter
+		if ( ( b.hopAt -= dt ) < 0 && ! b.song && ! g.trunk ) {
+			b.hopAt = rnd( 3, 9 ); b.hopT = 0; b.yaw0 = b.yaw; b.yaw1 = b.yaw + rnd( - 0.9, 0.9 ); b.p0 = pos.clone(); b.p1 = pos.clone();
+			if ( g.flat && ! g.anchor ) { const s = rnd( 0.6, 1.3 ) * K.size * 1.4, x = pos.x - Math.sin( b.yaw1 ) * s, z = pos.z - Math.cos( b.yaw1 ) * s; if ( ( g.grass ? clearOf( x, z ) : Math.hypot( x - g.p.x, z - g.p.z ) < 0.16 ) && freeOfLegs( b.p1.set( x, pos.y, z ) ) ) b.p1.y = g.grass ? terrainHeight( x, z ) : pos.y; else b.p1.copy( pos ); }
+		}
+		let hop = 0;
+		if ( b.hopT >= 0 ) {
+			b.hopT += dt / ( K.name === 'taube' ? 0.4 : 0.2 ); const k = Math.min( 1, b.hopT ); hop = 4 * k * ( 1 - k );
+			b.yaw = M.lerp( b.yaw0, b.yaw1, k ); if ( ! g.anchor ) pos.lerpVectors( b.p0, b.p1, k );
+			if ( k >= 1 ) b.hopT = - 1;
+		}
+		if ( hop ) pos.y += hop * K.size * 0.3;
+		b.root.rotation.set( g.trunk ? 1.42 : 0, b.yaw, 0 );
+		const cling = g.trunk, breath = Math.sin( b.t * 7 ) * 0.008, bow = b.name === 'kuckuck' || b.name === 'taube' ? b.e * 0.22 : 0;
+		b.lean = near( b.lean, cling ? 0 : K.ground ? 0.28 : 0.48, dt * 9 );
+		b.tilt.rotation.x = b.lean - 0.85 * dip - bow; b.tilt.scale.set( 1 + breath + 0.05 * b.e, 1 + breath + 0.04 * b.e, 1 );
+		if ( cling ) { // Specht: Schnabel zum Stamm, jeder Schlag im Takt des Trommelns
+			b.neck.rotation.x = b.song ? - 1.02 - 0.42 * b.e : - 0.7; b.head.rotation.set( 0, b.look * ( b.song ? 0 : 1 ), 0 );
+		} else { b.neck.rotation.x = - b.tilt.rotation.x - 0.75 * dip; b.head.rotation.set( b.nod, b.look * ( 1 - dip ), 0 ); }
+		b.jaw.rotation.x = cling ? 0 : - 0.5 * b.e;
+		b.tail.rotation.x = ( cling ? - 0.3 : - 0.12 ) + ( b.name === 'kuckuck' ? - 0.35 * b.e : 0 ) - 0.45 * Math.sin( b.flick * Math.PI ) * ( cling ? 0 : 1 );
+	}
+
+	// ----- Grille: hüpft abends aus dem Gras auf Stamm, Steg oder Decke und zirpt
+	const cricket = ( () => {
+		const root = new THREE.Group(), DARKB = [ 0.022, 0.015, 0.01 ], AMBER = [ 0.2, 0.105, 0.035 ], limb = ( a, b, r, q ) => tint( limbGeo( V3( ...a ), V3( ...b ), r, q ), DARKB );
+		root.scale.setScalar( 0.036 ); root.visible = false; scene.add( root ); // etwas größer als in echt
+		const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.35 } ); mat.colorNode = attribute( 'color', 'vec3' );
+		mesh( join( [ loft( [ [ 0, 0.2, 0.5, 0.02, 0.02 ], [ 0, 0.21, 0.35, 0.12, 0.1 ], [ 0, 0.22, 0, 0.16, 0.14 ], [ 0, 0.24, - 0.25, 0.165, 0.15 ], [ 0, 0.24, - 0.36, 0.05, 0.05 ] ], 12, 12, DARKB ), ball( 0.16, 0, 0.24, - 0.4, DARKB, 1, 1, 0.8, 12, 9 ),
+			...[ - 1, 1 ].flatMap( s => [ ball( 0.035, s * 0.11, 0.3, - 0.48, [ 0.09, 0.06, 0.03 ] ), limb( [ s * 0.12, 0.2, 0.1 ], [ s * 0.24, 0.46, 0.42 ], 0.06, 0.025 ), limb( [ s * 0.24, 0.46, 0.42 ], [ s * 0.27, 0.01, 0.62 ], 0.02, 0.012 ),
+				limb( [ s * 0.12, 0.18, - 0.1 ], [ s * 0.32, 0.22, - 0.04 ], 0.022, 0.016 ), limb( [ s * 0.32, 0.22, - 0.04 ], [ s * 0.4, 0, 0.04 ], 0.015, 0.01 ), limb( [ s * 0.12, 0.18, - 0.28 ], [ s * 0.28, 0.22, - 0.42 ], 0.022, 0.016 ), limb( [ s * 0.28, 0.22, - 0.42 ], [ s * 0.34, 0, - 0.54 ], 0.015, 0.01 ),
+				limb( [ s * 0.05, 0.34, - 0.5 ], [ s * 0.22, 0.6, - 0.95 ], 0.009, 0.006 ), limb( [ s * 0.22, 0.6, - 0.95 ], [ s * 0.45, 0.62, - 1.35 ], 0.006, 0.003 ), limb( [ s * 0.05, 0.22, 0.45 ], [ s * 0.14, 0.25, 0.8 ], 0.014, 0.004 ) ] ) ] ), mat, root );
+		const wings = [ - 1, 1 ].map( s => { const m = mesh( tint( new THREE.SphereGeometry( 1, 10, 8 ).scale( 0.115, 0.03, 0.34 ).translate( s * 0.06, 0, 0.3 ), AMBER ), mat, root ); m.position.set( 0, 0.375, - 0.2 ); return m; } );
+		const st = { state: 'off', t: 0, wait: rnd( 15, 45 ) * often, sing: 0, song: null };
+		const from = V3( 0, 0, 0 ), to = V3( 0, 0, 0 );
+		const jump = ( a, b, state ) => { from.copy( a ); to.copy( b ); st.state = state; st.t = 0; root.rotation.y = Math.atan2( a.x - b.x, a.z - b.z ); };
+		const aside = p => { const a = rnd( 0, 6.28 ), x = p.x + Math.cos( a ) * 0.7, z = p.z + Math.sin( a ) * 0.7; return V3( x, terrainHeight( x, z ) - 0.05, z ); };
+		function start() {
+			const list = spots.filter( s => { const d = s.p.distanceTo( eye ); return s.low && d > 0.55 && d < ( rest ? 2.2 : 3.2 ) && angleTo( s.p ) < 1.1 && ! taken( s.p ) && freeOfLegs( s.p ); } ).sort( ( a, b ) => a.p.distanceTo( eye ) - b.p.distanceTo( eye ) );
+			if ( ! list.length ) return false;
+			const p = pick( list.slice( 0, 3 ) ).p; root.visible = true; jump( aside( p ), p, 'in' ); st.left = rnd( 45, 90 ); st.sing = rnd( 1.5, 3 ); return true;
+		}
+		function update( dt ) {
+			const night = params.sunElevation < 6 && weather.k < 0.25;
+			if ( st.state === 'off' ) { if ( wild.opts.on && night && calm > 0.5 && ( st.wait -= dt ) < 0 ) st.wait = start() ? rnd( 50, 130 ) * often : 5; return; }
+			st.t += dt; let e = 0;
+			if ( st.state === 'sit' ) {
+				st.left -= dt;
+				if ( st.left < 0 || calm < 0.2 || ! night || palms.some( a => a.ok && a.p.distanceTo( root.position ) < 0.14 ) ) { st.song = null; jump( root.position, aside( root.position ), 'out' ); return; }
+				if ( st.song ) { st.song.t += dt; const i = Math.floor( st.song.t / st.song.step ); if ( i >= st.song.env.length ) { st.song = null; st.sing = Math.random() < 0.3 ? rnd( 2, 6 ) : 0.1; } else e = st.song.env[ i ]; }
+				else if ( ( st.sing -= dt ) < 0 ) { st.song = audio.sing?.( 'grille', root.position ) ?? null; st.sing = 2; if ( st.song ) st.song.t = 0; }
+			} else {
+				const k = Math.min( 1, st.t / 0.34 ); root.position.lerpVectors( from, to, k ); root.position.y += 0.9 * k * ( 1 - k );
+				if ( k === 1 ) { if ( st.state === 'in' ) { st.state = 'sit'; st.t = 0; root.rotation.y = Math.atan2( root.position.x - eye.x, root.position.z - eye.z ) + rnd( 0.7, 1.4 ); } else { st.state = 'off'; root.visible = false; } }
+			}
+			const lift = e > 0.05 ? 0.42 : 0; // beim Zirpen angehoben, reiben schnell übereinander
+			for ( const [ i, w ] of wings.entries() ) { w.rotation.x = - lift; w.rotation.y = ( i ? 1 : - 1 ) * lift * ( 0.25 + 0.3 * e * Math.sin( st.t * 190 ) ); }
+		}
+		return { root, st, start, update };
+	} )();
+
+	// ----- Hummel: fliegt dort, wo man sie brummen hört; ab und zu schaut sie einen kurz an
+	const bee = ( () => {
+		const root = new THREE.Group(), FUR = [ 0.018, 0.015, 0.013 ], GOLD = [ 0.75, 0.42, 0.03 ];
+		root.scale.setScalar( 0.03 ); root.visible = false; scene.add( root );
+		const mat = new THREE.MeshStandardNodeMaterial( { roughness: 1 } ); mat.colorNode = attribute( 'color', 'vec3' ).mul( mx_noise_float( positionGeometry.mul( 30 ) ).mul( 0.5 ).add( 1 ) );
+		mesh( join( [ loft( [ [ 0, - 0.05, 0.5, 0.02, 0.02 ], [ 0, - 0.02, 0.4, 0.16, 0.15 ], [ 0, 0, 0.12, 0.27, 0.26 ], [ 0, 0.02, - 0.08, 0.22, 0.22 ], [ 0, 0.04, - 0.26, 0.24, 0.24 ], [ 0, 0.02, - 0.42, 0.14, 0.14 ], [ 0, 0, - 0.46, 0.02, 0.02 ] ], 22, 14, ( x, y, z ) => z > 0.33 ? WHITE : Math.abs( z - 0.14 ) < 0.06 || Math.abs( z + 0.32 ) < 0.07 ? GOLD : FUR ),
+			ball( 0.13, 0, - 0.02, - 0.5, FUR, 1, 1.1, 0.9 ), ...[ - 1, 1 ].flatMap( s => [ ball( 0.05, s * 0.1, 0, - 0.55, EYE, 0.6, 1, 1 ), tint( limbGeo( V3( s * 0.04, 0.07, - 0.58 ), V3( s * 0.12, 0.13, - 0.76 ), 0.012, 0.008 ), FUR ), tint( limbGeo( V3( s * 0.12, - 0.18, 0 ), V3( s * 0.17, - 0.36, 0.14 ), 0.03, 0.015 ), FUR ) ] ) ] ), mat, root );
+		const film = new THREE.MeshStandardNodeMaterial( { transparent: true, opacity: 0.3, side: THREE.DoubleSide, roughness: 0.3, depthWrite: false, color: 0xcfd6dd } );
+		const wings = [ - 1, 1 ].map( s => { const m = new THREE.Mesh( new THREE.CircleGeometry( 0.5, 10 ).rotateX( - Math.PI / 2 ).scale( 0.72, 1, 0.36 ).translate( s * 0.36, 0, 0.1 ), film ); m.position.set( s * 0.08, 0.22, - 0.2 ); root.add( m ); all.push( m ); return m; } );
+		const st = { ph: rnd( 0, 60 ), k: 0, visit: 0, wait: rnd( 30, 70 ) * often, speed: 1, yaw: 0, day: false }, was = V3( 0, 0, 0 ), pos = root.position;
+		function update( dt ) {
+			st.day = params.sunElevation > 12 && weather.k < 0.3;
+			root.visible = st.day;
+			if ( ! st.day ) return;
+			st.ph += dt * 0.16 * ( 1 - 0.8 * st.k );
+			const t = st.ph, x = 7 * Math.sin( t * 1.3 ) + 3.5 * Math.sin( t * 3.1 ), z = 6 * Math.cos( t ) + 3 * Math.sin( t * 2.7 + 1 );
+			_v.set( x, terrainHeight( x, z ) + 0.8 + 0.5 * Math.sin( t * 5 ), z );
+			if ( st.visit > 0 ) { st.visit -= dt; if ( calm < 0.25 ) st.visit = 0; } else if ( wild.opts.on && calm > 0.5 && ( st.wait -= dt ) < 0 ) { st.visit = rnd( 7, 11 ); st.wait = rnd( 60, 140 ) * often; }
+			st.k = near( st.k, st.visit > 0 ? 1 : 0, dt * 0.7 );
+			if ( st.k > 0.002 ) { // schwebt vor einem hin und her, nicht näher als eine Armlänge
+				const n = performance.now() / 1000, a = viewYaw + 0.35 * Math.sin( n * 0.7 );
+				if ( st.visit > 0 && st.visit < 6.9 ) st.hover ??= a; else st.hover = undefined;
+				_v.lerp( _t.set( eye.x - Math.sin( a ) * 0.85, eye.y - 0.12 + 0.07 * Math.sin( n * 1.9 ), eye.z - Math.cos( a ) * 0.85 ), M.smoothstep( st.k, 0, 1 ) );
+			}
+			pos.lerp( _v, pos.distanceTo( _v ) > 4 && st.k < 0.01 ? 1 : 1 - Math.exp( - 5 * dt ) );
+			pos.y += 0.0016 * Math.sin( performance.now() * 0.021 );
+			const dx = pos.x - was.x, dz = pos.z - was.z, v = Math.hypot( dx, dz ) / Math.max( dt, 0.004 ); was.copy( pos );
+			st.speed = near( st.speed, v, dt * 4 );
+			const goal = v > 0.35 ? Math.atan2( - dx, - dz ) : Math.atan2( pos.x - eye.x, pos.z - eye.z ); st.yaw += turn( goal - st.yaw ) * Math.min( 1, dt * 6 );
+			root.rotation.set( 0.18, st.yaw, 0 );
+			for ( const [ i, w ] of wings.entries() ) w.rotation.z = ( i ? 1 : - 1 ) * rnd( - 0.5, 0.9 );
+		}
+		return { root, st, pos, update };
+	} )();
+
+	// ----- Schmetterling (Tag) und Glühwürmchen (Nacht): landen auf der stillen Hand oder dem Knie
+	function flitter( root, animate, ok, first, gap ) {
+		const st = { state: 'off', t: 0, wait: rnd( ...first ) * often, at: null, yaw: 0 }, pos = root.position, vel = V3( 0, 0, 0 ), aim = V3( 0, 0, 0 );
+		root.visible = false; scene.add( root );
+		return { root, st,
+			update( dt ) {
+				if ( st.state === 'off' ) {
+					if ( ! wild.opts.on || ! ok() || calm < 0.55 ) return;
+					const a = freeAnchor( true ); if ( ! a || ( st.wait -= dt ) > 0 ) return;
+					const w = viewYaw + rnd( - 0.9, 0.9 ); pos.set( eye.x - Math.sin( w ) * 3.6, eye.y + rnd( - 0.5, 0.4 ), eye.z - Math.cos( w ) * 3.6 ); vel.set( 0, 0, 0 );
+					Object.assign( st, { state: 'in', t: 0, at: a, left: rnd( 18, 40 ) } ); a.guest = st; root.visible = true;
+				}
+				st.t += dt;
+				const a = st.at, bad = ! a.ok || a.v > 0.6 || ! ok();
+				if ( st.state !== 'out' && ( bad || st.left < 0 || st.state === 'in' && st.t > 25 ) ) { a.guest = null; st.state = 'out'; st.t = 0; st.wait = rnd( ...gap ) * often; const w = rnd( 0, 6.28 ); st.off = V3( Math.sin( w ) * 5, 2.2, Math.cos( w ) * 5 ).add( pos ); }
+				if ( st.state === 'sit' ) { st.left -= dt; pos.copy( a.p ); animate( dt, st, 1 ); root.rotation.set( 0, st.yaw, 0 ); return; }
+				if ( st.state === 'out' && st.t > 5 ) { st.state = 'off'; root.visible = false; return; }
+				aim.copy( st.state === 'out' ? st.off : a.p ); const d = pos.distanceTo( aim ), far = Math.min( 1, d / 0.8 ), n = st.t;
+				aim.x += far * 0.45 * Math.sin( n * 2.3 ); aim.z += far * 0.45 * Math.cos( n * 1.7 + 1 ); aim.y += far * ( 0.2 + 0.22 * Math.sin( n * 4.1 ) );
+				_v.subVectors( aim, pos ).clampLength( 0, 1 ).multiplyScalar( st.state === 'out' ? 1.4 : 0.55 + 0.6 * far ); vel.lerp( _v, 1 - Math.exp( - 3.5 * dt ) );
+				pos.addScaledVector( vel, dt * ( st.state === 'in' && d < 0.15 ? 2.2 : 1 ) );
+				if ( Math.hypot( vel.x, vel.z ) > 0.05 ) st.yaw += turn( Math.atan2( - vel.x, - vel.z ) - st.yaw ) * Math.min( 1, dt * 6 );
+				root.rotation.set( 0.25, st.yaw, 0 ); animate( dt, st, 0 );
+				if ( st.state === 'in' && d < 0.025 ) { st.state = 'sit'; a.buzz?.(); }
+			} };
+	}
+	const butterfly = ( () => {
+		const root = new THREE.Group(), mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.7, side: THREE.DoubleSide } ); mat.colorNode = attribute( 'color', 'vec3' );
+		root.scale.setScalar( 0.036 );
+		mesh( join( [ loft( [ [ 0, 0.12, 0.5, 0.02, 0.02 ], [ 0, 0.13, 0.2, 0.045, 0.045 ], [ 0, 0.15, - 0.1, 0.06, 0.065 ], [ 0, 0.16, - 0.3, 0.05, 0.05 ], [ 0, 0.16, - 0.36, 0.01, 0.01 ] ], 10, 8, HORN ), ...[ - 1, 1 ].map( s => tint( limbGeo( V3( s * 0.02, 0.18, - 0.33 ), V3( s * 0.18, 0.34, - 0.68 ), 0.008, 0.006 ), HORN ) ) ] ), mat, root );
+		// Tagpfauenauge: rostrot, dunkler Rand, blaue Augenflecken
+		const paint = ( x, y, z ) => { const r = Math.hypot( x, z ), q = Math.min( Math.hypot( Math.abs( x ) - 0.8, z + 0.48 ), Math.hypot( Math.abs( x ) - 0.62, z - 0.42 ) ); return q < 0.09 ? [ 0.05, 0.12, 0.45 ] : q < 0.16 ? [ 0.75, 0.6, 0.25 ] : q < 0.21 ? BLACK : blend( [ 0.5, 0.085, 0.02 ], [ 0.05, 0.03, 0.022 ], ( r - 0.82 ) / 0.12 ); };
+		const wings = [ - 1, 1 ].map( s => {
+			const shape = new THREE.Shape(); shape.moveTo( 0.02, 0.2 ); shape.bezierCurveTo( 0.3, 0.75, 0.9, 0.95, 1.08, 0.72 ); shape.bezierCurveTo( 1.02, 0.45, 0.85, 0.2, 0.72, 0.06 ); shape.bezierCurveTo( 0.98, - 0.1, 0.95, - 0.62, 0.66, - 0.74 ); shape.bezierCurveTo( 0.4, - 0.8, 0.12, - 0.4, 0.02, - 0.12 );
+			let g = new THREE.ShapeGeometry( shape, 10 ); const P = [], src = g.toNonIndexed().attributes.position; // feiner unterteilen, damit die Zeichnung scharf wird
+			const cut = ( a, b, c, n ) => { if ( ! n ) { P.push( ...a, ...b, ...c ); return; } const h = ( p, q ) => p.map( ( v, i ) => ( v + q[ i ] ) / 2 ), ab = h( a, b ), bc = h( b, c ), ca = h( c, a ); cut( a, ab, ca, n - 1 ); cut( ab, b, bc, n - 1 ); cut( ca, bc, c, n - 1 ); cut( ab, bc, ca, n - 1 ); };
+			for ( let i = 0; i < src.count; i += 3 ) cut( ...[ 0, 1, 2 ].map( k => [ src.getX( i + k ), src.getY( i + k ), 0 ] ), LOW ? 2 : 3 );
+			g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.rotateX( - Math.PI / 2 ); g.scale( s, 1, 1 ); g.computeVertexNormals();
+			const m = mesh( tint( g, paint ), mat, root ); m.position.y = 0.17; return m;
+		} );
+		return flitter( root, ( dt, st, sit ) => { st.flap = near( st.flap ?? 0, sit ? 0.75 + 0.62 * Math.sin( st.t * 1.5 ) : 0.35 + 0.95 * Math.sin( st.t * 34 ), sit ? dt * 6 : 1 ); for ( const [ i, w ] of wings.entries() ) w.rotation.z = ( i ? 1 : - 1 ) * st.flap; }, () => params.sunElevation > 6 && weather.k < 0.3, [ 15, 45 ], [ 50, 120 ] );
+	} )();
+	const spark = ( () => {
+		const root = new THREE.Group(), glow = uniform( 0 ), mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.6 } ), lamp = new THREE.MeshBasicNodeMaterial( { fog: false } ); mat.colorNode = attribute( 'color', 'vec3' );
+		root.scale.setScalar( 0.022 ); lamp.colorNode = mix( vec3( 0.25, 0.3, 0.05 ), vec3( 5, 8, 1 ), glow );
+		mesh( join( [ loft( [ [ 0, 0.16, 0.15, 0.1, 0.08 ], [ 0, 0.18, - 0.1, 0.16, 0.12 ], [ 0, 0.17, - 0.4, 0.12, 0.1 ], [ 0, 0.16, - 0.55, 0.02, 0.02 ] ], 8, 10, [ 0.05, 0.035, 0.022 ] ) ] ), mat, root );
+		const m = mesh( new THREE.SphereGeometry( 0.15, 12, 9 ).scale( 0.85, 0.75, 1.5 ).translate( 0, 0.15, 0.3 ), lamp, root ); m.castShadow = false;
+		return flitter( root, ( dt, st ) => { glow.value = near( glow.value, Math.pow( 0.5 + 0.5 * Math.sin( st.t * 1.7 ), 1.4 ), dt * 5 ); }, () => params.sunElevation < - 3 && weather.k < 0.3, [ 12, 40 ], [ 40, 100 ] );
+	} )();
+
+	for ( const n of Object.keys( KINDS ) ) birds2.push( makeBird( n ) );
+	for ( const [ i, a ] of palms.entries() ) a.buzz = () => touch.buzz( i, 0.22, 35 );
+
+	// ----- Wer kommt als Nächstes? Nur Arten, die um diese Zeit auch singen; meist einer allein
+	const plan = { wait: rnd( 18, 45 ) * often, last: '' };
+	function invite( name ) {
+		const list = birds2.filter( b => b.state === 'off' && ( name ? b.name === name : b.name !== plan.last ) ).map( b => ( { b, w: name ? 1 : SPECIES[ b.name ].act( params.sunElevation ) * ( b.K.level > 2 ? 1.25 : 1 ) } ) );
+		for ( let i = 0; i < 4 && list.length; i ++ ) {
+			let r = Math.random() * list.reduce( ( n, o ) => n + o.w, 0 ); if ( ! r ) return false;
+			const k = list.findIndex( o => ( r -= o.w ) <= 0 ), [ o ] = list.splice( Math.max( 0, k ), 1 );
+			if ( come( o.b ) ) { plan.last = o.b.name; return true; }
+		}
+		return false;
+	}
+	let warm = 4; // einmal unter der Erde mitzeichnen, damit beim ersten Auftritt nichts stockt
+	const guests = [ ...birds2, { root: cricket.root }, { root: bee.root }, { root: butterfly.root }, { root: spark.root } ];
+	const show = on => {
+		for ( const g of guests ) if ( ! g.state || g.state === 'off' ) { g.root.visible = on; if ( on ) g.root.position.set( 0, - 60, 0 ); }
+		for ( const b of birds2 ) if ( on ) { pose( b, false ); for ( const w of b.wings ) w.visible = true; } else pose( b, b.state === 'fly' );
+		for ( const m of all ) m.frustumCulled = ! on;
+	};
+	for ( const n of [ 'sessionstart', 'sessionend' ] ) renderer.xr.addEventListener( n, () => { for ( const b of birds2 ) { letGo( b ); b.state = 'off'; b.root.visible = false; } for ( const g of [ cricket, butterfly, spark ] ) { if ( g.st.at ) g.st.at.guest = null; g.st.state = 'off'; g.root.visible = false; } warm = 4; } );
+
+	return { audio, spots, trunks, birds: birds2, cricket, bee, butterfly, spark, palms, knee, plan, invite, findSpot, get calm() { return calm; }, set calm( v ) { calm = v; },
+		update( dt ) {
+			if ( sleep.asleep ) return;
+			if ( warm > 0 ) { show( -- warm > 0 ); return; }
+			const m = inVR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld;
+			eye.setFromMatrixPosition( m ); look.set( 0, 0, - 1 ).transformDirection( m );
+			if ( Math.hypot( look.x, look.z ) > 0.25 ) viewYaw = Math.atan2( - look.x, - look.z ); else if ( rest ) viewYaw = rest.pose.yaw;
+			const v = Math.hypot( eye.x - lastEye.x, eye.z - lastEye.z ) / Math.max( dt, 0.001 ); lastEye.copy( eye );
+			if ( v > 20 ) { calm *= 0.3; speed = 0; } else speed = near( speed, v, dt * 6 );
+			// Ruhe wächst langsam und ist schnell verspielt
+			calm = clamp( calm + ( speed < 0.25 ? dt / ( rest ? 7 : 12 ) : speed > 0.5 ? - dt * speed * 0.5 : 0 ), 0, 1 );
+			updateHandsAndKnee( dt );
+			const busy = birds2.filter( b => b.state !== 'off' ).length;
+			if ( wild.opts.on && transition.t < 0 && weather.k < 0.3 && busy < ( LOW ? 1 : 2 ) && ( plan.wait -= dt * ( busy ? 0.4 : 1 ) ) < 0 ) plan.wait = invite() ? rnd( 90, 200 ) * often : 8;
+			for ( const b of birds2 ) update1( b, dt );
+			cricket.update( dt ); bee.update( dt ); butterfly.update( dt ); spark.update( dt );
+		} };
+} )();
+
 function updateHammock( dt, now ) { // schaukelt leise; in VR ruhig, sobald man darin liegt (sonst Schwindel)
 	const goal = rest?.spot === SPOTS.matte ? ( inVR ? 0 : 0.022 ) : 0.03;
 	hammock.userData.a = THREE.MathUtils.lerp( hammock.userData.a ?? 0.03, goal, Math.min( 1, dt * 2 ) );
@@ -4697,7 +5210,7 @@ gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onCh
 } );
 function savedQualityBlocked() { try { return ! localStorage.getItem( 'waldlichtung-grafik' ); } catch { return true; } }
 
-gui.add( wild.opts, 'on' ).name( 'Kleine Überraschungen' ).onChange( v => wild.set( v ) );
+gui.add( wild.opts, 'on' ).name( 'Tiere & Überraschungen' ).onChange( v => wild.set( v ) );
 gui.add( body.opts, 'on' ).name( 'Eigene Beine zeigen' ).onChange( v => body.set( v ) );
 const fAA = gui.addFolder( 'Kantenglättung' ).close();
 fAA.add( settings, 'aa', [ 'Aus', 'MSAA 4x', 'FXAA', 'SMAA', 'TRAA (temporal)' ] ).name( 'Verfahren' ).onChange( () => { buildPipeline(); updateInfo(); } );
@@ -4812,7 +5325,7 @@ vFx.add( U.translucency, 'value', 0, 1.5, 0.05 ).name( 'Blatt-Transluzenz' );
 vFx.add( params, 'fireflies', 0, 20, 0.5 ).name( 'Glühwürmchen' ).onChange( updateSun );
 
 const vLa = vrGui.addFolder( 'Licht in der Nacht' );
-vLi.add( wild.opts, 'on' ).name( 'Kleine Überraschungen' ).onChange( v => wild.set( v ) );
+vLi.add( wild.opts, 'on' ).name( 'Tiere & Überraschungen' ).onChange( v => wild.set( v ) );
 vLa.add( params, 'campfire' ).name( 'Lagerfeuer' );
 vFx.add( settings, 'bloom' ).name( 'Bloom' );
 vFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChange( applyBloom );
@@ -5682,7 +6195,7 @@ function updateBirds( now ) {
 	turn.setVolume( sound.birds * SPECIES[ turn.kind ].vol * 0.45, SPECIES[ turn.kind ].wet );
 	for ( const b of birds ) {
 		const S = SPECIES[ b.kind ];
-		if ( now + 0.3 < b.next ) continue;
+		if ( b.guest || now + 0.3 < b.next ) continue; // zu Besuch: singt, wenn das sichtbare Tier singt
 		// nicht alle durcheinander: höchstens drei gleichzeitig, sonst kurz warten
 		if ( singing >= 3 || Math.random() > S.act( params.sunElevation ) * ( 1 - 0.8 * weather.k ) ) { b.next = now + rnd( 2, 7 ); continue; }
 		const buf = sfx( b.kind, pick( b.songs ) ), t = Math.max( b.next, now + 0.05 );
@@ -5715,14 +6228,12 @@ function updateBee( now ) {
 	const day = params.sunElevation > 12 && weather.k < 0.3;
 	if ( ! bee ) {
 		if ( ! day || ! sfx( 'hummel' ) ) return;
-		bee = { ...spatial( new THREE.Vector3(), 1.1, 1.6 ), ph: rnd( 0, 9 ) };
+		bee = spatial( new THREE.Vector3(), 1.1, 1.6 );
 		const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.connect( bee.input );
 		bee.voice = play( sfx( 'hummel' ), lp, { loop: true, gain: 0 } );
 	}
-	// fliegt in weiten Schleifen über die Wiese, bleibt an Blüten kurz stehen
-	const t = now * 0.16 + bee.ph, x = 7 * Math.sin( t * 1.3 ) + 3.5 * Math.sin( t * 3.1 ), z = 6 * Math.cos( t ) + 3 * Math.sin( t * 2.7 + 1 );
-	bee.pa.position.set( x, terrainHeight( x, z ) + 0.8 + 0.5 * Math.sin( t * 5 ), z );
-	const speed = Math.abs( Math.cos( t * 1.3 ) ) + Math.abs( Math.sin( t ) );
+	bee.pa.position.copy( tame.bee.pos ); // fliegt dort, wo man sie sieht
+	const speed = Math.min( 2, tame.bee.st.speed );
 	bee.voice.src.playbackRate.setTargetAtTime( 0.86 + 0.14 * speed, now, 0.2 );
 	bee.voice.gain.gain.setTargetAtTime( day ? 0.55 : 0, now, 0.6 );
 	bee.setVolume( sound.birds * 0.35, 0 );
@@ -5823,6 +6334,31 @@ wild.audio.owl = pos => {
 	owlVoice.pa.position.copy( pos );
 	owlVoice.setVolume( sound.birds * 0.3, 0.7 );
 	if ( sound.on ) play( sfx( 'kauz', Math.floor( Math.random() * VARIANTS.kauz ) ), owlVoice.input );
+};
+
+// --- Besuch: Klang am Ort des Tieres, dazu die Lautstärke-Kurve für Schnabel, Flügel und Trommelschlag
+const curves = new WeakMap(), chirpVoice = spatial( new THREE.Vector3(), 0.8, 1 ), wingVoice = spatial( new THREE.Vector3(), 1.4, 1.2 );
+function curveOf( buf, step ) {
+	let c = curves.get( buf ); if ( c ) return c;
+	const d = buf.getChannelData( 0 ), n = Math.floor( step * SR ), env = new Float32Array( Math.ceil( d.length / n ) ); let max = 1e-6;
+	for ( let i = 0; i < env.length; i ++ ) { let v = 0; for ( let k = i * n; k < Math.min( d.length, ( i + 1 ) * n ); k += 3 ) v = Math.max( v, Math.abs( d[ k ] ) ); env[ i ] = v; max = Math.max( max, v ); }
+	for ( let i = 0; i < env.length; i ++ ) env[ i ] = Math.pow( env[ i ] / max, 0.7 );
+	curves.set( buf, c = { env, step } );
+	return c;
+}
+tame.audio.sing = ( kind, pos ) => {
+	const cricket = kind === 'grille', b = cricket ? chirpVoice : birds.find( b => b.kind === kind ), buf = b && sfx( kind, cricket ? 1 : pick( b.songs ) );
+	if ( ! buf ) return null;
+	if ( ! cricket ) { b.guest = true; b.home ??= b.pa.position.clone(); }
+	b.pa.position.copy( pos );
+	b.setVolume( cricket ? sound.crickets * 0.07 : sound.birds * SPECIES[ kind ].vol * 0.36, cricket ? 0.05 : SPECIES[ kind ].wet * 0.6 );
+	if ( sound.on && actx.state === 'running' ) play( buf, b.input );
+	return { ...curveOf( buf, kind === 'specht' ? 0.008 : 0.02 ) };
+};
+tame.audio.home = kind => { const b = birds.find( b => b.kind === kind ); if ( b?.home ) { b.guest = false; b.pa.position.copy( b.home ); b.next = actx.currentTime + rnd( 20, 45 ); } };
+tame.audio.flutter = ( pos, size ) => {
+	wingVoice.pa.position.copy( pos ); wingVoice.setVolume( sound.steps * 0.5, 0.1 );
+	if ( sound.on && actx.state === 'running' ) for ( let i = 0; i < 4; i ++ ) play( sfx( 'streif', i % 4 ), wingVoice.input, { t: actx.currentTime + i * ( size > 0.15 ? 0.13 : 0.07 ), gain: 0.5 * ( 1 - i * 0.2 ), rate: size > 0.15 ? 1.5 : 2.2 } );
 };
 
 // --- Holz, Steine, Atem
@@ -6046,6 +6582,7 @@ function animate() {
 		wild.update( dt );
 		pastime.update( dt );
 		touch.update( dt );
+		tame.update( dt );
 		updateSound( dt );
 		rig.updateMatrixWorld(); renderer.xr.updateCamera( camera ); // Kopfhaltung dieses Bildes
 		forest.update( renderer.xr.getCamera().cameras );
@@ -6056,6 +6593,7 @@ function animate() {
 		wild.update( dt );
 		pastime.update( dt );
 		touch.update( dt );
+		tame.update( dt );
 		updateSound( dt );
 		camera.updateMatrixWorld();
 		forest.update( flatCams, settings.aa.startsWith( 'TRAA' ) ); // TRAA merkt sich die Lage je Platz in der Liste
@@ -6077,7 +6615,7 @@ async function bench( n = 25 ) {
 	renderer.setAnimationLoop( animate );
 	return + ms.toFixed( 1 );
 }
-window.__demo = { forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
