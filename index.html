@@ -6,7 +6,12 @@
 <title>Waldlichtung – WebGPU / WebXR Demo</title>
 <style>
 	html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
-	canvas { display: block; }
+	canvas { display: block; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+	#stick, #jump { position: fixed; bottom: calc(26px + env(safe-area-inset-bottom)); display: none; border-radius: 50%; z-index: 8; border: 2px solid rgba(255,255,255,.35); background: rgba(0,0,0,.18); pointer-events: none; }
+	#stick { left: 26px; width: 116px; height: 116px; }
+	#stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: rgba(255,255,255,.45); }
+	#jump { right: 26px; width: 64px; height: 64px; pointer-events: auto; color: rgba(255,255,255,.8); font-size: 26px; padding: 0; touch-action: none; }
+	@media (max-width: 600px) { #info { font-size: 10px !important; top: 46px !important; padding: 5px 8px !important; } #hint { width: 78vw; font-size: 16px; } }
 	#info {
 		position: fixed; left: 12px; top: 12px; z-index: 10;
 		color: #fff; background: rgba(0,0,0,.45); padding: 8px 12px; border-radius: 8px;
@@ -44,6 +49,8 @@
 <div id="info">Lade …</div>
 <div id="error"></div>
 <div id="errlog"></div>
+<div id="stick"><i></i></div>
+<button id="jump" aria-label="Springen">⤒</button>
 <div id="hint">Ins Bild klicken, um loszulaufen<br><small>W A S D laufen · Maus umsehen · Shift rennen · Leertaste springen · Esc Menü</small></div>
 <script>
 	// Fehler sichtbar auf der Seite anzeigen (hilfreich auf der VR-Brille, dort gibt es keine Konsole)
@@ -60,6 +67,8 @@
 		window.addEventListener( 'error', e => show( e.message || e.error ) );
 		window.addEventListener( 'unhandledrejection', e => show( e.reason && ( e.reason.message || e.reason ) ) );
 		window.__showError = show;
+		if ( ! ( HTMLScriptElement.supports && HTMLScriptElement.supports( 'importmap' ) ) )
+			show( 'Dieser Browser ist zu alt für die Demo. Bitte aktualisieren (iPhone/iPad: mindestens iOS 16.4).' );
 	} )();
 </script>
 
@@ -142,7 +151,11 @@ const forceWebGL = query.has( 'webgl' ) || ( ! query.has( 'webgpu' ) && vrCapabl
 const QUALITIES = [ 'Automatisch', 'Hoch', 'Mittel', 'Sparsam' ];
 const savedQuality = ( () => { try { return localStorage.getItem( 'waldlichtung-grafik' ); } catch { return null; } } )();
 const quality = query.has( 'hoch' ) ? 'Hoch' : query.has( 'mittel' ) ? 'Mittel' : query.has( 'low' ) ? 'Sparsam' : QUALITIES.includes( savedQuality ) ? savedQuality : 'Automatisch';
-const LOW = quality === 'Sparsam' || ( quality === 'Automatisch' && vrCapable );
+// Handy/Tablet: Touch als Haupteingabe, aber keine VR-Brille
+const MOBILE = navigator.maxTouchPoints > 0 && matchMedia( '(pointer: coarse)' ).matches && ! /OculusBrowser|Quest|PicoBrowser/i.test( navigator.userAgent );
+const LOW = quality === 'Sparsam' || ( quality === 'Automatisch' && ( vrCapable || MOBILE ) );
+// Handys haben sehr hohe Pixeldichten und wenig Grafikspeicher -> Auflösung deckeln
+const MAX_RATIO = Math.min( window.devicePixelRatio, MOBILE ? 1.25 : 2 );
 
 let renderer = new THREE.WebGPURenderer( { antialias: true, forceWebGL, multiview: forceWebGL && query.has( 'mv' ) } );
 configureRenderer( renderer );
@@ -155,7 +168,7 @@ const MID = quality === 'Mittel' || ( quality === 'Automatisch' && ! LOW && /int
 if ( query.has( 'emu' ) && renderer.backend.state ) renderer.backend.state.currentDrawbuffers = new Map();
 
 function configureRenderer( r ) {
-	r.setPixelRatio( Math.min( window.devicePixelRatio, 2 ) );
+	r.setPixelRatio( MAX_RATIO );
 	r.setSize( window.innerWidth, window.innerHeight );
 	r.toneMapping = THREE.AgXToneMapping;
 	r.toneMappingExposure = 1.0;
@@ -245,7 +258,7 @@ const params = {
 	campfire: true,
 	sunElevation: 0                                                   // wird aus der Uhrzeit berechnet
 };
-let noClouds = false; // in VR auf schwachen Geräten: Wolken-Shader aus
+let noClouds = MOBILE; // in VR auf schwachen Geräten: Wolken-Shader aus
 
 U.night = uniform( 0 );     // 0 = Tag … 1 = tiefe Nacht
 
@@ -535,7 +548,7 @@ const V3 = ( x, y, z ) => new THREE.Vector3( x, y, z );
 
 const grass = ( () => {
 	const r0 = mulberry32( 4711 ), q = ( a, b ) => a + ( b - a ) * r0();
-	const COUNT = Number( query.get( 'gras' ) ) || ( LOW ? 34000 : MID ? 100000 : 130000 ); // ?gras=20000 für schwache Geräte
+	const COUNT = Number( query.get( 'gras' ) ) || ( LOW ? ( MOBILE ? 24000 : 34000 ) : MID ? 100000 : 130000 ); // ?gras=20000 für schwache Geräte
 	const SEG = LOW || MID ? 2 : 3;
 	const vpb = SEG * 2 + 1;
 	const positions = new Float32Array( COUNT * vpb * 3 );
@@ -1213,7 +1226,7 @@ const campfire = ( () => {
 
 const settings = {
 	aa: 'MSAA 4x',
-	pixelRatio: Math.min( window.devicePixelRatio, 2 ),
+	pixelRatio: MAX_RATIO,
 	quality,
 	autoRes: quality !== 'Hoch',
 	bloom: true,
@@ -1310,7 +1323,7 @@ let xrBloom = null;
 // ---------------------------------------------------------------------------
 
 const vrButton = VRButton.createButton( renderer, renderer.backend.isWebGPUBackend ? { requiredFeatures: [ 'webgpu' ] } : {} );
-document.body.appendChild( vrButton );
+if ( vrCapable || ! MOBILE ) document.body.appendChild( vrButton ); // am Handy ohne VR nur im Weg
 
 let inVR = false;
 function onSessionStart() {
@@ -1329,7 +1342,7 @@ function onSessionStart() {
 function onSessionEnd() {
 	if ( ! inVR ) return; // nur einmal pro Sitzung
 	inVR = false;
-	noClouds = false;
+	noClouds = MOBILE;
 	updateSun();
 	// Spielfigur übernimmt die letzte VR-Position
 	const head = lastVRHead;
@@ -1497,13 +1510,53 @@ function applyPlayerCamera( dt ) {
 	camera.rotation.set( player.pitch, player.yaw, 0 );
 }
 
+// --- Touch-Steuerung (Handy/Tablet) ---------------------------------------
+//   linke Bildhälfte: Daumenstick zum Laufen (ganz durchgedrückt = rennen), rechte Hälfte: umsehen
+const touchMove = { f: 0, r: 0, run: false };
+if ( MOBILE ) {
+	const el = renderer.domElement, stick = document.getElementById( 'stick' ), knob = stick.firstElementChild, jump = document.getElementById( 'jump' );
+	stick.style.display = jump.style.display = 'block';
+	hint.innerHTML = 'Antippen, um loszulaufen<br><small>Links wischen: laufen · Rechts wischen: umsehen</small>';
+	let moveId = null, lookId = null, ox = 0, oy = 0, lx = 0, ly = 0;
+	el.addEventListener( 'touchstart', e => {
+		e.preventDefault(); // keine nachgestellten Mausklicks, kein Scrollen/Zoomen
+		hint.style.display = 'none';
+		for ( const t of e.changedTouches ) {
+			if ( t.clientX < innerWidth / 2 && moveId === null ) { moveId = t.identifier; ox = t.clientX; oy = t.clientY; }
+			else if ( lookId === null ) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; }
+		}
+	}, { passive: false } );
+	el.addEventListener( 'touchmove', e => {
+		e.preventDefault();
+		for ( const t of e.changedTouches ) {
+			if ( t.identifier === moveId ) {
+				const dx = t.clientX - ox, dy = t.clientY - oy, len = Math.hypot( dx, dy ), k = Math.min( 1, len / 50 ) / ( len || 1 );
+				touchMove.r = dx * k; touchMove.f = - dy * k; touchMove.run = len > 85;
+				knob.style.transform = `translate(${ dx * k * 38 }px, ${ dy * k * 38 }px)`;
+			} else if ( t.identifier === lookId ) {
+				look( ( t.clientX - lx ) * 2.2, ( t.clientY - ly ) * 2.2 );
+				lx = t.clientX; ly = t.clientY;
+			}
+		}
+	}, { passive: false } );
+	const end = e => {
+		for ( const t of e.changedTouches ) {
+			if ( t.identifier === moveId ) { moveId = null; touchMove.f = touchMove.r = 0; touchMove.run = false; knob.style.transform = ''; }
+			if ( t.identifier === lookId ) lookId = null;
+		}
+	};
+	el.addEventListener( 'touchend', end );
+	el.addEventListener( 'touchcancel', end );
+	jump.addEventListener( 'touchstart', e => { e.preventDefault(); if ( player.onGround ) { player.vy = JUMP; player.onGround = false; } }, { passive: false } );
+}
+
 function desktopMove( dt ) {
-	let f = 0, r = 0;
+	let f = touchMove.f, r = touchMove.r;
 	if ( keys.has( 'KeyW' ) || keys.has( 'ArrowUp' ) ) f += 1;
 	if ( keys.has( 'KeyS' ) || keys.has( 'ArrowDown' ) ) f -= 1;
 	if ( keys.has( 'KeyD' ) || keys.has( 'ArrowRight' ) ) r += 1;
 	if ( keys.has( 'KeyA' ) || keys.has( 'ArrowLeft' ) ) r -= 1;
-	const run = keys.has( 'ShiftLeft' ) || keys.has( 'ShiftRight' );
+	const run = touchMove.run || keys.has( 'ShiftLeft' ) || keys.has( 'ShiftRight' );
 
 	// Laufrichtung nur aus dem Yaw: Hoch-/Runterschauen ändert die Richtung nicht
 	_fwd.set( - Math.sin( player.yaw ), 0, - Math.cos( player.yaw ) );
@@ -2202,7 +2255,7 @@ function updateSound( dt ) {
 function unlockAudio() {
 	if ( actx.state !== 'running' ) actx.resume();
 }
-for ( const ev of [ 'pointerdown', 'keydown', 'touchstart' ] ) window.addEventListener( ev, unlockAudio, { capture: true } );
+for ( const ev of [ 'pointerdown', 'keydown', 'touchstart', 'touchend', 'click' ] ) window.addEventListener( ev, unlockAudio, { capture: true } );
 renderer.xr.addEventListener( 'sessionstart', unlockAudio );
 
 // ---------------------------------------------------------------------------
@@ -2217,7 +2270,7 @@ function updateInfo() {
 	const xr = renderer.xr.isPresenting ? `VR aktiv (${ backend }) – AA: MSAA 4x${ settings.bloom ? ' + Bloom' : '' }` : `AA: ${ settings.aa }`;
 	info.innerHTML = `<b>${ backend }</b>  ·  ${ fps } FPS\n${ xr }\n` +
 		`Schatten: ${ settings.shadowType }, ${ settings.shadowRes }²\n` +
-		( renderer.xr.isPresenting ? `Linker Stick: laufen · Rechter Stick: drehen · A/B/X/Y: Menü` : `Esc: Maus frei für das Menü` );
+		( renderer.xr.isPresenting ? `Linker Stick: laufen · Rechter Stick: drehen · A/B/X/Y: Menü` : MOBILE ? '' : `Esc: Maus frei für das Menü` );
 }
 
 window.addEventListener( 'resize', () => {
@@ -2230,11 +2283,11 @@ updateSun();
 updateInfo();
 
 // Automatische Auflösung (nur PC): ruckelt es dauerhaft, wird feiner abgestuft kleiner gerechnet, sonst wieder größer
-const maxRatio = Math.min( window.devicePixelRatio, 2 );
+const maxRatio = MAX_RATIO;
 let slow = 0, fast = 0, shadowTick = 0;
 const loadedAt = performance.now();
 function adaptResolution() {
-	if ( ! settings.autoRes || performance.now() - loadedAt < 12000 || fps < 8 ) return; // Start/verdecktes Fenster ignorieren
+	if ( ! settings.autoRes || document.hidden || performance.now() - loadedAt < 12000 || fps < 8 ) return; // Start/verdecktes Fenster ignorieren
 	slow = fps < 33 ? slow + 1 : 0;
 	fast = fps > 55 ? fast + 1 : 0;
 	let r = settings.pixelRatio;
