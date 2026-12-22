@@ -466,6 +466,10 @@ U.mist = uniform( 0.2 );
 	scene.fogNode = fog( mix( U.fogColor, U.sunColor.mul( 0.95 ), glow ), f1.mul( f2 ).oneMinus() );
 }
 
+// Licht für die Ferne: Sonne, Himmelslicht, Alpenglühen
+U.farSun = uniform( new THREE.Color() ); U.farSky = uniform( new THREE.Color() ); U.alpen = uniform( new THREE.Color() ); // Licht, Himmelslicht, Alpenglühen
+U.sunTrue = uniform( new THREE.Vector3( 0, 1, 0 ) ); U.dusk = uniform( 0 ); U.farAir = uniform( 1 );
+
 const _c1 = new THREE.Color(), _c2 = new THREE.Color(), _c3 = new THREE.Color();
 const _sunDir = new THREE.Vector3(), _moonDir = new THREE.Vector3();
 function updateSun() {
@@ -525,6 +529,14 @@ function updateSun() {
 	U.skyUp.value.setRGB( 0.008, 0.014, 0.038 ).lerp( _c1.setRGB( 0.12, 0.25, 0.5 ).multiplyScalar( 0.6 + 0.4 * e ), dayK ).lerp( _c2.copy( scene.fog.color ).multiplyScalar( 0.75 ), wk );
 	U.skyLow.value.copy( scene.fog.color ).multiplyScalar( 1 + 0.25 * dayK ).add( _c1.setRGB( 0.7, 0.4, 0.11 ).multiplyScalar( ( 1 - wk ) * 0.8 * Math.exp( - ( ( ( elev - 4 ) / 8 ) ** 2 ) ) ) ); // Abendrot auf dem Wasser
 	U.ambient.value.copy( hemi.color ).multiplyScalar( hemi.intensity * 0.9 ).add( _c1.copy( sun.color ).multiplyScalar( sun.intensity * 0.3 ) );
+
+	// Ferne Berge: eigenes, einfaches Licht; steht die Sonne am Horizont, glühen die Gipfel nach
+	U.farSun.value.copy( sun.color ).multiplyScalar( sun.intensity * 1.6 / Math.PI );
+	U.farSky.value.copy( hemi.color ).multiplyScalar( hemi.intensity * 1.25 / Math.PI );
+	U.dusk.value = 1 - S( elev, 0, 9 );
+	U.farAir.value = 1 - 0.68 * ( 1 - wk ) * Math.exp( - ( ( ( elev + 2.5 ) / 3.4 ) ** 2 ) ); // in der Dämmerung ist der Dunst dunkler als am Boden
+	U.sunTrue.value.set( _sunDir.x, 0.12, _sunDir.z ).normalize();
+	U.alpen.value.setRGB( 1, 0.36, 0.2 ).multiplyScalar( ( 1 - wk ) * 0.5 * Math.exp( - ( ( ( elev - 0.5 ) / 3.6 ) ** 2 ) ) );
 
 	// Bodennebel: stark um Sonnenauf-/-untergang, nachts dünn, mittags fast weg
 	U.mist.value = params.mist * ( 0.06 + 0.75 * Math.exp( - ( ( ( elev - 3 ) / 11 ) ** 2 ) ) + 0.3 * nightK + 0.2 * wk );
@@ -1541,6 +1553,169 @@ const campfire = ( () => {
 } )();
 
 // ---------------------------------------------------------------------------
+// Ferne: Bergkette rundum, darüber ein Heißluftballon (tags), am Hang eine Hütte mit Licht (nachts).
+//   Sparsam: Form, Farbe und Normalen werden einmal beim Laden berechnet und liegen in zwei Texturen.
+//   Gezeichnet wird nur, was über und zwischen den Bäumen frei bleibt, ohne Schatten und Lichtschleifen.
+// ---------------------------------------------------------------------------
+
+const distant = ( () => {
+	const M = THREE.MathUtils, S = M.smoothstep, R0 = 170, R1 = 336, NA = LOW ? 1024 : 2048, NR = LOW ? 160 : 320, rp = mulberry32( 4711 );
+	const perm = new Uint8Array( 512 ); { const p = Array.from( { length: 256 }, ( _, i ) => i ); for ( let i = 255; i > 0; i -- ) { const j = Math.floor( rp() * ( i + 1 ) ); [ p[ i ], p[ j ] ] = [ p[ j ], p[ i ] ]; } for ( let i = 0; i < 512; i ++ ) perm[ i ] = p[ i & 255 ]; }
+	const gx = Float32Array.from( { length: 256 }, ( _, i ) => Math.cos( i / 256 * 6.28319 ) ), gy = Float32Array.from( { length: 256 }, ( _, i ) => Math.sin( i / 256 * 6.28319 ) );
+	const noise = ( x, y ) => { // Gradientenrauschen, etwa -1…1
+		const X = Math.floor( x ), Y = Math.floor( y ), a = x - X, b = y - Y, i = X & 255, j = Y & 255, u = a * a * a * ( a * ( a * 6 - 15 ) + 10 ), v = b * b * b * ( b * ( b * 6 - 15 ) + 10 );
+		const p = perm[ i ] + j, q = perm[ i + 1 ] + j, h0 = perm[ p ], h1 = perm[ q ], h2 = perm[ p + 1 ], h3 = perm[ q + 1 ];
+		const n0 = gx[ h0 ] * a + gy[ h0 ] * b, n1 = gx[ h1 ] * ( a - 1 ) + gy[ h1 ] * b, n2 = gx[ h2 ] * a + gy[ h2 ] * ( b - 1 ), n3 = gx[ h3 ] * ( a - 1 ) + gy[ h3 ] * ( b - 1 );
+		return 1.5 * ( n0 + u * ( n1 - n0 ) + v * ( n2 + u * ( n3 - n2 ) - n0 - u * ( n1 - n0 ) ) );
+	};
+	// Gipfel: Richtung (0 = +z, 90 = +x), Höhe als Winkel von der Lichtung aus, Breite. Sie stehen, wo die Bäume Lücken lassen;
+	// bei 157° bleibt ein Sattel, dort geht die Sonne unter
+	const peaks = [ [ 204, 33, 22 ], [ 180, 26, 15 ], [ 231, 27, 17 ], [ 258, 31, 20 ], [ 292, 27, 18 ], [ 322, 34, 22 ], [ 350, 28, 16 ], [ 18, 35, 21 ], [ 52, 37, 22 ], [ 84, 34, 19 ], [ 112, 28, 16 ], [ 134, 29, 14 ] ];
+	const crest = Float32Array.from( { length: NA }, ( _, i ) => {
+		const a = i / NA * 360;
+		let h = 0;
+		for ( const [ p, e, w ] of peaks ) { const d = Math.abs( ( a - p + 540 ) % 360 - 180 ) / w; h += ( 300 * Math.tan( M.degToRad( e ) ) * Math.exp( - ( d ** 1.2 ) ) ) ** 4; }
+		return ( h + 98 ** 4 ) ** 0.25;
+	} );
+	const Y = new Float32Array( NA * NR ), dr = ( R1 - R0 ) / ( NR - 1 ), da = Math.PI * 2 / NA;
+	for ( let i = 0; i < NA; i ++ ) {
+		const sa = Math.sin( i * da ), ca = Math.cos( i * da ), width = 128 + 20 * noise( sa * 5 + 9, ca * 5 );
+		for ( let j = 0; j < NR; j ++ ) {
+			const r = R0 + j * dr, u = ( r - R0 ) / width, x = sa * r, z = ca * r;
+			const wx = x + 16 * noise( x * 0.017 + 3, z * 0.017 ), wz = z + 16 * noise( x * 0.017, z * 0.017 + 40 );
+			let ridge = 0, amp = 0.5, f = 0.0125, keep = 1;
+			for ( let o = 0; o < 6; o ++ ) { let n = 1 - Math.abs( noise( wx * f + o * 17, wz * f - o * 9 ) ); n *= n; ridge += n * amp * keep; keep = M.clamp( n * 1.3, 0, 1 ); amp *= 0.53; f *= 2.07; }
+			const E = u < 1 ? Math.pow( u, 1.25 ) : 1 - ( u - 1 ) * 1.3;
+			Y[ j * NA + i ] = - 9 + ( crest[ i ] + 9 ) * E * ( 0.7 + 0.42 * ridge );
+		}
+	}
+	const at = ( i, j ) => Y[ Math.min( NR - 1, Math.max( 0, j ) ) * NA + ( i + NA ) % NA ];
+
+	// --- Texturen: Farbe und Normale + Mulden-Schatten
+	const col = new Uint8Array( NA * NR * 4 ), nor = new Uint8Array( NA * NR * 4 );
+	const srgb = v => 255 * Math.pow( M.clamp( v, 0, 1 ), 1 / 2.2 );
+	const W = NA / 256;
+	for ( let j = 0; j < NR; j ++ ) for ( let i = 0; i < NA; i ++ ) {
+		const k = ( j * NA + i ) * 4, r = R0 + j * dr, sa = Math.sin( i * da ), ca = Math.cos( i * da ), y = at( i, j );
+		const gr = ( at( i, j + 1 ) - at( i, j - 1 ) ) / ( 2 * dr ), ga = ( at( i + 1, j ) - at( i - 1, j ) ) / ( 2 * da * r ), l = 1 / Math.hypot( gr, ga, 1 );
+		const nx = ( - gr * sa - ga * ca ) * l, ny = l, nz = ( - gr * ca + ga * sa ) * l;
+		const near = ( at( i + 2 * W, j ) + at( i - 2 * W, j ) + at( i + 5 * W, j ) + at( i - 5 * W, j ) ) / 4, ao = M.clamp( 0.85 + ( y - near ) * 0.035, 0.35, 1 );
+		const x = sa * r, z = ca * r, n1 = noise( x * 0.05, z * 0.05 ), n2 = noise( x * 0.35, z * 0.35 + y * 0.2 ), layer = 0.5 + 0.5 * Math.sin( y * 0.42 + n1 * 4 + x * 0.03 );
+		let c = [ 0.15 + 0.1 * layer + 0.05 * n2, 0.145 + 0.09 * layer + 0.05 * n2, 0.14 + 0.075 * layer + 0.05 * n2 ];
+		const lerp = ( to, t ) => { c = c.map( ( v, q ) => v + ( to[ q ] - v ) * t ); };
+		lerp( [ 0.1, 0.13, 0.045 ], S( ny, 0.36, 0.52 ) * ( 1 - S( y + n1 * 22, 118, 146 ) ) * 0.85 ); // Almwiesen
+		lerp( [ 0.028 + 0.012 * n2, 0.05 + 0.02 * n2, 0.022 ], S( ny + n2 * 0.12, 0.26, 0.36 ) * ( 1 - S( y + n1 * 26 + n2 * 14, 78, 100 ) ) ); // Bergwald
+		lerp( [ 0.8, 0.85, 0.92 ], S( y + ( ny - 0.45 ) * 95 + n1 * 18 + n2 * 9, 128, 146 ) ); // Schnee, an steilen Wänden weniger
+		col.set( [ srgb( c[ 0 ] ), srgb( c[ 1 ] ), srgb( c[ 2 ] ), 255 ], k );
+		nor.set( [ nx * 127.5 + 127.5, ny * 127.5 + 127.5, nz * 127.5 + 127.5, ao * 255 ], k );
+	}
+	const tex = ( data, space ) => { const t = new THREE.DataTexture( data, NA, NR ); t.colorSpace = space; t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = LOW ? 2 : 4; t.needsUpdate = true; return t; };
+
+	// --- Licht und Luft: Sonne/Mond, Himmel, Dunst; bei Regen verschwinden die Gipfel in den Wolken
+	const lit = ( albedo, N, ao, air ) => {
+		const y = positionWorld.y, high = smoothstep( 85, 165, y );
+		const c = albedo.mul( U.farSun.mul( max( dot( N, U.sunDir ), 0 ) ).mul( ao.mul( 0.5 ).add( 0.5 ) ).add( U.farSky.mul( N.y.mul( 0.35 ).add( 0.65 ) ).mul( ao ) ).add( U.alpen.mul( max( dot( N, U.sunTrue ), 0 ) ).mul( high ) ) );
+		const haze = reference( 'density', 'float', scene.fog ).mul( mix( float( 150 ), float( 40 ), smoothstep( 0, 160, y ) ) ).mul( - air ).exp().oneMinus();
+		const glow = pow( max( dot( normalize( positionWorld.sub( cameraPosition ) ), U.sunDir ), 0 ), 8 ).mul( U.night.oneMinus() ).mul( 0.28 );
+		return mix( c, mix( U.fogColor, U.sunColor.mul( 0.95 ), glow ).mul( U.farAir ).mul( U.gloom.mul( smoothstep( 20, 110, y ) ).mul( 0.17 ).oneMinus() ), max( haze, U.gloom.mul( smoothstep( 40, 150, y ).mul( 0.22 ).add( 0.78 ) ) ) );
+	};
+	const mat = new THREE.MeshBasicNodeMaterial( { fog: false } );
+	{
+		const t = texture( tex( nor, THREE.NoColorSpace ) );
+		mat.colorNode = lit( texture( tex( col, THREE.SRGBColorSpace ) ).rgb, normalize( t.rgb.mul( 2 ).sub( 1 ) ), t.a, 1 );
+	}
+	const SECT = 6, SA = LOW ? 60 : MID ? 84 : 120, SR = LOW ? 20 : 34, meshes = [];
+	for ( let s = 0; s < SECT; s ++ ) { // in Stücken, damit nur die Blickrichtung gezeichnet wird
+		const P = [], T = [], I = [];
+		for ( let j = 0; j <= SR; j ++ ) for ( let i = 0; i <= SA; i ++ ) {
+			const a = ( s + i / SA ) / SECT, v = j / SR, r = R0 + v * ( R1 - R0 );
+			P.push( Math.sin( a * 6.283185 ) * r, at( Math.round( a * NA ), Math.round( v * ( NR - 1 ) ) ), Math.cos( a * 6.283185 ) * r );
+			T.push( a + 0.5 / NA, ( v * ( NR - 1 ) + 0.5 ) / NR );
+			if ( i < SA && j < SR ) { const q = j * ( SA + 1 ) + i; I.push( q, q + 1, q + SA + 1, q + 1, q + SA + 2, q + SA + 1 ); }
+		}
+		const g = new THREE.BufferGeometry();
+		g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( T, 2 ) ); g.setIndex( I );
+		const m = new THREE.Mesh( g, mat );
+		m.material.side = THREE.DoubleSide; m.renderOrder = 9; // nach Bäumen und Boden, vor dem Himmel
+		scene.add( m ); meshes.push( m );
+	}
+	const skyline = a => { let t = 0; const i = Math.round( a / da ); for ( let j = 0; j < NR; j += 4 ) t = Math.max( t, at( i, j ) / ( R0 + j * dr ) ); return t; }; // Tangens des Höhenwinkels
+
+	const paint = ( g, c, glow = 0 ) => { // Farbe je Ecke, 4. Wert = leuchtet
+		const n = g.attributes.position.count, A = new Float32Array( n * 4 );
+		for ( let i = 0; i < n; i ++ ) A.set( [ ...( typeof c === 'function' ? c( i, g ) : c ), glow ], i * 4 );
+		g.setAttribute( 'aTint', new THREE.BufferAttribute( A, 4 ) ); g.deleteAttribute( 'uv' );
+		return g.index ? g.toNonIndexed() : g;
+	};
+	const tinted = ( air, light ) => { const m = new THREE.MeshBasicNodeMaterial( { fog: false, side: THREE.DoubleSide } ), t = attribute( 'aTint', 'vec4' ); m.colorNode = lit( t.rgb, normalWorld, float( 1 ), air ).add( light( t ) ); return m; };
+
+	// --- Berghütte: steht vorn am Hang, wo man sie über den Bäumen sieht
+	const hut = ( () => {
+		let best = null;
+		for ( let i = Math.round( 170 / 360 * NA ); i < 200 / 360 * NA; i ++ ) for ( let j = 0; j < NR; j ++ ) {
+			const r = R0 + j * dr, y = at( i, j ), e = y / r;
+			if ( e < 0.36 || e > 0.43 ) continue;
+			let hidden = false;
+			for ( let q = 0; q < j; q ++ ) if ( at( i, q ) / ( R0 + q * dr ) > e - 0.004 ) { hidden = true; break; }
+			if ( hidden ) continue;
+			if ( ! ( at( i, Math.min( NR - 1, j + Math.round( 14 / dr ) ) ) > y + 9 ) ) continue; // dahinter geht der Hang weiter hinauf
+			const c = Math.round( 7 / ( da * r ) ), steep = Math.hypot( ( at( i, j + 6 ) - at( i, j - 6 ) ) / ( 12 * dr ), 1.5 * ( at( i + c, j ) - at( i - c, j ) ) / ( 2 * c * da * r ) ) + Math.abs( at( i + c, j ) + at( i - c, j ) - 2 * y ) * 0.1;
+			if ( ! best || steep < best.steep ) best = { steep, a: i * da, r, y };
+		}
+		if ( ! best ) return null;
+		const WOOD = [ 0.13, 0.075, 0.04 ], STONE = [ 0.3, 0.29, 0.27 ], ROOF = [ 0.07, 0.05, 0.045 ], PANE = [ 0.08, 0.08, 0.08 ];
+		const box = ( w, h, d, x, y, z, c, glow, rz = 0 ) => paint( new THREE.BoxGeometry( w, h, d ).rotateZ( rz ).translate( x, y, z ), c, glow );
+		const gable = new THREE.CylinderGeometry( 4.6, 4.6, 6, 3, 1 ).rotateX( Math.PI / 2 ).scale( 1, 0.62, 1 ).translate( 0, 5.2, 0 );
+		const g = mergeGeometries( [ box( 8.6, 7, 6.6, 0, - 2, 0, STONE, 0 ), box( 8, 3.4, 6, 0, 3, 0, WOOD, 0 ), paint( gable, WOOD, 0 ),
+			box( 6.4, 0.45, 7.8, - 2.55, 6.1, 0, ROOF, 0, 0.72 ), box( 6.4, 0.45, 7.8, 2.55, 6.1, 0, ROOF, 0, - 0.72 ), box( 0.9, 2.4, 0.9, 1.8, 7.8, - 1, STONE, 0 ),
+			...[ - 2.4, 0, 2.4 ].map( x => box( 1.15, 1.35, 0.2, x, 3.2, 3.05, PANE, 1 ) ), box( 1, 1, 0.2, 0, 5.7, 3.05, PANE, 1 ) ] );
+		const m = new THREE.Mesh( g, tinted( 0.8, t => vec3( 1, 0.52, 0.17 ).mul( t.a ).mul( U.night.mul( 5 ) ).mul( U.gloom.mul( 0.8 ).oneMinus() ) ) );
+		m.position.set( Math.sin( best.a ) * best.r, best.y + 0.6, Math.cos( best.a ) * best.r ); m.rotation.y = best.a + Math.PI + 0.25; m.renderOrder = 8;
+		scene.add( m );
+		return m;
+	} )();
+
+	// --- Heißluftballon: zieht tagsüber langsam rundum, glimmt in der Dämmerung, landet nachts und bei Regen hinter dem Wald
+	const flame = uniform( 0 );
+	const balloon = ( () => {
+		const prof = [ [ 0.9, - 9.6 ], [ 1.5, - 8.6 ], [ 3.1, - 6.3 ], [ 5, - 3.6 ], [ 6.7, - 0.9 ], [ 7.7, 1.8 ], [ 7.9, 4 ], [ 7.3, 6.4 ], [ 5.8, 8.6 ], [ 3.4, 10.2 ], [ 0.02, 10.9 ] ].map( p => new THREE.Vector2( ...p ) );
+		const seg = LOW ? 32 : 48, env = new THREE.LatheGeometry( new THREE.SplineCurve( prof ).getPoints( LOW ? 14 : 24 ), seg ), p = env.attributes.position;
+		for ( let i = 0; i < p.count; i ++ ) { const a = Math.atan2( p.getZ( i ), p.getX( i ) ), k = 1 + 0.022 * Math.abs( Math.cos( a * 8 ) ); p.setX( i, p.getX( i ) * k ); p.setZ( i, p.getZ( i ) * k ); } // gewölbte Bahnen
+		const flat = env.toNonIndexed(), q = flat.attributes.position, RED = [ 0.5, 0.075, 0.035 ], CREAM = [ 0.78, 0.66, 0.44 ], GOLD = [ 0.72, 0.31, 0.05 ];
+		const skin = paint( flat, ( i, g ) => { // je Dreieck eine Farbe: Streifen, Band um die Mitte
+			const t = Math.floor( i / 3 ) * 3; let x = 0, y = 0, z = 0; for ( let c = 0; c < 3; c ++ ) { x += q.getX( t + c ); y += q.getY( t + c ) / 3; z += q.getZ( t + c ); }
+			const bay = Math.floor( ( Math.atan2( z, x ) / 6.28319 + 1 ) * 16 ) % 2;
+			return y > 2.4 && y < 4.9 ? ( bay ? GOLD : CREAM ) : y < - 7 || y > 9.6 ? GOLD : bay ? RED : CREAM;
+		}, 0.5 );
+		const parts = [ skin, paint( new THREE.BoxGeometry( 2, 1.5, 2 ).translate( 0, - 14, 0 ), [ 0.2, 0.11, 0.045 ] ), paint( new THREE.BoxGeometry( 2.2, 0.25, 2.2 ).translate( 0, - 13.2, 0 ), [ 0.08, 0.04, 0.02 ] ), paint( new THREE.SphereGeometry( 0.42, 8, 6 ).scale( 1, 2, 1 ).translate( 0, - 10.6, 0 ), [ 0.05, 0.05, 0.05 ], 6 ) ];
+		for ( const [ x, z ] of [ [ - 1, - 1 ], [ 1, - 1 ], [ 1, 1 ], [ - 1, 1 ] ] ) parts.push( paint( limbGeo( V3( x, - 13.2, z ), V3( x * 0.75, - 9.2, z * 0.75 ), 0.05, 0.05 ), [ 0.05, 0.04, 0.03 ] ) );
+		const strip = g => { for ( const n of Object.keys( g.attributes ) ) if ( ! [ 'position', 'normal', 'aTint' ].includes( n ) ) g.deleteAttribute( n ); return g; };
+		const low = smoothstep( - 10, 9, positionGeometry.y ).oneMinus();
+		const m = new THREE.Mesh( mergeGeometries( parts.map( strip ) ), tinted( 0.22, t => vec3( 1, 0.45, 0.14 ).mul( mix( t.rgb, vec3( 1 ), smoothstep( 1, 2, t.a ) ) ).mul( t.a ).mul( low.mul( 0.8 ).add( 0.35 ) ).mul( flame ) ) );
+		m.renderOrder = 8; m.visible = false; scene.add( m );
+		return m;
+	} )();
+	let az = 2.95, up = - 1, clock = 0, burn = 0, lastTime = params.time;
+
+	return { meshes, hut, balloon, skyline, height: at, get lift() { return up; }, set azimuth( v ) { az = v; },
+		update( dt ) {
+			if ( sleep.asleep ) return;
+			const goal = params.sunElevation > - 5 && weather.k < 0.35 ? 1 : 0, jump = Math.abs( params.time - lastTime ) > 0.3 && Math.abs( params.time - lastTime ) < 23.5;
+			lastTime = params.time;
+			up = up < 0 || jump ? goal : M.clamp( up + Math.sign( goal - up ) * Math.min( Math.abs( goal - up ), dt / 40 ), 0, 1 );
+			balloon.visible = up > 0;
+			if ( ! balloon.visible ) return;
+			clock += dt; az += dt * 0.0052; // einmal rundum in 20 Minuten
+			const e = S( up, 0, 1 ), y = 66 + 20 * S( Math.cos( az - 0.7 ), - 0.2, 0.8 ) + 3 * Math.sin( clock * 0.07 );
+			balloon.position.set( Math.sin( az ) * 132, - 22 + ( y + 22 ) * e, Math.cos( az ) * 132 );
+			balloon.rotation.set( 0.012 * Math.sin( clock * 0.4 ), clock * 0.02, 0.015 * Math.sin( clock * 0.31 ) );
+			const fire = clock % 13 < 2.6 ? 1 : 0; // ab und zu faucht der Brenner auf
+			burn += ( fire - burn ) * Math.min( 1, dt * 5 );
+			flame.value = ( 0.05 + 0.95 * U.dusk.value ) * ( 0.22 + 0.75 * burn );
+		} };
+} )();
+
+// ---------------------------------------------------------------------------
 // Teich mit Bach: Wasser, Seerosen, Schilf, Ufersteine, Steg
 //   Spiegelung ohne zweites Rendern: die Baumsilhouetten rund um den Teich werden einmal als
 //   Rundumbild gezeichnet, Himmel, Sonne/Mond, Sterne und Feuerschein rechnet der Shader dazu.
@@ -1556,6 +1731,9 @@ const pond = ( () => {
 		const W = 2048, H = 512, c = Object.assign( document.createElement( 'canvas' ), { width: W, height: H } ), g = c.getContext( '2d' ), rp = mulberry32( 77 );
 		g.fillStyle = '#000'; g.fillRect( 0, 0, W, H );
 		const list = treeSpots.map( t => ( { ...t, d: Math.hypot( t.x - POND.x, t.z - POND.z ), a: Math.atan2( t.z - POND.z, t.x - POND.x ) } ) ).filter( t => t.d < 75 ).sort( ( a, b ) => b.d - a.d );
+		g.fillStyle = 'rgb(150,255,255)'; g.beginPath(); g.moveTo( 0, H ); // Berge
+		for ( let x = 0; x <= W; x += 4 ) { const a = ( x / W - 0.5 ) * 6.283185; g.lineTo( x, H * ( 1 - distant.skyline( Math.atan2( Math.cos( a ), Math.sin( a ) ) + 6.283185 ) / PAN_H ) ); }
+		g.lineTo( W, H ); g.fill();
 		g.fillStyle = 'rgb(70,200,255)'; g.fillRect( 0, H * ( 1 - 0.07 / PAN_H ), W, H );
 		for ( const t of list ) {
 			const y0 = H, px = H / PAN_H / t.d, wx = W / 6.2832 / t.d; // Pixel je Meter
@@ -5245,12 +5423,14 @@ function animate() {
 		vrLocomotion( dt );
 		body.update( dt );
 		wild.update( dt );
+		distant.update( dt );
 		updateSound( dt );
 		renderer.render( scene, camera ); // in VR direkt rendern (MSAA des XR-Framebuffers)
 	} else {
 		desktopMove( dt );
 		body.update( dt );
 		wild.update( dt );
+		distant.update( dt );
 		updateSound( dt );
 		pipeline.render();
 	}
@@ -5270,7 +5450,7 @@ async function bench( n = 25 ) {
 	renderer.setAnimationLoop( animate );
 	return + ms.toFixed( 1 );
 }
-window.__demo = { wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { distant, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
