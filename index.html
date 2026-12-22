@@ -64,7 +64,15 @@
 			box.style.display = 'block';
 			box.textContent += ( box.textContent ? '\n' : '' ) + '⚠ ' + msg;
 		}
-		window.addEventListener( 'error', e => show( e.message || e.error ) );
+		const debug = new URLSearchParams( location.search ).has( 'debug' );
+		window.addEventListener( 'error', e => {
+			// „Script error.“ ohne Datei/Zeile: stammt aus fremden Skripten (z. B. vom Browser oder einer Erweiterung
+			// eingeschleust), Einzelheiten verschweigt der Browser. Nur mit ?debug anzeigen.
+			const opaque = ! e.error && ! e.lineno && /^script error/i.test( e.message || '' );
+			if ( opaque && ! debug ) { console.warn( 'Fremder Skriptfehler ohne Einzelheiten ignoriert' ); return; }
+			show( ( e.message || e.error ) + ( e.filename ? ` (${ e.filename.split( '/' ).pop() }:${ e.lineno })` : '' ) );
+		} );
+		document.getElementById( 'errlog' ).addEventListener( 'click', function () { this.style.display = 'none'; this.textContent = ''; } ); // Antippen schließt
 		window.addEventListener( 'unhandledrejection', e => show( e.reason && ( e.reason.message || e.reason ) ) );
 		window.__showError = show;
 		if ( ! ( HTMLScriptElement.supports && HTMLScriptElement.supports( 'importmap' ) ) )
@@ -155,7 +163,7 @@ const quality = query.has( 'hoch' ) ? 'Hoch' : query.has( 'mittel' ) ? 'Mittel' 
 const MOBILE = navigator.maxTouchPoints > 0 && matchMedia( '(pointer: coarse)' ).matches && ! /OculusBrowser|Quest|PicoBrowser/i.test( navigator.userAgent );
 const LOW = quality === 'Sparsam' || ( quality === 'Automatisch' && ( vrCapable || MOBILE ) );
 // Handys haben sehr hohe Pixeldichten und wenig Grafikspeicher -> Auflösung deckeln
-const MAX_RATIO = Math.min( window.devicePixelRatio, MOBILE ? 1.25 : 2 );
+const MAX_RATIO = Math.min( window.devicePixelRatio, MOBILE ? ( quality === 'Hoch' ? 1.75 : 1.25 ) : 2 );
 
 let renderer = new THREE.WebGPURenderer( { antialias: true, forceWebGL, multiview: forceWebGL && query.has( 'mv' ) } );
 configureRenderer( renderer );
@@ -1228,7 +1236,7 @@ const settings = {
 	aa: 'MSAA 4x',
 	pixelRatio: MAX_RATIO,
 	quality,
-	autoRes: quality !== 'Hoch',
+	autoRes: quality !== 'Hoch' || MOBILE,
 	bloom: true,
 	bloomStrength: 0.3,
 	bloomThreshold: 1.0,
@@ -2101,7 +2109,12 @@ let lab = null;
 try {
 	lab = new Worker( URL.createObjectURL( new Blob( [ `const make = ( ${ soundLab } )( ${ SR } ); onmessage = e => { const d = make( ...e.data ), c = d.slice(); postMessage( [ e.data.join( '' ), c ], [ c.buffer ] ); };` ], { type: 'text/javascript' } ) ) );
 	lab.onmessage = e => store( ...e.data );
-	lab.onerror = () => { lab = null; pending.clear(); };
+	lab.onerror = e => { // Fehler hier abfangen, sonst meldet ihn Safari als nichtssagendes „Script error“; Klänge dann ohne Worker
+		e.preventDefault();
+		console.warn( 'Klang-Worker ausgefallen, rechne direkt:', e.message, e.lineno );
+		if ( query.has( 'debug' ) ) window.__showError( `Klang-Worker: ${ e.message } (Zeile ${ e.lineno })` );
+		lab = null; pending.clear();
+	};
 } catch { lab = null; }
 let localLab = null;
 function store( key, data ) {
