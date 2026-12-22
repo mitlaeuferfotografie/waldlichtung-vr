@@ -1711,7 +1711,7 @@ const pond = ( () => {
 		const P = [], C = [], I = [], add = ( x, y, z, c ) => { P.push( x, y, z ); C.push( ...c ); return P.length / 3 - 1; };
 		for ( let tries = 0; pads.length < ( LOW ? 30 : 42 ) && tries < 1500; tries ++ ) {
 			const a = q( 0, 6.283 ), l = pondRadius( a ) * Math.sqrt( q( 0.06, 0.86 ) ), x = POND.x + Math.cos( a ) * l, z = POND.z + Math.sin( a ) * l, r = q( 0.1, 0.2 );
-			if ( pondDist( x, z ) > - r - 0.12 || onDock( x, z, r + 0.06 ) || angDiff( a, inletA ) < 0.42 && l > 1.4 ) continue;
+			if ( pondDist( x, z ) > - r - 0.12 || onDock( x, z, r + 0.06 ) || angDiff( a, inletA ) < 0.42 && l > 1.4 || Math.hypot( x - DOCK.x - DOCK.dx * ( DOCK.len + 0.35 ), z - DOCK.z - DOCK.dz * ( DOCK.len + 0.35 ) ) < r + 0.42 ) continue; // Platz für die Füße
 			// Gruppen statt Gleichverteilung: vor dem Steg bleibt eine freie Spiegelfläche
 			if ( Math.sin( x * 1.9 + 0.7 ) * Math.sin( z * 2.3 + x * 0.5 ) < - 0.02 || pads.some( o => Math.hypot( o.x - x, o.z - z ) < ( o.r + r ) * 0.96 ) ) continue;
 			pads.push( { x, z, r } );
@@ -2914,6 +2914,290 @@ async function keepAwake() {
 }
 document.addEventListener( 'visibilitychange', keepAwake );
 
+// ---------------------------------------------------------------------------
+// Eigener Körper: Beine, Schuhe und Pullover, sichtbar beim Blick nach unten
+//   Beine sind Schläuche, die jedes Bild von der Hüfte über das berechnete Knie zum Knöchel gelegt werden.
+//   Beim Gehen stehen die Füße auf dem Boden, auf Ruheplätzen gibt es je eine feste Haltung.
+// ---------------------------------------------------------------------------
+
+const body = ( () => {
+	const opts = { on: ( () => { try { return localStorage.getItem( 'waldlichtung-koerper' ) !== 'aus'; } catch { return true; } } )() };
+	const root = new THREE.Group(), inner = new THREE.Group();
+	root.add( inner ); scene.add( root );
+	const THIGH = 0.45, SHIN = 0.45, ANKLE = 0.09;
+
+	// --- Stoffe
+	const std = o => new THREE.MeshStandardNodeMaterial( { roughness: 0.95, ...o } );
+	const jeans = std( { side: THREE.DoubleSide } ), knit = std(), skin = std( { roughness: 0.55 } ), leather = std( { roughness: 0.62 } );
+	{
+		const u = uv(), weave = sin( u.x.mul( 520 ).add( u.y.mul( 900 ) ) ).mul( 0.07 ).add( 1 ), worn = mx_noise_float( vec3( u.x.mul( 7 ), u.y.mul( 9 ), 0 ) ).mul( 0.5 ).add( 0.5 );
+		const crease = mx_noise_float( vec3( u.x.mul( 5 ), u.y.mul( 34 ), 3 ) ).mul( 0.28 ).add( 1 ), seam = smoothstep( 0.004, 0.012, u.x.sub( 0.25 ).abs() ).mul( 0.35 ).add( 0.65 );
+		jeans.colorNode = mix( vec3( 0.03, 0.043, 0.068 ), vec3( 0.085, 0.112, 0.155 ), worn ).mul( weave ).mul( crease ).mul( seam );
+		const k = sin( u.x.mul( 52 * 6.283 ) ).mul( sin( u.y.mul( 210 ).add( sin( u.x.mul( 52 * 6.283 ) ).mul( 1.4 ) ) ) ), rib = sin( u.x.mul( 64 * 6.283 ) ).mul( 0.3 ).add( 0.8 );
+		knit.colorNode = vec3( 0.15, 0.19, 0.125 ).mul( mix( rib, k.mul( 0.3 ).add( 0.8 ), smoothstep( 0.1, 0.12, u.y ) ) );
+		skin.colorNode = U.skin.mul( mx_noise_float( positionGeometry.mul( 40 ) ).mul( 0.1 ).add( 0.95 ) );
+		leather.colorNode = attribute( 'color', 'vec3' ).mul( mx_noise_float( positionGeometry.mul( 55 ) ).mul( 0.22 ).add( 0.95 ) );
+	}
+
+	// --- Schlauch entlang einer Linie; Mittelpunkte und Radien werden laufend neu gesetzt
+	const _t = V3( 0, 0, 0 ), _f = V3( 0, 0, 0 ), _s = V3( 0, 0, 0 );
+	function tube( rings, sides, mat ) {
+		const g = new THREE.BufferGeometry(), n = ( rings + 1 ) * ( sides + 1 ), P = new Float32Array( n * 3 ), N = new Float32Array( n * 3 ), T = new Float32Array( n * 2 ), I = [];
+		for ( let r = 0; r <= rings; r ++ ) for ( let s = 0; s <= sides; s ++ ) {
+			const i = r * ( sides + 1 ) + s;
+			T[ i * 2 ] = s / sides; T[ i * 2 + 1 ] = r / rings;
+			if ( r < rings && s < sides ) I.push( i, i + 1, i + sides + 1, i + 1, i + sides + 2, i + sides + 1 );
+		}
+		for ( const [ name, a, k ] of [ [ 'position', P, 3 ], [ 'normal', N, 3 ], [ 'uv', T, 2 ] ] ) g.setAttribute( name, new THREE.BufferAttribute( a, k ).setUsage( THREE.DynamicDrawUsage ) );
+		g.setIndex( I );
+		const mesh = new THREE.Mesh( g, mat );
+		mesh.frustumCulled = false; mesh.receiveShadow = true;
+		inner.add( mesh );
+		// line( t, out ) liefert den Mittelpunkt, rad( t, winkel ) die Radien nach vorn und zur Seite
+		const a = V3( 0, 0, 0 ), b = V3( 0, 0, 0 ), c = V3( 0, 0, 0 );
+		return { mesh, set( line, side, rad ) { // side: Querachse, steht immer senkrecht zur Biegung
+			for ( let r = 0; r <= rings; r ++ ) {
+				const t = r / rings;
+				line( t, c ); line( Math.max( 0, t - 0.02 ), a ); line( Math.min( 1, t + 0.02 ), b );
+				_t.subVectors( b, a ).normalize();
+				_s.copy( side ).addScaledVector( _t, - side.dot( _t ) ).normalize();
+				_f.crossVectors( _s, _t );
+				for ( let s = 0; s <= sides; s ++ ) {
+					const w = s / sides * 6.28319, i = ( r * ( sides + 1 ) + s ) * 3, [ rf, rs ] = rad( t, w ), x = Math.cos( w ), y = Math.sin( w );
+					for ( const [ j, ax ] of [ 'x', 'y', 'z' ].entries() ) {
+						P[ i + j ] = c[ ax ] + _f[ ax ] * x * rf + _s[ ax ] * y * rs;
+						N[ i + j ] = _f[ ax ] * x + _s[ ax ] * y;
+					}
+				}
+			}
+			g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true;
+		} };
+	}
+
+	// --- Füße: Querschnitte entlang der Länge. Ursprung = Knöchel, Spitze nach –z, Sohle bei y = –ANKLE
+	function footLoft( sections, col, sole ) { // [ z, halbe Breite, Höhe über der Sohle, seitlicher Versatz ]
+		const g = new THREE.BufferGeometry(), P = [], C = [], I = [], K = 20;
+		sections.forEach( ( [ z, w, h, off = 0 ], r ) => {
+			for ( let k = 0; k <= K; k ++ ) {
+				const a = k / K * 6.28319, x = Math.sin( a ), y = Math.cos( a ), sq = ( v, e ) => Math.sign( v ) * Math.pow( Math.abs( v ), e );
+				P.push( off + sq( x, sole ? 0.75 : 0.8 ) * w, - ANKLE + ( y > 0 ? 0.35 + 0.65 * sq( y, 0.9 ) : 0.35 + 0.35 * sq( y, 0.4 ) ) * h, z );
+				C.push( ...col );
+				if ( r < sections.length - 1 && k < K ) { const i = r * ( K + 1 ) + k, j = i + K + 1; I.push( i, i + 1, j, i + 1, j + 1, j ); }
+			}
+		} );
+		g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) );
+		g.setAttribute( 'color', new THREE.Float32BufferAttribute( C, 3 ) );
+		g.setIndex( I );
+		g.computeVertexNormals();
+		return g;
+	}
+	const dye = ( g, col ) => { g.deleteAttribute( 'uv' ); g.setAttribute( 'color', new THREE.Float32BufferAttribute( Array.from( { length: g.attributes.position.count } ).flatMap( () => col ), 3 ) ); return g; };
+	function bootGeo( side ) {
+		const o = - side * 0.006; // Innenseite etwas gerader
+		const upper = [ [ 0.0755, 0.0002, 0.05 ], [ 0.072, 0.024, 0.085 ], [ 0.06, 0.036, 0.12 ], [ 0.03, 0.041, 0.15 ], [ - 0.01, 0.042, 0.148 ], [ - 0.05, 0.043, 0.122, o * 0.3 ], [ - 0.09, 0.047, 0.095, o * 0.6 ], [ - 0.13, 0.05, 0.076, o ], [ - 0.165, 0.047, 0.066, o ], [ - 0.19, 0.036, 0.056, o ], [ - 0.204, 0.018, 0.042, o ], [ - 0.2075, 0.0002, 0.03, o ] ];
+		const sole = upper.map( ( [ z, w, , off ], i ) => [ z + ( i < 2 ? 0.004 : i > 9 ? - 0.004 : 0 ), i && i < 11 ? w + 0.004 : 0.0002, 0.026, off ] );
+		const BROWN = [ 0.17, 0.09, 0.042 ], DARK = [ 0.028, 0.024, 0.02 ], LACE = [ 0.5, 0.4, 0.24 ];
+		const parts = [ footLoft( upper, BROWN ), footLoft( sole, DARK, true ) ];
+		parts.push( dye( new THREE.CylinderGeometry( 0.041, 0.043, 0.05, 20, 1, true ).scale( 0.95, 1, 1.05 ).translate( 0, 0.055, 0.012 ), BROWN ) );
+		for ( let i = 0; i < 5; i ++ ) { // Schnürung über dem Spann
+			const z = - 0.036 - i * 0.02, y = - ANKLE + 0.1365 - i * 0.0138 , w = 0.02;
+			for ( const s of [ - 1, 1 ] ) parts.push( dye( limbGeo( V3( - w * s, y - 0.007, z ), V3( w * s, y - 0.007 - 0.012, z - 0.017 ), 0.0024, 0.0024 ), LACE ) );
+		}
+		for ( const s of [ - 1, 1 ] ) parts.push( dye( new THREE.TorusGeometry( 0.013, 0.0021, 5, 12 ).scale( 1.25, 0.6, 1 ).rotateX( - 1.05 ).rotateY( s * 0.5 ).translate( s * 0.0155, - ANKLE + 0.142, - 0.036 ), LACE ) );
+		return mergeGeometries( parts.map( g => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute( 'uv' ); return g; } ) );
+	}
+	function bareGeo( side ) {
+		const o = - side * 0.006, parts = [ footLoft( [ [ 0.06, 0.004, 0.04 ], [ 0.056, 0.022, 0.07 ], [ 0.035, 0.029, 0.1 ], [ 0, 0.032, 0.105 ], [ - 0.04, 0.034, 0.085 ], [ - 0.09, 0.039, 0.06, o ], [ - 0.13, 0.042, 0.042, o ], [ - 0.152, 0.036, 0.03, o ], [ - 0.158, 0.01, 0.02, o ] ], [ 1, 1, 1 ] ) ];
+		for ( let i = 0; i < 5; i ++ ) parts.push( dye( new THREE.SphereGeometry( [ 0.0125, 0.0095, 0.009, 0.0085, 0.008 ][ i ], 10, 8 ).scale( 1, 0.9, 1.7 ).translate( side * ( - 0.031 + i * 0.0165 ) + o, - ANKLE + 0.012, - 0.166 + i * i * 0.0021 ), [ 1, 1, 1 ] ) );
+		return mergeGeometries( parts.map( g => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute( 'uv' ); return g; } ) );
+	}
+
+	const legs = [ - 1, 1 ].map( side => {
+		const boot = new THREE.Mesh( bootGeo( side ), leather ), bare = new THREE.Mesh( bareGeo( side ), skin );
+		for ( const m of [ boot, bare ] ) { m.receiveShadow = true; m.frustumCulled = false; inner.add( m ); }
+		const blob = new THREE.Mesh( new THREE.CircleGeometry( 0.19, 24 ).rotateX( - Math.PI / 2 ), new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, color: 0x000000, polygonOffset: true, polygonOffsetFactor: - 2 } ) );
+		blob.material.opacityNode = smoothstep( 0.02, 0.19, positionLocal.xz.length() ).oneMinus().mul( 0.45 );
+		blob.renderOrder = 8; inner.add( blob );
+		return { side, boot, bare, blob, cloth: LOW ? tube( 17, 11, jeans ) : tube( 26, 18, jeans ), calf: LOW ? tube( 4, 9, skin ) : tube( 8, 14, skin ), hip: V3( 0, 0, 0 ), knee: V3( 0, 0, 0 ), ankle: V3( 0, 0, 0 ), pole: V3( 0, 0, 0 ), pitch: 0, yaw: 0, roll: 0 };
+	} );
+	const pelvis = new THREE.Mesh( new THREE.SphereGeometry( 1, 20, 14 ).scale( 0.158, 0.11, 0.118 ), jeans );
+	pelvis.receiveShadow = true; pelvis.frustumCulled = false; inner.add( pelvis );
+	const torso = LOW ? tube( 13, 18, knit ) : tube( 20, 28, knit );
+
+	// Schuhe stehen ordentlich neben einem, wenn die Füße im Wasser baumeln
+	const spare = new THREE.Group();
+	for ( const l of legs ) { const m = new THREE.Mesh( l.boot.geometry, leather ); m.position.set( l.side * 0.062, ANKLE, l.side * 0.02 ); m.rotation.y = - l.side * 0.1; m.receiveShadow = m.castShadow = true; spare.add( m ); }
+	spare.position.set( DOCK.x + DOCK.dx * ( DOCK.len - 0.5 ) - DOCK.dz * 0.36, DOCK.y, DOCK.z + DOCK.dz * ( DOCK.len - 0.5 ) + DOCK.dx * 0.36 );
+	spare.rotation.y = Math.atan2( - DOCK.dx, - DOCK.dz ) - 0.15;
+	inner.add( spare );
+
+	const _a = V3( 0, 0, 0 ), _b = V3( 0, 0, 0 ), _q = new THREE.Quaternion(), _e = new THREE.Euler( 0, 0, 0, 'YXZ' );
+	function solve( l, scale ) { // Knie aus Hüfte, Knöchel und Beugerichtung
+		const A = THIGH * scale, B = SHIN * scale, d = _a.subVectors( l.ankle, l.hip );
+		let len = d.length();
+		if ( len > ( A + B ) * 0.998 ) { len = ( A + B ) * 0.998; l.ankle.copy( l.hip ).addScaledVector( d.normalize(), len ); } else d.normalize();
+		const x = ( A * A - B * B + len * len ) / ( 2 * len ), h = Math.sqrt( Math.max( 0, A * A - x * x ) );
+		_b.copy( l.pole ).addScaledVector( d, - l.pole.dot( d ) ).normalize();
+		l.knee.copy( l.hip ).addScaledVector( d, x ).addScaledVector( _b, h );
+	}
+	function draw( scale, hipC, top, front, bare, lying = false ) {
+		for ( const l of legs ) {
+			solve( l, scale );
+			const cut = bare ? 0.5 : 0.95, { hip, knee, ankle } = l; // Hosenbein, hochgekrempelt bei nackten Füßen
+			const d1 = V3( 0, 0, 0 ).subVectors( knee, hip ).normalize(), d2 = V3( 0, 0, 0 ).subVectors( ankle, knee ).normalize();
+			const bend = 1 - Math.max( - 0.6, d1.dot( d2 ) ), k = ( 0.1 + 0.065 * Math.min( 1, bend ) ) * scale; // stark gebeugt: größerer Bogen, sonst knickt der Stoff
+			const T1 = THIGH * scale - k, T2 = SHIN * scale * cut - k, total = T1 + 1.7 * k + T2;
+			const across = V3( 0, 0, 0 ).crossVectors( _a.subVectors( ankle, hip ).normalize(), l.pole ).normalize();
+			const line = ( t, o ) => { // gerade – Bogen ums Knie – gerade
+				const s = t * total;
+				if ( s < T1 ) return o.copy( hip ).addScaledVector( d1, s );
+				if ( s > T1 + 1.7 * k ) return o.copy( knee ).addScaledVector( d2, k + s - T1 - 1.7 * k );
+				const m = ( s - T1 ) / ( 1.7 * k );
+				return o.copy( knee ).addScaledVector( d1, - k * ( 1 - m ) ** 2 ).addScaledVector( d2, k * m * m );
+			};
+			l.cloth.set( line, across, ( t, w ) => {
+				const kn = Math.exp( - ( ( ( t - T1 / total ) / 0.12 ) ** 2 ) );
+				let r = THREE.MathUtils.lerp( 0.089, 0.06, Math.min( 1, t * 1.75 ) ) + ( t > 0.6 ? 0.006 * Math.sin( ( t - 0.6 ) / 0.4 * Math.PI ) : 0 );
+				r += 0.0022 * Math.sin( t * 58 + 2.2 * Math.sin( w + l.side ) ) * ( 0.35 + kn * bend * 1.5 + ( t > 0.82 ? 1 : 0 ) );
+				if ( bare && t > 0.88 ) r += 0.007; // Umschlag
+				return [ r * ( 1 + kn * 0.06 ), r * 0.97 ];
+			} );
+			l.calf.mesh.visible = l.bare.visible = bare;
+			l.boot.visible = ! bare;
+			if ( bare ) l.calf.set( ( t, o ) => o.lerpVectors( knee, ankle, 0.35 + 0.7 * t ), across, t => { const r = 0.049 - 0.017 * t; return [ r, r * 0.94 ]; } );
+			const foot = bare ? l.bare : l.boot;
+			foot.position.copy( ankle );
+			foot.quaternion.setFromEuler( _e.set( l.pitch, l.yaw - l.side * 0.13, l.roll ) );
+			l.blob.visible = l.shade > 0.05;
+			if ( l.blob.visible ) { l.blob.position.copy( l.floor ); l.blob.scale.setScalar( 0.6 + 0.4 * l.shade ); }
+		}
+		// Becken und Pullover: Ellipsen, oben rund geschlossen
+		const up = V3( 0, 0, 0 ).subVectors( top, hipC ), L = up.length(); up.normalize();
+		const side = V3( 0, 0, 0 ).crossVectors( up, front ).normalize(), f = V3( 0, 0, 0 ).crossVectors( side, up );
+		pelvis.position.copy( hipC );
+		pelvis.quaternion.setFromRotationMatrix( _wm.makeBasis( side, up, f ) );
+		pelvis.scale.setScalar( scale );
+		torso.set( ( t, o ) => o.copy( hipC ).addScaledVector( up, ( t * 1.05 - 0.05 ) * L ), side, t => {
+			const cap = t > 0.8 ? Math.sqrt( Math.max( 0, 1 - ( ( t - 0.8 ) / 0.2 ) ** 2 ) ) : 1, hem = t < 0.1 ? - 0.004 : 0.006 * Math.exp( - ( ( ( t - 0.15 ) / 0.07 ) ** 2 ) );
+			if ( lying ) return [ ( 0.112 - 0.034 * Math.min( 1, t * 1.3 ) + hem ) * cap, ( 0.168 + 0.05 * t + hem ) * cap ]; // flach, reicht bis unter den Kopf
+			return [ ( 0.127 + 0.012 * t + hem ) * cap * scale, ( 0.168 + 0.014 * t + hem ) * cap * scale ];
+		} );
+		spare.visible = bare;
+	}
+
+	// --- Haltungen auf den Ruheplätzen
+	const dirOf = ( yaw, o ) => o.set( - Math.sin( yaw ), 0, - Math.cos( yaw ) );
+	const F = V3( 0, 0, 0 ), RT = V3( 0, 0, 0 ), hipC = V3( 0, 0, 0 ), topC = V3( 0, 0, 0 );
+	const spot = ( base, f, s, y, o ) => o.copy( base ).addScaledVector( F, f ).addScaledVector( RT, s ).setY( y );
+	function restPose( t ) {
+		const { pose } = rest, key = Object.keys( SPOTS ).find( k => SPOTS[ k ] === rest.spot ), eye = pose.eye, lie = !! pose.lie;
+		if ( still === pose ) return; // hier bewegt sich nichts: einmal legen genügt
+		still = key === 'decke' || key === 'stamm' || lie && key === 'steg' ? pose : null;
+		const yaw = key === 'matte' ? HAMMOCK.yaw : pose.yaw, swing = i => Math.sin( t * 0.9 + i * 1.9 ) * 0.045;
+		dirOf( yaw, F ); RT.set( - F.z, 0, F.x );
+		let bare = false;
+		for ( const [ i, l ] of legs.entries() ) {
+			const s = l.side;
+			l.yaw = yaw; l.roll = 0; l.shade = 0; l.pole.copy( UP ).addScaledVector( RT, s * 0.25 );
+			if ( key === 'matte' ) {
+				const put = ( x, y, z, o ) => o.set( x, y - 1.15, z ).applyMatrix4( hammock.matrixWorld );
+				if ( ! i ) { put( 0, 0.105, - 0.02, hipC ); put( 0, 0.3, 0.92, topC ); }
+				put( s * 0.085, 0.12, - 0.04, l.hip ); put( s * 0.075, 0.37 + i * 0.012, - 0.86 - i * 0.02, l.ankle );
+				l.pitch = 1.2; l.roll = 0;
+			} else if ( key === 'decke' || lie ) {
+				const g = key === 'steg' ? DOCK.y : terrainHeight( eye.x, eye.z ) + 0.05;
+				if ( ! i ) { spot( eye, lie ? 0.7 : - 0.12, 0, g + 0.115, hipC ); spot( eye, lie ? - 0.2 : - 0.13, 0, lie ? g + 0.1 : eye.y - 0.27, topC ); }
+				spot( hipC, 0, s * 0.088, g + 0.1, l.hip );
+				const drawn = ! lie && i === 0; // ein Bein angestellt, das andere ausgestreckt
+				spot( hipC, drawn ? 0.5 : 0.862, s * ( drawn ? 0.13 : 0.12 ), g + ( drawn ? ANKLE : 0.074 ), l.ankle );
+				l.pitch = drawn ? 0 : 1.18 + 0.05 * swing( i );
+				l.roll = 0;
+			} else if ( key === 'stamm' ) {
+				const g = o => terrainHeight( o.x, o.z );
+				if ( ! i ) { spot( eye, 0.04, 0, LOG_SEAT.y + 0.565, hipC ); spot( eye, - 0.09, 0, eye.y - 0.27, topC ); }
+				spot( hipC, 0.02, s * 0.09, hipC.y - 0.02, l.hip );
+				spot( hipC, i ? 0.43 : 0.39, s * 0.135, 0, l.ankle ); l.ankle.y = g( l.ankle ) + ANKLE;
+				l.pole.copy( F ).multiplyScalar( 2 ).add( UP ).addScaledVector( RT, s * 0.3 ); l.pitch = 0;
+				l.shade = 1; l.floor = ( l.floor || V3( 0, 0, 0 ) ).copy( l.ankle ).addScaledVector( F, 0.06 ); l.floor.y -= ANKLE - 0.012;
+			} else { // Steg: Beine baumeln, Füße im Wasser
+				bare = true;
+				if ( ! i ) { spot( eye, - 0.1, 0, DOCK.y + 0.105, hipC ); spot( eye, - 0.12, 0, eye.y - 0.25, topC ); }
+				spot( hipC, 0.02, s * 0.09, hipC.y - 0.01, l.hip );
+				spot( hipC, 0.68 + swing( i ), s * 0.13, DOCK.y - 0.3, l.ankle );
+				l.pole.copy( UP ).add( F ).addScaledVector( RT, s * 0.12 ); l.pitch = - 0.1 + 2 * swing( i );
+				// die Zehen ziehen ab und zu Ringe
+				if ( ( l.ringT = ( l.ringT ?? 2 + i * 3 ) - body.dt ) < 0 ) { l.ringT = 4.5 + Math.random() * 5; pond.ring( l.ankle.x, l.ankle.z, 0.35 ); }
+			}
+		}
+		draw( 1, hipC, topC, key === 'matte' || lie ? _f2.copy( UP ).addScaledVector( F, 0.3 ) : F, bare, lie );
+	}
+	const _f2 = V3( 0, 0, 0 );
+	let still = null;
+
+	// --- Stehen und Gehen
+	let yaw = null, tall = 1.62, phase = 0, pace = 0, turning = 0;
+	const last = V3( 0, 0, 0 ), vel = V3( 0, 0, 0 ), eyeW = V3( 0, 0, 0 );
+	function stand( dt ) {
+		let headYaw, down, base, grounded = true;
+		if ( inVR ) {
+			const h = vrHead(); // im Raum des Spielers, dann mit der aktuellen Stellung verrechnet: läuft nicht hinterher
+			eyeW.copy( h.pos ).applyQuaternion( rig.quaternion ).add( rig.position );
+			headYaw = h.yaw + _e.setFromQuaternion( rig.quaternion ).y; down = Math.max( 0, - Math.sin( h.pitch ) );
+			base = rig.position.y;
+			if ( h.pos.y > tall ) tall = Math.min( 2, tall + dt * 0.4 );
+		} else {
+			eyeW.copy( camera.position ); headYaw = player.yaw; down = Math.max( 0, - Math.sin( player.pitch ) );
+			base = player.y; grounded = player.onGround;
+		}
+		const scale = inVR ? tall / 1.7 : 1, eyeH = eyeW.y - base;
+		if ( yaw === null || eyeW.distanceTo( last ) > 1 ) { yaw = headYaw; last.copy( eyeW ); vel.set( 0, 0, 0 ); }
+		// Geschwindigkeit über dem Boden; kleine Kopfbewegungen zählen nicht als Gehen
+		_a.subVectors( eyeW, last ).setY( 0 ).divideScalar( Math.max( dt, 0.001 ) );
+		vel.lerp( _a, 1 - Math.exp( - 10 * dt ) ); last.copy( eyeW );
+		const speed = vel.length(), walk = THREE.MathUtils.smoothstep( speed, 0.25, 0.9 );
+		// der Körper dreht sich mit, sobald der Kopf weit genug gedreht ist oder man losläuft
+		let diff = Math.atan2( Math.sin( headYaw - yaw ), Math.cos( headYaw - yaw ) );
+		if ( Math.abs( diff ) > ( inVR ? 0.75 : 0.35 ) ) turning = 1; else if ( Math.abs( diff ) < 0.06 ) turning = 0;
+		const step = diff * ( 1 - Math.exp( - ( turning || walk > 0.3 ? 7 : 0.6 ) * dt ) );
+		yaw += Math.abs( diff ) > 1.5 ? diff - Math.sign( diff ) * 1.5 + step * 0.5 : step;
+		pace += ( Math.max( walk, turning * 0.35 ) - pace ) * Math.min( 1, dt * 8 );
+		phase = inVR || walk < 0.1 ? phase + dt * ( walk > 0.1 ? speed / 0.75 * Math.PI : turning * 8 ) : player.bob;
+
+		dirOf( yaw, F ); RT.set( - F.z, 0, F.x );
+		const dir = _b.copy( speed > 0.2 ? vel : F ).normalize().clone(), reach = Math.min( 0.44, 0.2 + speed * 0.1 ) * scale * walk;
+		// Hüfte: unter dem Kopf, beim Hinunterschauen etwas weiter hinten; in der Hocke sinkt sie und geht zurück
+		const hipY = Math.min( base + 0.945 * scale - 0.03 * pace, eyeW.y - 0.72 * scale ), squat = THREE.MathUtils.clamp( ( base + 0.9 * scale - hipY ) / 0.5, 0, 1 );
+		const head = _f2.copy( eyeW ).addScaledVector( dirOf( headYaw, _a ), - 0.1 - 0.1 * down );
+		hipC.copy( head ).addScaledVector( F, - 0.03 - 0.16 * squat ).setY( Math.max( base + 0.42, hipY ) );
+		topC.copy( head ).setY( eyeW.y - 0.29 * scale );
+		for ( const l of legs ) {
+			const s = l.side, p = ( ( phase / 6.28319 + ( s > 0 ? 0.5 : 0 ) ) % 1 + 1 ) % 1, swingK = p > 0.5 ? ( p - 0.5 ) * 2 : 0;
+			const u = p < 0.5 ? 1 - 4 * p : - Math.cos( swingK * Math.PI ), lift = p > 0.5 ? Math.sin( swingK * Math.PI ) * pace : 0;
+			l.hip.copy( hipC ).addScaledVector( RT, s * 0.088 * scale ); l.hip.y -= 0.01;
+			l.ankle.copy( hipC ).addScaledVector( F, 0.03 + 0.17 * squat ).addScaledVector( RT, s * ( 0.105 + 0.05 * squat ) * scale ).addScaledVector( dir, u * reach );
+			const floor = grounded ? walkHeight( l.ankle.x, l.ankle.z ) : base;
+			// im Bach und an Stufen nicht tiefer als das Bein reicht
+			const y = Math.max( floor, base - 0.25 );
+			l.ankle.y = y + ANKLE + lift * ( 0.07 + 0.05 * Math.min( 2, speed / 3 ) );
+			const fwd = dir.dot( F );
+			l.pitch = grounded ? ( lift * - 0.45 * ( 1 - swingK ) + ( swingK > 0.6 ? ( swingK - 0.6 ) * 0.8 * pace : p < 0.12 ? ( 0.12 - p ) * 2.6 * pace : p > 0.38 && p < 0.5 ? ( 0.38 - p ) * 3 * pace : 0 ) ) * fwd * walk : - 0.4;
+			if ( ! grounded ) l.ankle.y += 0.06 + ( s > 0 ? 0.08 : 0 );
+			l.yaw = yaw; l.roll = 0; l.pole.copy( F ).addScaledVector( RT, s * ( 0.1 + 0.35 * squat ) );
+			l.shade = grounded ? 1 - 0.7 * lift : 0;
+			l.floor = ( l.floor || V3( 0, 0, 0 ) ).copy( l.ankle ).addScaledVector( F, 0.06 ).setY( y + 0.012 );
+		}
+		draw( scale, hipC, topC, F, false );
+	}
+	return { opts, legs, torso, inner, dt: 0, get yaw() { return yaw; },
+		set( on ) { opts.on = on; try { localStorage.setItem( 'waldlichtung-koerper', on ? 'an' : 'aus' ); } catch { /* Speicher gesperrt */ } },
+		update( dt ) {
+			inner.visible = opts.on && ! sleep.asleep;
+			if ( ! inner.visible ) return;
+			this.dt = dt;
+			if ( rest ) { restPose( performance.now() / 1000 ); yaw = null; } else { still = null; stand( dt ); }
+		} };
+} )();
+
 function updateHammock( dt, now ) { // schaukelt leise; in VR ruhig, sobald man darin liegt (sonst Schwindel)
 	const goal = rest?.spot === SPOTS.matte ? ( inVR ? 0 : 0.022 ) : 0.03;
 	hammock.userData.a = THREE.MathUtils.lerp( hammock.userData.a ?? 0.03, goal, Math.min( 1, dt * 2 ) );
@@ -2959,6 +3243,7 @@ gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onCh
 } );
 function savedQualityBlocked() { try { return ! localStorage.getItem( 'waldlichtung-grafik' ); } catch { return true; } }
 
+gui.add( body.opts, 'on' ).name( 'Eigene Beine zeigen' ).onChange( v => body.set( v ) );
 const fAA = gui.addFolder( 'Kantenglättung' ).close();
 fAA.add( settings, 'aa', [ 'Aus', 'MSAA 4x', 'FXAA', 'SMAA', 'TRAA (temporal)' ] ).name( 'Verfahren' ).onChange( () => { buildPipeline(); updateInfo(); } );
 fAA.add( settings, 'pixelRatio', 0.5, 2, 0.25 ).name( 'Auflösung (Pixel-Ratio)' ).listen().onChange( v => { settings.autoRes = false; renderer.setPixelRatio( v ); updateInfo(); } );
@@ -3076,6 +3361,7 @@ vFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChang
 const vMo = vrGui.addFolder( 'Bewegung' );
 vMo.add( vrOpts, 'walkSpeed', 0.5, 6, 0.1 ).name( 'Laufgeschwindigkeit m/s' );
 vMo.add( vrOpts, 'snapDeg', 15, 90, 15 ).name( 'Drehschritt °' );
+vMo.add( body.opts, 'on' ).name( 'Eigene Beine zeigen' ).onChange( v => body.set( v ) );
 const skinBtn = vMo.add( { next: () => { const n = Object.keys( SKIN ); setSkin( n[ ( n.indexOf( handOpts.skin ) + 1 ) % n.length ] ); skinBtn.name( `Hautton: ${ handOpts.skin }` ); } }, 'next' ).name( `Hautton: ${ handOpts.skin }` );
 
 const vSo = vrGui.addFolder( 'Geräusche' );
@@ -4191,10 +4477,12 @@ function animate() {
 
 	if ( renderer.xr.isPresenting ) {
 		vrLocomotion( dt );
+		body.update( dt );
 		updateSound( dt );
 		renderer.render( scene, camera ); // in VR direkt rendern (MSAA des XR-Framebuffers)
 	} else {
 		desktopMove( dt );
+		body.update( dt );
 		updateSound( dt );
 		pipeline.render();
 	}
@@ -4214,7 +4502,7 @@ async function bench( n = 25 ) {
 	renderer.setAnimationLoop( animate );
 	return + ms.toFixed( 1 );
 }
-window.__demo = { POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
