@@ -127,7 +127,7 @@ import * as THREE from 'three/webgpu';
 import {
 	Fn, uniform, attribute, uv, time, vec2, vec3, vec4, float, sin, cos, mix, smoothstep, pow, max, dot, normalize,
 	positionLocal, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
-	atan, pass, mrt, output, velocity, renderOutput, texture, screenUV,
+	atan, asin, cross, step, min, pass, mrt, output, velocity, renderOutput, texture, screenUV,
 	normalViewGeometry, positionGeometry, transformNormalToView, varying, select, positionView, fog, reference
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
@@ -340,7 +340,7 @@ const windAt = Fn( ( [ p, freq ] ) => {
 	const t = time.mul( U.windSpeed );
 	const gust = mx_noise_float( vec2( p.x.mul( 0.04 ).sub( t.mul( 0.25 ) ), p.y.mul( 0.04 ) ) ).mul( 0.5 ).add( 0.5 );
 	const flutter = sin( t.mul( freq ).add( p.x.mul( 0.7 ) ).add( p.y.mul( 0.5 ) ) ).mul( 0.35 );
-	return gust.add( flutter.mul( gust.add( 0.3 ) ) ).mul( U.windStrength );
+	return gust.add( flutter.mul( gust.add( 0.3 ) ) ).mul( U.windStrength ).mul( U.breathWind );
 } );
 
 // Druckstellen: Hände, Füße, (bessere Geräte) Trittspur. x, z, Stärke für Gras, Stärke für Schilf und Farn
@@ -404,6 +404,9 @@ const params = {
 };
 let noClouds = MOBILE; // in VR auf schwachen Geräten: Wolken-Shader aus
 
+U.flash = uniform( 0 ); U.flashDir = uniform( new THREE.Vector3( - 1, 0.3, 0 ).normalize() ); // Wetterleuchten
+U.breathWind = uniform( 1 ); U.breathGlow = uniform( 1 ); // Atemübung: Wind, Glühwürmchen und Sterne gehen mit
+let hemiBase = 1;
 U.night = uniform( 0 );     // 0 = Tag … 1 = tiefe Nacht
 U.skyUp = uniform( new THREE.Color() ); U.skyLow = uniform( new THREE.Color() ); U.ambient = uniform( new THREE.Color() ); // für Spiegelungen im Wasser
 
@@ -412,25 +415,40 @@ const sunElevationAt = t => 57 * Math.cos( ( t - 13 ) / 24 * Math.PI * 2 ) - 7;
 const dirFrom = ( elevDeg, azDeg ) => new THREE.Vector3().setFromSphericalCoords( 1, THREE.MathUtils.degToRad( 90 - elevDeg ), THREE.MathUtils.degToRad( azDeg ) );
 
 // --- Sterne: Kugel um die Szene, Sterne per Zellen-Rauschen im Shader, funkeln leicht
+// Milchstraße: einmal als Bild berechnet (Länge × Breite im Milchstraßen-System), im Shader nur noch nachgeschlagen
+U.galPole = uniform( new THREE.Vector3( 0.62, 0.35, 0.7 ).normalize() ); U.galMid = uniform( new THREE.Vector3( 1, 0, 0 ) ); U.galSide = uniform( new THREE.Vector3( 0, 1, 0 ) );
+const milkyTex = ( () => {
+	const W = LOW ? 1024 : 2048, H = LOW ? 128 : 256, data = new Uint8Array( W * H * 4 ), r = mulberry32( 4711 ), T = new Float32Array( 4096 ).map( () => r() );
+	const val = ( x, y, per ) => { const i = Math.floor( x ), j = Math.floor( y ), f = x - i, g = y - j, u = f * f * ( 3 - 2 * f ), v = g * g * ( 3 - 2 * g ), at = ( a, b ) => T[ ( ( ( a % per ) + per ) % per * 131 + ( b + 64 ) * 977 ) & 4095 ]; return ( at( i, j ) * ( 1 - u ) + at( i + 1, j ) * u ) * ( 1 - v ) + ( at( i, j + 1 ) * ( 1 - u ) + at( i + 1, j + 1 ) * u ) * v; };
+	const fbm = ( x, y, p, n ) => { let s = 0, a = 0.5; for ( let i = 0; i < n; i ++ ) { s += a * val( x, y, p ); x = x * 2; y = y * 2 + 17; p *= 2; a *= 0.5; } return s; };
+	for ( let j = 0; j < H; j ++ ) for ( let i = 0; i < W; i ++ ) {
+		const l = i / W, b = ( j / ( H - 1 ) - 0.5 ) * 80, core = Math.exp( - ( ( ( l - 0.5 ) / 0.13 ) ** 2 ) ), n = fbm( l * 24, b * 0.075 + 9, 24, 5 ), n2 = fbm( l * 40 + n * 2, b * 0.13 + 30, 40, 4 );
+		const wide = 9 + 9 * core + 6 * ( n - 0.5 ), band = Math.exp( - ( ( b / wide ) ** 2 ) ), rift = Math.exp( - ( ( ( b - 1.5 - 9 * ( n2 - 0.5 ) ) / ( 2.2 + 2.5 * core ) ) ** 2 ) ) * Math.min( 1, Math.max( 0, n2 * 3 - 0.9 ) ); // dunkle Staubwolken in der Mitte
+		let v = band * ( 0.35 + 0.95 * core ) * ( 0.35 + 1.35 * n ) * ( 1 - 0.78 * rift );
+		v *= Math.min( 1, ( 40 - Math.abs( b ) ) / 10 );
+		data.set( [ 255 * Math.min( 1, v * ( 0.92 + 0.2 * core ) ), 255 * Math.min( 1, v * 0.92 ), 255 * Math.min( 1, v * ( 1.08 - 0.3 * core ) ), 255 ], ( j * W + i ) * 4 );
+	}
+	const t = new THREE.DataTexture( data, W, H ); t.wrapS = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+	return t;
+} )();
 const stars = ( () => {
 	const mat = new THREE.MeshBasicNodeMaterial( { side: THREE.BackSide, transparent: true, depthWrite: false, fog: false } );
 	const dir = normalize( positionWorld.sub( cameraPosition ) );
-	const cell = dir.mul( 650 );
+	const cell = dir.mul( 820 );
 	const h = mx_cell_noise_float( cell );
 	const h2 = mx_cell_noise_float( cell.add( 31.7 ) );
-	const inBand = dot( dir, vec3( 0.62, 0.35, 0.7 ).normalize() ).abs();
-	const star = smoothstep( mix( float( 0.9965 ), float( 0.9988 ), smoothstep( 0.05, 0.4, inBand ) ), 1.0, h ) // im Band der Milchstraße dichter
+	const inBand = dot( dir, U.galPole ).abs();
+	const star = smoothstep( mix( float( 0.9962 ), float( 0.9988 ), smoothstep( 0.05, 0.4, inBand ) ), 1.0, h ) // im Band der Milchstraße dichter
 		.mul( h2.mul( 1.6 ).add( 0.4 ) );
 	const twinkle = sin( time.mul( h2.mul( 3 ).add( 1 ) ).add( h2.mul( 60 ) ) ).mul( 0.3 ).add( 0.7 );
 	const horizon = smoothstep( 0.02, 0.2, dir.y );
 	// Nachtblau (zum Horizont heller) + Milchstraße als weiches Band
 	const up = max( dir.y, 0 );
 	const night = mix( vec3( 0.022, 0.036, 0.075 ), vec3( 0.004, 0.008, 0.026 ), smoothstep( 0.0, 0.7, up ) );
-	const band = smoothstep( 0.0, 0.38, dot( dir, vec3( 0.62, 0.35, 0.7 ).normalize() ).abs() ).oneMinus();
-	const cloud = LOW ? float( 0.55 ) : mx_fractal_noise_float( dir.mul( 9 ), MID ? 2 : 4 ).mul( 0.5 ).add( 0.5 );
-	const milky = band.mul( band ).mul( cloud.mul( cloud ) ).mul( horizon );
-	const starC = mix( vec3( 1.0, 0.86, 0.7 ), vec3( 0.75, 0.86, 1.0 ), h2 ).mul( star ).mul( twinkle ).mul( horizon ).mul( milky.mul( 3 ).add( 2.2 ) );
-	mat.colorNode = night.add( vec3( 0.03, 0.033, 0.052 ).mul( milky ) ).add( starC );
+	const gl = atan( dot( dir, U.galSide ), dot( dir, U.galMid ) ).div( Math.PI * 2 ).add( 0.5 ), gb = asin( dot( dir, U.galPole ).clamp( - 1, 1 ) ).div( 80 * Math.PI / 180 ).add( 0.5 );
+	const galaxy = texture( milkyTex, vec2( gl, gb.clamp( 0.004, 0.996 ) ) ).rgb.mul( horizon );
+	const starC = mix( vec3( 1.0, 0.86, 0.7 ), vec3( 0.75, 0.86, 1.0 ), h2 ).mul( star ).mul( twinkle ).mul( horizon ).mul( 2.2 );
+	mat.colorNode = night.add( galaxy.mul( galaxy.mul( 0.6 ).add( 0.4 ) ).mul( vec3( 0.075, 0.08, 0.115 ) ) ).add( starC );
 	mat.opacityNode = U.night;
 	const mesh = new THREE.Mesh( new THREE.SphereGeometry( 450, 32, 16 ), mat );
 	mesh.frustumCulled = false;
@@ -456,7 +474,7 @@ const overcast = ( () => {
 	const mat = new THREE.MeshBasicNodeMaterial( { side: THREE.BackSide, transparent: true, depthWrite: false, fog: false } );
 	const dir = normalize( positionWorld.sub( cameraPosition ) ), up = max( dir.y, 0 ), p = dir.xz.div( up.add( 0.22 ) );
 	const n = mx_noise_float( vec3( p.mul( 1.1 ).add( time.mul( 0.012 ) ), time.mul( 0.01 ) ) ).add( LOW ? float( 0 ) : mx_noise_float( vec3( p.mul( 2.9 ).add( time.mul( 0.02 ) ), 4 ) ).mul( 0.45 ) );
-	mat.colorNode = U.fogColor.mul( mix( float( 1 ), n.mul( 0.3 ).add( 0.86 ), smoothstep( 0.03, 0.4, up ) ) );
+	mat.colorNode = U.fogColor.mul( mix( float( 1 ), n.mul( 0.3 ).add( 0.86 ), smoothstep( 0.03, 0.4, up ) ) ).add( vec3( 0.42, 0.46, 0.62 ).mul( U.flash ).mul( smoothstep( 0.35, 1, dot( dir, U.flashDir ) ).pow( 2 ) ).mul( n.mul( 0.8 ).add( 0.55 ) ).mul( mix( float( 0.75 ), float( 0.4 ), U.night ) ) );
 	mat.opacityNode = U.gloom = uniform( 0 );
 	const mesh = new THREE.Mesh( new THREE.SphereGeometry( 400, 32, 16 ), mat );
 	mesh.frustumCulled = false; mesh.renderOrder = - 0.5; mesh.visible = false;
@@ -528,7 +546,7 @@ function updateSun() {
 	hemi.intensity = THREE.MathUtils.lerp( 0.32, 0.25 + 0.75 * e, dayK );
 
 	hemi.color.lerp( _c1.setRGB( 0.1, 0.13, 0.2 ).lerp( _c2.setRGB( 0.7, 0.78, 0.84 ), dayK ), wk );
-	hemi.intensity *= 1 + 0.6 * wk * dayK;
+	hemiBase = hemi.intensity *= 1 + 0.6 * wk * dayK;
 
 	// Nebel: Tag bläulich, Dämmerung warm, Nacht tiefblau
 	_c1.setRGB( 0.85, 0.5, 0.38 ); _c2.setRGB( 0.62, 0.74, 0.84 );
@@ -1453,7 +1471,7 @@ const fireflies = ( () => {
 	);
 	mat.positionNode = positionLocal.add( aP.xyz ).add( drift );
 	const blink = smoothstep( 0.2, 1.0, sin( time.mul( 2.0 ).add( ph.mul( 7 ) ) ).mul( 0.5 ).add( 0.5 ) ).add( 0.08 );
-	mat.colorNode = vec3( 1.0, 0.8, 0.3 ).mul( blink ).mul( U.fireflyGlow );
+	mat.colorNode = vec3( 1.0, 0.8, 0.3 ).mul( blink ).mul( U.fireflyGlow ).mul( U.breathGlow );
 	const mesh = new THREE.Mesh( geo, mat );
 	mesh.frustumCulled = false;
 	scene.add( mesh );
@@ -4503,7 +4521,7 @@ const pastime = ( () => {
 
 	// --- Atemübung: 4 Sekunden ein, 6 Sekunden aus. Das Feuer atmet vor, die Worte verschwinden nach ein paar Zügen
 	const IN = 4, OUT = 6, ROUNDS = 18;
-	const breath = { on: false, t: 0, k: 0, v: 0 };
+	const breath = { on: false, fire: true, t: 0, k: 0, v: 0 };
 	const wordCanvas = Object.assign( document.createElement( 'canvas' ), { width: 1024, height: 160 } ), wordTex = new THREE.CanvasTexture( wordCanvas );
 	wordTex.colorSpace = THREE.SRGBColorSpace;
 	const word = new THREE.Mesh( new THREE.PlaneGeometry( 2.3, 2.3 * 160 / 1024 ), new THREE.MeshBasicNodeMaterial( { map: wordTex, transparent: true, depthWrite: false, fog: false, toneMapped: false } ) );
@@ -4515,8 +4533,8 @@ const pastime = ( () => {
 		const g = wordCanvas.getContext( '2d' );
 		g.clearRect( 0, 0, 1024, 160 );
 		g.font = `400 ${ text.length > 12 ? 52 : 74 }px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-		g.shadowColor = 'rgba(20,10,4,.9)'; g.shadowBlur = 18; g.fillStyle = '#ffe3b8';
-		g.fillText( text, 512, 80 ); g.fillText( text, 512, 80 );
+		g.shadowColor = 'rgba(20,10,4,.9)'; g.fillStyle = '#ffe3b8';
+		for ( const b of [ 34, 34, 18, 8 ] ) { g.shadowBlur = b; g.fillText( text, 512, 80 ); }
 		wordTex.needsUpdate = true;
 	}
 	function breathe( on ) {
@@ -4524,18 +4542,19 @@ const pastime = ( () => {
 		breath.on = on;
 		if ( ! on ) return;
 		breath.t = - 6; // erst ankommen
-		if ( ! params.campfire ) { params.campfire = true; moodNow = null; refreshMenus(); }
-		const sees = rest && ! rest.pose.lie && [ SPOTS.decke, SPOTS.stamm, SPOTS.huette ].includes( rest.spot );
-		if ( ! sees ) sitDown( 'decke', 'sitzen' );
+		// Am Feuer atmet das Feuer vor, sonst (Steg, Hängematte, im Liegen) Wind, Glühwürmchen und Sterne
+		breath.fire = ! rest || ! rest.pose.lie && [ SPOTS.decke, SPOTS.stamm, SPOTS.huette ].includes( rest.spot );
+		if ( breath.fire && ! params.campfire ) { params.campfire = true; moodNow = null; refreshMenus(); }
+		if ( ! rest ) sitDown( 'decke', 'sitzen' );
 	}
 	function updateBreath( dt ) {
-		if ( breath.on && transition.t < 0 && ( ! rest || ! params.campfire ) ) breath.on = false; // aufgestanden oder Feuer aus
+		if ( breath.on && transition.t < 0 && ! rest ) breath.on = false; // aufgestanden
 		const b = breath, cycle = IN + OUT, end = ROUNDS * cycle;
 		b.k = M.clamp( b.k + ( b.on && b.t > - 1.5 && b.t < end ? dt / 2.5 : - dt / 4 ), 0, 1 );
 		let show = 0;
 		if ( b.on && transition.t < 0 ) {
 			b.t += dt;
-			if ( b.t < 0 ) { say( 'Atme mit dem Feuer' ); show = M.smoothstep( b.t, - 5.2, - 4.2 ) * ( 1 - M.smoothstep( b.t, - 1.3, - 0.3 ) ); b.v += ( 0 - b.v ) * Math.min( 1, dt * 2 ); }
+			if ( b.t < 0 ) { say( b.fire ? 'Atme mit dem Feuer' : U.night.value > 0.6 ? 'Atme mit der Nacht' : 'Atme mit dem Wind' ); show = M.smoothstep( b.t, - 5.2, - 4.2 ) * ( 1 - M.smoothstep( b.t, - 1.3, - 0.3 ) ); b.v += ( 0 - b.v ) * Math.min( 1, dt * 2 ); }
 			else if ( b.t < end ) {
 				const c = b.t % cycle, inn = c < IN, s = inn ? c / IN : ( c - IN ) / OUT, len = inn ? IN : OUT, n = Math.floor( b.t / cycle );
 				b.v = inn ? 0.5 - 0.5 * Math.cos( Math.PI * s ) : 0.5 + 0.5 * Math.cos( Math.PI * s );
@@ -4548,9 +4567,13 @@ const pastime = ( () => {
 			}
 		}
 		fireMood.breath = b.v; fireMood.k = M.smoothstep( b.k, 0, 1 );
+		U.breathWind.value = M.lerp( 1, 0.3 + 1.5 * b.v, fireMood.k ); U.breathGlow.value = M.lerp( 1, 0.12 + 1.5 * b.v, fireMood.k );
 		word.material.opacity += ( show * 0.85 - word.material.opacity ) * Math.min( 1, dt * 6 );
 		word.visible = word.material.opacity > 0.01 || warm > 0;
-		if ( word.visible ) word.rotation.y = Math.atan2( U.eye.value.x - word.position.x, U.eye.value.z - word.position.z );
+		if ( ! word.visible ) return;
+		if ( b.fire || ! rest ) { word.position.set( FIRE.x, FIRE.y + 1.85, FIRE.z ); word.rotation.set( 0, Math.atan2( U.eye.value.x - word.position.x, U.eye.value.z - word.position.z ), 0 ); return; }
+		const { eye, yaw, pitch, lie } = rest.pose, p = pitch + ( lie ? 0.12 : 0.2 ); // schwebt ruhig in der Blickrichtung des Platzes
+		word.position.set( eye.x - Math.sin( yaw ) * Math.cos( p ) * 2.9, eye.y + Math.sin( p ) * 2.9, eye.z - Math.cos( yaw ) * Math.cos( p ) * 2.9 ); word.lookAt( eye );
 	}
 
 	function update( dt ) {
@@ -4714,6 +4737,239 @@ const touch = ( () => {
 	return { opts, audio, slots, state, grassHere, reedHere, surface, buzz,
 		set( on ) { opts.buzz = on; try { localStorage.setItem( 'waldlichtung-vibration', on ? 'an' : 'aus' ); } catch { /* Speicher gesperrt */ } },
 		update( dt ) { if ( sleep.asleep ) return; hand( 0, dt ); hand( 1, dt ); legs( dt ); } };
+} )();
+
+// ---------------------------------------------------------------------------
+// Luft: Nebelschwaden über Teich und Wiese (am schönsten morgens), Lichtbahnen für Handy und Brille,
+//   bei Regen ab und zu ein fernes Wetterleuchten hinter den Bergen, viel später ein dumpfes Grollen
+// ---------------------------------------------------------------------------
+
+const air = ( () => {
+	const M = THREE.MathUtils, rnd = ( a, b ) => a + Math.random() * ( b - a ), q0 = mulberry32( 515 ), q = ( a, b ) => a + ( b - a ) * q0();
+	const opts = { storm: true }, audio = { thunder: null }, often = query.get( 'ueberraschungen' ) === 'oft' ? 0.2 : 1;
+
+	// --- Schwaden: wenige große, weiche Flächen, die sich zum Betrachter drehen und langsam ziehen
+	const haze = uniform( 0 ), n = LOW ? 9 : 18, P = [], I = [], C = [];
+	for ( let i = 0; i < n; i ++ ) {
+		const onPond = i < n * 0.6, a = q( 0, 6.283 ), r = onPond ? Math.sqrt( q( 0.02, 1 ) ) * 3.4 : q( 5, 12 ), x = onPond ? POND.x + Math.cos( a ) * r : Math.cos( a ) * r, z = onPond ? POND.z + Math.sin( a ) * r : Math.sin( a ) * r;
+		if ( ! onPond && ( nearFire( x, z, 3 ) || onShelter( x, z, 2 ) ) ) continue;
+		const b = P.length / 3, w = q( 2.2, 3.4 ) * ( onPond ? 0.9 : 1.25 ), h = onPond ? q( 0.55, 0.95 ) : q( 0.7, 1.1 ), y = onPond ? POND.level : terrainHeight( x, z );
+		for ( const [ u, v ] of [ [ - 1, 0 ], [ 1, 0 ], [ - 1, 1 ], [ 1, 1 ] ] ) { P.push( x, y, z ); C.push( u * w, v * h, i * 7.3, onPond ? 1 : 0.6 ); }
+		I.push( b, b + 1, b + 2, b + 2, b + 1, b + 3 );
+	}
+	const g = new THREE.BufferGeometry(); g.setIndex( I ); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'aCorner', new THREE.Float32BufferAttribute( C, 4 ) );
+	const mat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false } );
+	{
+		const c = attribute( 'aCorner', 'vec4' ), o = positionGeometry.add( vec3( sin( time.mul( 0.05 ).add( c.z ) ).mul( 0.9 ), 0, cos( time.mul( 0.041 ).add( c.z.mul( 2 ) ) ).mul( 0.9 ) ) );
+		const to = cameraPosition.sub( o ), dist = to.xz.length(), side = vec3( to.z, 0, to.x.negate() ).div( max( dist, 0.01 ) );
+		mat.positionNode = o.add( side.mul( c.x ) ).add( vec3( 0, c.y, 0 ) );
+		const u = varying( c.x ), v = varying( c.y ), id = varying( c.z ), near = varying( smoothstep( 0.8, 3, dist ).mul( c.w ) );
+		const puff = mx_noise_float( vec3( u.mul( 0.75 ).add( time.mul( 0.05 ) ).add( id ), v.mul( 1.7 ).sub( time.mul( 0.03 ) ), id ) ).mul( 0.6 ).add( 0.55 );
+		const shape = smoothstep( 0.2, 2.4, u.abs() ).oneMinus().mul( smoothstep( 0, 0.12, v ) ).mul( smoothstep( 0.05, 0.75, v ).oneMinus() );
+		const toSun = pow( max( dot( normalize( positionWorld.sub( cameraPosition ) ), U.sunDir ), 0 ), 5 );
+		mat.colorNode = U.fogColor.mul( 1.12 ).add( U.sunColor.mul( toSun.mul( 0.5 ).add( 0.06 ) ).mul( U.night.mul( 0.8 ).oneMinus() ) );
+		mat.opacityNode = shape.mul( puff.clamp( 0, 1 ) ).mul( near ).mul( haze ).clamp( 0, 0.85 );
+	}
+	const wisps = new THREE.Mesh( g, mat ); wisps.frustumCulled = false; wisps.renderOrder = 12; scene.add( wisps );
+
+	// --- Lichtbahnen: am PC rechnet sie die Nachbearbeitung, sonst übernehmen ein paar schräge Flächen
+	const beamK = uniform( 0 ), beamGeo = new THREE.BufferGeometry(), bP = [], bC = [], bI = [];
+	for ( let i = 0; i < 9; i ++ ) { const a = q( 0, 6.283 ), r = q( 2, 9 ), b = bP.length / 3; for ( const [ u, v ] of [ [ - 1, 0 ], [ 1, 0 ], [ - 1, 1 ], [ 1, 1 ] ] ) { bP.push( Math.cos( a ) * r, terrainHeight( Math.cos( a ) * r, Math.sin( a ) * r ), Math.sin( a ) * r ); bC.push( u, v, q( 0.35, 0.36 ) + ( i % 3 ) * 0.22, i ); } bI.push( b, b + 1, b + 2, b + 2, b + 1, b + 3 ); }
+	beamGeo.setIndex( bI ); beamGeo.setAttribute( 'position', new THREE.Float32BufferAttribute( bP, 3 ) ); beamGeo.setAttribute( 'aCorner', new THREE.Float32BufferAttribute( bC, 4 ) );
+	const beamMat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: THREE.AdditiveBlending } );
+	{
+		const c = attribute( 'aCorner', 'vec4' ), along = normalize( U.sunDir ), to = cameraPosition.sub( positionGeometry ), line = cross( along, to ), across = normalize( line );
+		beamMat.positionNode = positionGeometry.add( along.mul( c.y.mul( 15 ).sub( 1 ) ) ).add( across.mul( c.x.mul( c.z ).mul( 1.4 ) ) );
+		const u = varying( c.x ), v = varying( c.y ), id = varying( c.w );
+		beamMat.colorNode = U.sunColor.mul( smoothstep( 0, 1, u.abs() ).oneMinus() ).mul( smoothstep( 0, 0.2, v ) ).mul( smoothstep( 0.3, 1, v ).oneMinus() ).mul( sin( time.mul( 0.13 ).add( id.mul( 2.1 ) ) ).mul( 0.35 ).add( 0.65 ) ).mul( varying( smoothstep( 1.6, 4.5, line.length() ) ) ).mul( beamK );
+	}
+	const beams3 = new THREE.Mesh( beamGeo, beamMat ); beams3.frustumCulled = false; beams3.renderOrder = 12.5; scene.add( beams3 );
+
+	// --- Wetterleuchten: weiches Aufhellen der Wolken, nie grell und höchstens zweimal kurz nacheinander
+	const st = { wait: rnd( 18, 45 ) * often, t: - 1, pulses: [], power: 1, rumble: [] };
+	function strike() {
+		const a = M.degToRad( rnd( 200, 300 ) ); U.flashDir.value.set( Math.sin( a ), 0.3, Math.cos( a ) ).normalize();
+		st.t = 0; st.power = rnd( 0.55, 1 ); st.pulses = [ [ 0.12, 1 ], ...( Math.random() < 0.6 ? [ [ rnd( 0.5, 0.75 ), rnd( 0.35, 0.7 ) ] ] : [] ) ];
+		st.rumble.push( { in: rnd( 4, 9 ), a, power: st.power } );
+	}
+	let warm = 4;
+	for ( const e of [ 'sessionstart', 'sessionend' ] ) renderer.xr.addEventListener( e, () => { warm = 4; } );
+	return { opts, audio, st, strike, haze, wisps, beams: beams3,
+		update( dt ) {
+			if ( sleep.asleep ) return;
+			if ( warm > 0 ) warm --;
+			const e = params.sunElevation, morning = params.time > 3 && params.time < 13 ? 1 : 0.55, shafts = inVR || ! settings.godrays;
+			haze.value = M.clamp( ( U.mist.value - 0.3 ) / 0.6, 0, 1.4 ) * morning * ( 1 - weather.k ) * 0.62;
+			wisps.visible = haze.value > 0.01 || warm > 0;
+			beamK.value = shafts ? 0.12 * M.smoothstep( e, 1, 5 ) * ( 1 - M.smoothstep( e, 16, 30 ) ) * M.clamp( U.mist.value, 0, 1.6 ) * ( 1 - weather.k ) * settings.godraysPower : 0;
+			beams3.visible = beamK.value > 0.004 || warm > 0;
+			if ( opts.storm && U.rain.value > 0.45 && weather.k > 0.9 && ( st.wait -= dt ) < 0 ) { strike(); st.wait = rnd( 35, 95 ) * often; }
+			let f = 0;
+			if ( st.t >= 0 ) { st.t += dt; for ( const [ t, p ] of st.pulses ) { const x = st.t - t; f += p * ( x < 0 ? Math.max( 0, 1 + x / 0.1 ) : Math.exp( - x / 0.24 ) ); } if ( st.t > 2.4 ) { st.t = - 1; f = 0; } }
+			const v = f * st.power * weather.k;
+			if ( v > 0 || U.flash.value > 0 ) { U.flash.value = v; hemi.intensity = hemiBase * ( 1 + 0.55 * v * ( 0.35 + U.night.value ) ); }
+			for ( const r of st.rumble ) if ( ( r.in -= dt ) < 0 ) audio.thunder?.( r.a, r.power );
+			st.rumble = st.rumble.filter( r => r.in > 0 );
+		} };
+} )();
+
+// ---------------------------------------------------------------------------
+// Nachthimmel: echte Sternbilder (Rektaszension in Stunden, Deklination in Grad, Helligkeit), gesehen von 50° Nord.
+//   Wer länger hinschaut oder in VR hinzeigt, sieht zarte Linien und den Namen. Ganz selten ein Polarlicht.
+// ---------------------------------------------------------------------------
+
+const heaven = ( () => {
+	const M = THREE.MathUtils, clamp = M.clamp, R = 400, opts = { on: true };
+	const FIGURES = [ // Name, Zeile darunter, Sterne, Linien
+		[ 'Großer Wagen', 'Die hinteren beiden Sterne zeigen zum Polarstern', [ 11.06, 61.75, 1.8, 11.03, 56.38, 2.4, 11.9, 53.69, 2.4, 12.26, 57.03, 3.3, 12.9, 55.96, 1.8, 13.4, 54.93, 2.2, 13.79, 49.31, 1.9 ], '0123034 456' ],
+		[ 'Kleiner Wagen', 'An der Deichselspitze: der Polarstern', [ 2.53, 89.26, 2, 17.54, 86.59, 4.3, 16.77, 82.04, 4.2, 15.73, 77.79, 4.3, 16.29, 75.76, 4.9, 15.35, 71.83, 3, 14.85, 74.16, 2.1 ], '01234563' ],
+		[ 'Kassiopeia', 'Das Himmels-W', [ 0.15, 59.15, 2.3, 0.675, 56.54, 2.2, 0.945, 60.72, 2.2, 1.43, 60.24, 2.7, 1.91, 63.67, 3.4 ], '01234' ],
+		[ 'Schwan', 'Fliegt die Milchstraße entlang', [ 20.69, 45.28, 1.25, 20.37, 40.26, 2.2, 20.77, 33.97, 2.5, 19.75, 45.13, 2.9, 19.51, 27.96, 3.1, 19.94, 35.08, 3.9 ], '0154 213' ],
+		[ 'Leier', 'Mit Wega, dem hellsten Stern des Sommers', [ 18.62, 38.78, 0, 18.75, 37.6, 4.3, 18.98, 32.69, 3.2, 18.83, 33.36, 3.5, 18.91, 36.9, 4.2 ], '014231' ],
+		[ 'Adler', 'Atair, die Spitze des Sommerdreiecks', [ 19.85, 8.87, 0.8, 19.77, 10.61, 2.7, 19.92, 6.41, 3.7, 19.09, 13.86, 3, 19.42, 3.11, 3.4, 19.1, - 4.88, 3.4, 20.19, - 0.82, 3.2 ], '102 306 045' ],
+		[ 'Delfin', 'Klein, aber gut zu erkennen', [ 20.55, 11.3, 4, 20.63, 14.6, 3.6, 20.66, 15.91, 3.8, 20.78, 16.12, 3.9, 20.72, 15.07, 4.4 ], '012341' ],
+		[ 'Bärenhüter', 'Arktur leuchtet orange', [ 14.26, 19.18, 0, 14.75, 27.07, 2.4, 15.26, 33.31, 3.5, 15.03, 40.39, 3.5, 14.53, 38.31, 3, 14.53, 30.37, 3.6, 13.91, 18.4, 2.7 ], '0123450 06' ],
+		[ 'Nördliche Krone', 'Ein kleiner Halbkreis', [ 15.55, 31.36, 4.1, 15.46, 29.11, 3.7, 15.58, 26.71, 2.2, 15.71, 26.3, 3.8, 15.83, 26.07, 4.6, 15.96, 26.88, 4.1 ], '012345' ],
+		[ 'Herkules', 'Der Held kniet am Himmel', [ 17.25, 36.81, 3.2, 16.71, 38.92, 3.5, 16.69, 31.6, 2.8, 17, 30.93, 3.9, 16.5, 21.49, 2.8, 17.25, 24.84, 3.1, 17.66, 46.01, 3.8, 16.33, 46.31, 3.9 ], '01230 24 35 06 17' ],
+		[ 'Drache', 'Windet sich um den Kleinen Wagen', [ 17.94, 51.49, 2.2, 17.51, 52.3, 2.8, 17.54, 55.18, 4.9, 17.89, 56.87, 3.7, 19.21, 67.66, 3.1, 17.15, 65.71, 3.2, 16.4, 61.51, 2.7, 15.42, 58.97, 3.3, 14.07, 64.38, 3.7, 12.56, 69.79, 3.9 ], '01230 3456789' ],
+		[ 'Pegasus', 'Das große Herbstviereck', [ 23.08, 15.21, 2.5, 23.06, 28.08, 2.4, 0.14, 29.09, 2.1, 0.22, 15.18, 2.8, 22.69, 10.83, 3.4, 22.17, 6.2, 3.5, 21.74, 9.88, 2.4, 22.72, 30.22, 2.9 ], '01230 0456 17' ],
+		[ 'Andromeda', 'Hier liegt unsere Nachbargalaxie', [ 0.14, 29.09, 9, 0.655, 30.86, 3.3, 1.16, 35.62, 2.1, 2.06, 42.33, 2.2, 0.95, 38.5, 3.9, 0.83, 41.08, 4.5 ], '0123 245' ],
+		[ 'Perseus', 'Im August kommen von hier die Sternschnuppen', [ 3.41, 49.86, 1.8, 3.08, 53.51, 2.9, 3.72, 47.79, 3, 3.96, 40.01, 2.9, 3.9, 31.88, 2.9, 3.14, 40.96, 2.1, 3.09, 38.84, 3.4 ], '10234 056' ],
+		[ 'Orion', 'Drei Sterne in einer Reihe: der Gürtel', [ 5.92, 7.41, 0.5, 5.42, 6.35, 1.6, 5.68, - 1.94, 1.8, 5.6, - 1.2, 1.7, 5.53, - 0.3, 2.2, 5.8, - 9.67, 2.1, 5.24, - 8.2, 0.1, 5.59, 9.93, 3.5 ], '01465 2 520 234 071' ],
+		[ 'Stier', 'Aldebaran ist sein rotes Auge', [ 4.6, 16.51, 0.9, 4.33, 15.63, 3.6, 4.48, 19.18, 3.5, 5.44, 28.61, 1.65, 5.63, 21.14, 3, 4.01, 12.49, 3.4 ], '5104 123' ],
+		[ 'Plejaden', 'Das Siebengestirn', [ 3.791, 24.11, 2.9, 3.82, 24.05, 3.6, 3.747, 24.11, 3.7, 3.764, 24.37, 3.9, 3.772, 23.95, 4.2, 3.755, 24.47, 4.3 ], '' ],
+		[ 'Zwillinge', 'Kastor und Pollux', [ 7.58, 31.89, 1.6, 7.76, 28.03, 1.15, 7.34, 21.98, 3.5, 6.73, 25.13, 3, 6.38, 22.51, 2.9, 6.63, 16.4, 1.9, 7.07, 20.57, 4 ], '034 1265 01' ],
+		[ 'Fuhrmann', 'Mit der hellen Kapella', [ 5.28, 46, 0.1, 5.99, 44.95, 1.9, 5.99, 37.21, 2.6, 5.44, 28.61, 9, 4.95, 33.17, 2.7 ], '012340' ],
+		[ 'Großer Hund', 'Sirius, der hellste Stern am Nachthimmel', [ 6.75, - 16.72, - 1.4, 6.38, - 17.96, 2, 7.14, - 26.39, 1.8, 6.98, - 28.97, 1.5, 7.4, - 29.3, 2.4 ], '10 023 24' ],
+		[ 'Löwe', 'Regulus ist sein Herz', [ 10.14, 11.97, 1.4, 10.12, 16.76, 3.5, 10.33, 19.84, 2, 10.28, 23.42, 3.4, 9.88, 26.01, 3.9, 9.76, 23.77, 3, 11.24, 20.52, 2.6, 11.24, 15.43, 3.3, 11.82, 14.57, 2.1 ], '012345 26870 67' ]
+	].map( ( [ name, line, s, path ] ) => ( { name, line, path, stars: Array.from( { length: s.length / 3 }, ( _, i ) => ( { ra: s[ i * 3 ], dec: s[ i * 3 + 1 ], mag: s[ i * 3 + 2 ], dir: V3( 0, 1, 0 ) } ) ), mid: V3( 0, 1, 0 ), size: 0.1 } ) );
+	const ORANGE = [ [ 14.26, 19.18 ], [ 4.6, 16.51 ], [ 5.92, 7.41 ], [ 7.76, 28.03 ] ]; // Arktur, Aldebaran, Beteigeuze, Pollux
+
+	// Süden liegt etwa dort, wohin man von der Decke aus schaut; so gedreht, dass der Große Wagen in einer Baumlücke steht
+	const SOUTH = V3( - Math.sin( BLANKET.yaw + 0.38 ), 0, - Math.cos( BLANKET.yaw + 0.38 ) ), NORTH = SOUTH.clone().negate(), EAST = V3( - NORTH.z, 0, NORTH.x ), LAT = 50 * Math.PI / 180;
+	let lst = 17.9; // Sternzeit: Sommer um Mitternacht
+	function place( ra, dec, o ) {
+		const H = ( lst - ra ) * Math.PI / 12, d = dec * Math.PI / 180, n = Math.cos( LAT ) * Math.sin( d ) - Math.sin( LAT ) * Math.cos( d ) * Math.cos( H ), u = Math.sin( LAT ) * Math.sin( d ) + Math.cos( LAT ) * Math.cos( d ) * Math.cos( H ), e = - Math.cos( d ) * Math.sin( H );
+		return o.set( 0, u, 0 ).addScaledVector( NORTH, n ).addScaledVector( EAST, e ).normalize();
+	}
+
+	// ----- Sterne als runde Lichtpunkte, Linien als feine Bänder; beide unendlich weit weg
+	const uA = uniform( - 1 ), kA = uniform( 0 ), uB = uniform( - 1 ), kB = uniform( 0 );
+	const lit = id => step( id.sub( uA ).abs(), 0.5 ).mul( kA ).add( step( id.sub( uB ).abs(), 0.5 ).mul( kB ) );
+	const quad = n => { const g = new THREE.BufferGeometry(), I = []; for ( let i = 0; i < n; i ++ ) I.push( i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3 ); g.setIndex( I ); g.setAttribute( 'position', new THREE.BufferAttribute( new Float32Array( n * 12 ), 3 ) ); return g; };
+	const N = FIGURES.reduce( ( n, f ) => n + f.stars.length, 0 ), pairs = [];
+	FIGURES.forEach( ( f, id ) => { for ( const run of f.path.split( ' ' ) ) for ( let i = 0; i + 1 < run.length; i ++ ) pairs.push( [ id, f.stars[ + run[ i ] ], f.stars[ + run[ i + 1 ] ] ] ); } );
+	const starGeo = quad( N ), lineGeo = quad( pairs.length ), f4 = ( g, name, n ) => { const a = new THREE.BufferAttribute( new Float32Array( g.attributes.position.count * n ), n ); g.setAttribute( name, a ); return a; };
+	const sInfo = f4( starGeo, 'aInfo', 4 ), sTone = f4( starGeo, 'aTone3', 3 ), sDir = f4( starGeo, 'aDir', 3 ), lA = f4( lineGeo, 'aFrom', 3 ), lB = f4( lineGeo, 'aTo', 3 ), lInfo = f4( lineGeo, 'aInfo', 3 );
+	const sky3 = () => new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending } );
+	const starMat = sky3(), lineMat = sky3();
+	{
+		const d = attribute( 'aDir', 'vec3' ), q = attribute( 'aInfo', 'vec4' ); // Ecke x, y, Größe, Bild
+		const side = normalize( cross( vec3( 0.01, 1, 0.02 ), d ) ), upw = cross( d, side ), on = lit( q.w );
+		starMat.positionNode = cameraPosition.add( d.mul( R ) ).add( side.mul( q.x ).add( upw.mul( q.y ) ).mul( q.z.mul( on.mul( 0.35 ).add( 1 ) ) ) );
+		const r = varying( q.xy ).length(), size = varying( q.z ), tw = sin( time.mul( q.w.mul( 0.37 ).fract().mul( 2 ).add( 1.6 ) ).add( d.x.mul( 90 ) ) ).mul( 0.13 ).add( 0.87 );
+		const core = smoothstep( 0.05, 0.42, r ).oneMinus(), halo = max( r.oneMinus(), 0 ).pow( 3 );
+		starMat.colorNode = attribute( 'aTone3', 'vec3' ).mul( core.mul( 2.6 ).add( halo.mul( 0.5 ) ) ).mul( size.mul( 0.42 ).add( 0.12 ) ).mul( varying( tw.mul( smoothstep( 0.03, 0.2, d.y ) ).mul( on.mul( 0.9 ).add( 1 ) ) ) ).mul( U.night.mul( U.night ) ).mul( U.breathGlow.mul( 0.6 ).add( 0.4 ) );
+		const a = attribute( 'aFrom', 'vec3' ), b = attribute( 'aTo', 'vec3' ), l = attribute( 'aInfo', 'vec3' ); // längs, quer, Bild
+		const across = normalize( cross( a, b ) ), k = lit( l.z );
+		lineMat.positionNode = cameraPosition.add( normalize( mix( a, b, l.x ) ).mul( R ) ).add( across.mul( l.y.mul( 0.62 ) ) );
+		const x = varying( l.x ), y = varying( l.y ), vk = varying( k );
+		lineMat.colorNode = vec3( 0.32, 0.46, 0.72 ).mul( smoothstep( 0.1, 1, y.abs() ).oneMinus() ).mul( smoothstep( 0.03, 0.14, min( x, x.oneMinus() ) ) ).mul( smoothstep( 0, 0.25, vk.mul( 1.3 ).sub( x.sub( 0.5 ).abs().mul( 2 ).oneMinus().mul( 0.3 ) ) ) ).mul( vk ).mul( 0.42 );
+	}
+	const dots3 = new THREE.Mesh( starGeo, starMat ), lines = new THREE.Mesh( lineGeo, lineMat );
+	for ( const m of [ dots3, lines ] ) { m.frustumCulled = false; m.renderOrder = - 0.8; scene.add( m ); }
+	const CORNER = [ [ - 1, - 1 ], [ 1, - 1 ], [ - 1, 1 ], [ 1, 1 ] ];
+	function lay() {
+		let i = 0;
+		const o = V3( 0, 0, 0 );
+		FIGURES.forEach( ( f, id ) => {
+			f.mid.set( 0, 0, 0 );
+			for ( const s of f.stars ) {
+				place( s.ra, s.dec, s.dir ); f.mid.add( s.dir );
+				const warm = ORANGE.some( c => c[ 0 ] === s.ra && c[ 1 ] === s.dec ), size = s.mag > 8 ? 0 : clamp( 2.75 - 0.44 * s.mag, 0.95, 3.3 );
+				for ( const c of CORNER ) { sDir.setXYZ( i, s.dir.x, s.dir.y, s.dir.z ); sInfo.setXYZW( i, c[ 0 ], c[ 1 ], size, id ); sTone.setXYZ( i, ...( warm ? [ 1, 0.68, 0.42 ] : s.ra * 7 % 1 > 0.6 ? [ 1, 0.95, 0.86 ] : [ 0.78, 0.88, 1 ] ) ); i ++; }
+			}
+			f.mid.normalize(); f.size = Math.max( 0.06, ...f.stars.map( s => s.dir.angleTo( f.mid ) ) );
+			f.low = Math.min( ...f.stars.map( s => Math.asin( s.dir.y ) ) );
+		} );
+		pairs.forEach( ( [ id, a, b ], k ) => { for ( let c = 0; c < 4; c ++ ) { lA.setXYZ( k * 4 + c, a.dir.x, a.dir.y, a.dir.z ); lB.setXYZ( k * 4 + c, b.dir.x, b.dir.y, b.dir.z ); lInfo.setXYZ( k * 4 + c, c & 1, c < 2 ? - 1 : 1, id ); } } );
+		for ( const a of [ sDir, sInfo, sTone, lA, lB, lInfo ] ) a.needsUpdate = true;
+		// Milchstraße: ihre wahre Lage zwischen den Sternbildern
+		place( 12.857, 27.13, U.galPole.value ); place( 17.76, - 28.94, U.galMid.value ); U.galSide.value.crossVectors( U.galPole.value, U.galMid.value ).normalize();
+	}
+
+	// ----- Name unter dem Sternbild
+	const canvas = Object.assign( document.createElement( 'canvas' ), { width: 1024, height: 256 } ), tex = new THREE.CanvasTexture( canvas ); tex.colorSpace = THREE.SRGBColorSpace;
+	const sign = new THREE.Mesh( new THREE.PlaneGeometry( 1, 0.25 ), new THREE.MeshBasicNodeMaterial( { map: tex, transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false } ) );
+	sign.material.opacity = 0; sign.renderOrder = 13; sign.visible = false; sign.frustumCulled = false; scene.add( sign );
+	function write( f ) {
+		const g = canvas.getContext( '2d' ); g.clearRect( 0, 0, 1024, 256 ); g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(2,6,20,.9)'; g.shadowBlur = 14;
+		g.fillStyle = '#dbe6ff'; g.font = '300 92px system-ui, sans-serif'; g.fillText( f.name, 512, 84 );
+		g.fillStyle = 'rgba(190,206,240,.85)'; g.font = '400 47px system-ui, sans-serif'; g.fillText( f.line, 512, 186 ); tex.needsUpdate = true;
+	}
+
+	// ----- Polarlicht: ein wehender Vorhang, grün mit rötlichem Saum
+	const aurora = ( () => {
+		const glow = uniform( 0 ), seed = uniform( 0 ), mat = sky3(), g = new THREE.CylinderGeometry( 1, 1, 1, LOW ? 60 : 120, 1, true, - 1.25, 2.5 ).translate( 0, 0.5, 0 );
+		const u = uv().x, v = uv().y, t = time.mul( 0.05 ).add( seed ), sway = sin( u.mul( 9 ).add( t.mul( 3 ) ) ).mul( 0.5 ).add( sin( u.mul( 21 ).sub( t.mul( 5 ) ) ).mul( 0.22 ) );
+		mat.positionNode = cameraPosition.add( vec3( positionGeometry.x.mul( R * 0.96 ), positionGeometry.y.mul( 330 ).add( sway.mul( 46 ) ).add( 205 ), positionGeometry.z.mul( R * 0.96 ) ) );
+		const rays = mx_noise_float( vec2( u.mul( 46 ).add( sin( u.mul( 13 ).add( t.mul( 4 ) ) ).mul( 1.6 ) ), t.mul( 2.2 ) ) ).mul( 0.5 ).add( 0.5 ), veil3 = mx_noise_float( vec2( u.mul( 5 ).sub( t ), t.mul( 1.3 ).add( 7 ) ) ).mul( 0.7 ).add( 0.5 ).clamp( 0, 1 );
+		const body3 = smoothstep( 0, rays.mul( 0.16 ).add( 0.06 ), v ).mul( pow( v.oneMinus(), rays.oneMinus().mul( 3.2 ).add( 1.3 ) ) ), ends = smoothstep( 0, 0.22, u ).mul( smoothstep( 0, 0.22, u.oneMinus() ) );
+		mat.colorNode = mix( vec3( 0.05, 0.62, 0.27 ), vec3( 0.34, 0.09, 0.42 ), smoothstep( 0.18, 0.75, v ) ).mul( body3 ).mul( rays.mul( rays ).mul( 1.3 ).add( 0.25 ) ).mul( veil3 ).mul( ends ).mul( glow );
+		const m = new THREE.Mesh( g, mat ); m.frustumCulled = false; m.renderOrder = - 0.7; m.visible = false; scene.add( m );
+		let left = - 1, k = 0;
+		return { mesh: m, glow, get busy() { return left > 0 || k > 0; },
+			start( yaw ) { left = 70 + Math.random() * 50; seed.value = Math.random() * 50; m.rotation.y = 0; const y = yaw ?? viewYaw, p = g.attributes.position; // Vorhang dorthin drehen, wohin man schaut
+				for ( let i = 0, n = p.count / 2; i < p.count; i ++ ) { const a = y + Math.PI + ( ( i % n ) / ( n - 1 ) - 0.5 ) * 2.5; p.setXYZ( i, Math.sin( a ), p.getY( i ), Math.cos( a ) ); } p.needsUpdate = true; },
+			stop() { left = - 1; },
+			update( dt ) {
+				left -= dt; if ( U.night.value < 0.8 || weather.k > 0.3 ) left = Math.min( left, 0 );
+				k = clamp( k + ( left > 0 ? dt / 14 : - dt / 10 ), 0, 1 ); glow.value = 1.25 * M.smoothstep( k, 0, 1 ) * ( 1 - weather.k ); m.visible = k > 0 || warm > 0;
+			} };
+	} )();
+	const often = query.get( 'ueberraschungen' ) === 'oft' ? 0.12 : 1;
+	wild.plan.polar = { it: aurora, wait: ( 150 + Math.random() * 200 ) * often, gap: [ 420, 900 ], ok: () => U.night.value > 0.9 && weather.k < 0.1 };
+
+	// ----- Wohin wird geschaut oder gezeigt?
+	const eye = V3( 0, 0, 0 ), look = V3( 0, 0, - 1 ), aim = V3( 0, 0, 0 ), down = V3( 0, 0, 0 ), top = V3( 0, 1, 0 );
+	let viewYaw = 0, want = - 1, dwell = 0, now = - 1, shown = - 1, a = 0, b = 0, hold = 0, warm = 4;
+	const find = dir => { let best = - 1, s = 1; FIGURES.forEach( ( f, i ) => { if ( f.low < 0.2 || f.mid.y < 0.56 ) return; const q = f.mid.angleTo( dir ) / ( f.size * 0.8 + 0.07 ); if ( q < s ) { s = q; best = i; } } ); return best; };
+	for ( const n of [ 'sessionstart', 'sessionend' ] ) renderer.xr.addEventListener( n, () => { warm = 4; } );
+	lay();
+	return { opts, FIGURES, aurora, find, lines, sign, get now() { return now; }, setTime( h ) { lst = h; now = want = - 1; uA.value = uB.value = - 1; a = b = 0; lay(); },
+		update( dt ) {
+			if ( sleep.asleep ) return;
+			if ( warm > 0 ) warm --;
+			const m = inVR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld;
+			eye.setFromMatrixPosition( m ); look.set( 0, 0, - 1 ).transformDirection( m );
+			if ( Math.hypot( look.x, look.z ) > 0.25 ) viewYaw = Math.atan2( - look.x, - look.z );
+			aurora.update( dt );
+			const clear = U.night.value > 0.01 && weather.k < 0.995; dots3.visible = clear || warm > 0;
+			let pick3 = - 1, fast = false;
+			if ( opts.on && U.night.value > 0.7 && weather.k < 0.3 && ! vrMenuOpen && transition.t < 0 && ! ( inVR && onShelter( eye.x, eye.z ) && look.y > 0.9 ) ) {
+				if ( inVR ) for ( let i = 0; i < 2 && pick3 < 0; i ++ ) { const c = renderer.xr.getController( i ); if ( ! c.visible ) continue; aim.set( 0, 0, - 1 ).transformDirection( c.matrixWorld ); if ( aim.y > 0.3 ) { pick3 = find( aim ); fast = pick3 >= 0; } }
+				if ( pick3 < 0 && look.y > 0.22 ) pick3 = find( look );
+			}
+			if ( pick3 !== want ) { want = pick3; dwell = 0; } else dwell += dt;
+			hold -= dt;
+			if ( want >= 0 && want !== now && dwell > ( fast ? 0.35 : 1.3 ) ) { uB.value = now; b = a; now = want; uA.value = now; a = 0; hold = 2; } else if ( want === now ) hold = 2; else if ( now >= 0 && hold < 0 ) { uB.value = now; b = a; now = - 1; uA.value = - 1; a = 0; }
+			a = now >= 0 ? Math.min( 1, a + dt / 1.6 ) : 0; b = Math.max( 0, b - dt / 1.1 );
+			kA.value = M.smoothstep( a, 0, 1 ) * U.night.value; kB.value = M.smoothstep( b, 0, 1 ) * U.night.value;
+			lines.visible = a > 0 || b > 0 || warm > 0;
+			// Name: erst ausblenden, dann umschreiben
+			const goal = now >= 0 && shown === now ? 0.85 * M.smoothstep( a, 0.35, 1 ) : 0, mat = sign.material;
+			mat.opacity += ( goal - mat.opacity ) * Math.min( 1, dt * 5 );
+			if ( now >= 0 && shown !== now && mat.opacity < 0.03 ) { // unter das Sternbild, gerade zum Blick (auch im Liegen)
+				shown = now; const f = FIGURES[ now ]; write( f );
+				top.set( 0, 1, 0 ).transformDirection( m ); top.addScaledVector( f.mid, - top.dot( f.mid ) ).normalize();
+				let low = 0; for ( const s of f.stars ) low = Math.max( low, - s.dir.dot( top ) );
+				down.copy( f.mid ).addScaledVector( top, - Math.tan( Math.asin( Math.min( 0.6, low ) ) + 0.075 ) ).normalize();
+			}
+			sign.visible = mat.opacity > 0.01 || warm > 0;
+			if ( sign.visible && shown >= 0 ) {
+				sign.position.copy( eye ).addScaledVector( down, 60 ); sign.up.copy( top ); sign.lookAt( eye ); sign.scale.setScalar( 60 * 0.36 );
+			}
+		} };
 } )();
 
 // ---------------------------------------------------------------------------
@@ -5210,6 +5466,8 @@ gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onCh
 } );
 function savedQualityBlocked() { try { return ! localStorage.getItem( 'waldlichtung-grafik' ); } catch { return true; } }
 
+gui.add( air.opts, 'storm' ).name( 'Fernes Gewitter bei Regen' );
+gui.add( heaven.opts, 'on' ).name( 'Sternbilder zeigen' );
 gui.add( wild.opts, 'on' ).name( 'Tiere & Überraschungen' ).onChange( v => wild.set( v ) );
 gui.add( body.opts, 'on' ).name( 'Eigene Beine zeigen' ).onChange( v => body.set( v ) );
 const fAA = gui.addFolder( 'Kantenglättung' ).close();
@@ -5326,6 +5584,8 @@ vFx.add( params, 'fireflies', 0, 20, 0.5 ).name( 'Glühwürmchen' ).onChange( up
 
 const vLa = vrGui.addFolder( 'Licht in der Nacht' );
 vLi.add( wild.opts, 'on' ).name( 'Tiere & Überraschungen' ).onChange( v => wild.set( v ) );
+vLi.add( heaven.opts, 'on' ).name( 'Sternbilder zeigen' );
+vLi.add( air.opts, 'storm' ).name( 'Fernes Gewitter bei Regen' );
 vLa.add( params, 'campfire' ).name( 'Lagerfeuer' );
 vFx.add( settings, 'bloom' ).name( 'Bloom' );
 vFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChange( applyBloom );
@@ -5985,6 +6245,18 @@ const RECIPES = {
 		return rustle( a, () => 420, [ 0.0008, 0.003 ], [ 0.08, 0.25 ], 0.28, true );
 	},
 	// einzelner Tropfen von der Dachkante auf nassen Boden
+	// ferner Donner: kein Knall, nur mehrere ineinander rollende, dumpfe Schwellungen
+	donner() {
+		const len = 11, a = secs( len ), swell = Array.from( { length: 8 }, ( _, i ) => [ 0.6 + i * rnd( 0.75, 1.15 ), rnd( 0.35, 1.1 ), ( i ? 1 : 0.7 ) * rnd( 0.4, 1 ) * Math.exp( - i * 0.23 ) ] );
+		let b = 0, lp = 0, lp2 = 0;
+		for ( let i = 0; i < a.length; i ++ ) {
+			const s = i / SR; let e = 0.05;
+			for ( const [ t, w, g ] of swell ) { const x = ( s - t ) / w; e += g * ( x < 0 ? Math.exp( - x * x * 5 ) : Math.exp( - x * x * 0.8 ) ); }
+			b = b * 0.9965 + ( Math.random() * 2 - 1 ) * 0.09; lp += ( b - lp ) * ( 0.012 + 0.03 * Math.min( 1, e ) * Math.exp( - s * 0.3 ) ); lp2 += ( lp - lp2 ) * 0.09;
+			a[ i ] = lp2 * e * Math.min( 1, s / 0.5 ) * Math.min( 1, ( len - s ) / 2.5 );
+		}
+		return a;
+	},
 	tropfen( v ) {
 		const a = secs( 0.25 ), f = [ 620, 840, 1050, 740 ][ v ];
 		syl( a, 0.004, 0.07, [ [ 0, f ], [ 0.4, f * 1.15 ], [ 1, f * 1.9 ] ], 0.6, { att: 0.002, rel: 0.05, env: x => Math.exp( - x * 4 ) } );
@@ -6062,7 +6334,7 @@ function play( buf, dest, { t = 0, gain = 1, rate = 1, pan = null, loop = false 
 	s.start( t, loop ? Math.random() * buf.duration : 0 );
 	return { src: s, gain: g };
 }
-const VARIANTS = { meise: 4, zilpzalp: 4, fink: 3, rotkehlchen: 5, amsel: 6, taube: 3, kuckuck: 3, specht: 3, kauz: 2, grille: 4, knacks: 9, wiese: 7, streif: 4, waldboden: 7, ast: 2, frosch: FROG_CALLS.length, bach: 2, platsch: 3, plitsch: 4, steg: 4, regen: 2, dach: 1, tropfen: 4 };
+const VARIANTS = { meise: 4, zilpzalp: 4, fink: 3, rotkehlchen: 5, amsel: 6, taube: 3, kuckuck: 3, specht: 3, kauz: 2, grille: 4, knacks: 9, wiese: 7, streif: 4, waldboden: 7, ast: 2, frosch: FROG_CALLS.length, bach: 2, platsch: 3, plitsch: 4, steg: 4, regen: 2, dach: 1, tropfen: 4, donner: 3 };
 if ( lab ) setTimeout( () => { // Vorrat anlegen, Wichtiges zuerst
 	for ( const [ n, v ] of [ [ 'rosa', 0 ], [ 'rosa', 1 ], [ 'blaetter', 0 ], [ 'blaetter', 1 ], [ 'glut', 0 ], [ 'bach', 0 ], [ 'bach', 1 ] ] ) sfx( n, v );
 	for ( const n of [ 'wiese', 'streif', 'waldboden', 'knacks', 'frosch', 'platsch', 'steg', 'plitsch' ] ) for ( let v = 0; v < VARIANTS[ n ]; v ++ ) sfx( n, v );
@@ -6151,7 +6423,7 @@ function updateWind( dt ) {
 		if ( [ sfx( 'rosa', 0 ), sfx( 'rosa', 1 ), sfx( 'blaetter', 0 ), sfx( 'blaetter', 1 ) ].includes( null ) ) return;
 		wind = startWind();
 	}
-	const strength = U.windStrength.value * ( 1 - 0.4 * U.night.value ), now = actx.currentTime; // nachts ruhiger
+	const strength = U.windStrength.value * U.breathWind.value * ( 1 - 0.4 * U.night.value ), now = actx.currentTime; // nachts ruhiger
 	for ( const L of wind ) {
 		const gust = gustOf( L, dt );
 		L.air.g.gain.setTargetAtTime( strength * ( 0.018 + 0.1 * gust * gust ), now, 0.4 );
@@ -6324,6 +6596,16 @@ function updateRainSound( now ) {
 }
 
 // --- Reh und Eule: leise Hinweise, wohin man schauen könnte
+// --- Donner: weit weg, dumpf, rollt lange aus
+let thunderBus = null;
+air.audio.thunder = ( a, power ) => {
+	const buf = sfx( 'donner', Math.floor( Math.random() * VARIANTS.donner ) );
+	if ( ! buf || ! sound.on || actx.state !== 'running' ) return;
+	if ( ! thunderBus ) { thunderBus = actx.createBiquadFilter(); thunderBus.type = 'lowpass'; thunderBus.Q.value = 0.2; thunderBus.connect( busRain2 = bus( 1 ) ); }
+	thunderBus.frequency.value = 260 + 240 * power; busRain2.gain.value = sound.rain;
+	play( buf, thunderBus, { gain: 0.34 + 0.3 * power, rate: rnd( 0.8, 1.05 ), pan: Math.sin( a - Math.PI ) * 0.3 } );
+};
+let busRain2 = null;
 const wildVoice = spatial( new THREE.Vector3(), 5, 1 ), owlVoice = spatial( new THREE.Vector3(), 9, 0.9 );
 wild.audio.step = ( pos, vol, name ) => {
 	wildVoice.pa.position.copy( pos );
@@ -6583,6 +6865,8 @@ function animate() {
 		pastime.update( dt );
 		touch.update( dt );
 		tame.update( dt );
+		heaven.update( dt );
+		air.update( dt );
 		updateSound( dt );
 		rig.updateMatrixWorld(); renderer.xr.updateCamera( camera ); // Kopfhaltung dieses Bildes
 		forest.update( renderer.xr.getCamera().cameras );
@@ -6594,6 +6878,8 @@ function animate() {
 		pastime.update( dt );
 		touch.update( dt );
 		tame.update( dt );
+		heaven.update( dt );
+		air.update( dt );
 		updateSound( dt );
 		camera.updateMatrixWorld();
 		forest.update( flatCams, settings.aa.startsWith( 'TRAA' ) ); // TRAA merkt sich die Lage je Platz in der Liste
@@ -6615,7 +6901,7 @@ async function bench( n = 25 ) {
 	renderer.setAnimationLoop( animate );
 	return + ms.toFixed( 1 );
 }
-window.__demo = { tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
