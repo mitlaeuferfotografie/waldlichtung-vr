@@ -128,7 +128,8 @@ import {
 	Fn, uniform, attribute, uv, time, vec2, vec3, vec4, float, sin, cos, mix, smoothstep, pow, max, dot, normalize,
 	positionLocal, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
 	atan, asin, cross, step, min, hash, instanceIndex, pass, mrt, output, velocity, renderOutput, texture, screenUV,
-	normalViewGeometry, positionGeometry, transformNormalToView, varying, select, positionView, fog, reference
+	normalViewGeometry, positionGeometry, transformNormalToView, varying, select, positionView, fog, reference,
+	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
@@ -369,6 +370,46 @@ function pushAt( root, tall ) { // wohin ein Halm mit diesem Fußpunkt ausweicht
 // Himmel & Licht
 // ---------------------------------------------------------------------------
 
+// Fotografierte Natur (abschaltbar im Menü oder mit ?einfach): gescannte Vorlagen von Poly Haven (CC0), in Blender verkleinert und gebacken.
+//   Normalenbilder: R,G = Neigung, B = Umgebungsverdeckung
+const plainNature = query.has( 'einfach' ) || ( () => { try { return localStorage.getItem( 'waldlichtung-natur' ) === 'einfach'; } catch { return false; } } )();
+const natur = ! plainNature ? await ( async () => {
+	const T = new THREE.TextureLoader().setPath( 'natur/' ), G = new GLTFLoader().setPath( 'natur/' );
+	const tex = async ( name, color, flip = true ) => { const t = await T.loadAsync( name ); if ( color ) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = flip; t.anisotropy = LOW ? 4 : 8; return t; };
+	const geos = async name => { const out = {}; ( await G.loadAsync( name ) ).scene.traverse( o => { if ( o.isMesh ) out[ o.name ] = o.geometry; } ); return out; };
+	const [ tanne, laub, kiesel, boden, bodenN, rinde, rindeN, stein, steinN, farn, steine, farne ] = await Promise.all( [
+		tex( LOW ? 'tanne_klein.webp' : 'tanne.webp', true ), tex( LOW ? 'laub_klein.webp' : 'laub.webp', true ), geos( 'kiesel.glb' ),
+		tex( 'boden.webp', true ), tex( 'boden_n.jpg' ), tex( 'rinde.webp', true ), tex( 'rinde_n.jpg' ),
+		tex( 'stein.webp', true, false ), tex( 'stein_n.jpg', false, false ), tex( 'farn.webp', true, false ), geos( 'steine.glb' ), geos( 'farn.glb' ) ] );
+	// weiche Bodenschatten unter Bäumen, Steinen, Stamm: einmal gerechnet, danach nur noch ein Bildzugriff
+	const S = 384, span = 64, data = new Uint8Array( S * S ).fill( 255 ), shade = new THREE.DataTexture( data, S, S, THREE.RedFormat );
+	shade.minFilter = shade.magFilter = THREE.LinearFilter;
+	const f = new Float32Array( S * S ).fill( 1 );
+	const blob = ( x, z, r, dark ) => {
+		const c = span / S, i0 = Math.max( 0, Math.floor( ( x - r + span / 2 ) / c ) ), i1 = Math.min( S - 1, Math.ceil( ( x + r + span / 2 ) / c ) ), j0 = Math.max( 0, Math.floor( ( z - r + span / 2 ) / c ) ), j1 = Math.min( S - 1, Math.ceil( ( z + r + span / 2 ) / c ) );
+		for ( let j = j0; j <= j1; j ++ ) for ( let i = i0; i <= i1; i ++ ) { const d = Math.hypot( ( i + 0.5 ) * c - span / 2 - x, ( j + 0.5 ) * c - span / 2 - z ) / r; if ( d < 1 ) f[ j * S + i ] *= 1 - dark * ( 1 - d * d ) ** 2; }
+	};
+	// Wellen als nahtlos kachelndes Bild: R,G = Neigung, B = Höhe
+	const WS = 256, wd = new Uint8Array( WS * WS * 4 ), wr = mulberry32( 4711 ), waves = Array.from( { length: 46 }, () => { const l = 3 + Math.floor( Math.pow( wr(), 1.7 ) * 24 ), a = wr() * 6.283, x = Math.round( Math.cos( a ) * l ), y = Math.round( Math.sin( a ) * l ), k = Math.hypot( x, y ) || 1; return [ x, y, wr() * 6.283, 1 / Math.pow( k, 1.25 ), k ]; } );
+	for ( let j = 0; j < WS; j ++ ) for ( let i = 0; i < WS; i ++ ) {
+		let sx = 0, sy = 0, h = 0;
+		for ( const [ x, y, p, a ] of waves ) { const q = ( x * i + y * j ) / WS * 6.28319 + p, c = Math.cos( q ) * a; sx += x * c; sy += y * c; h += Math.sin( q ) * a; }
+		wd.set( [ sx, sy, h * 3.2 ].map( v => Math.max( 0, Math.min( 255, 127.5 + v * 26 ) ) ), ( j * WS + i ) * 4 );
+	}
+	const wave = new THREE.DataTexture( wd, WS, WS ); wave.wrapS = wave.wrapT = THREE.RepeatWrapping; wave.magFilter = THREE.LinearFilter; wave.minFilter = THREE.LinearMipmapLinearFilter; wave.generateMipmaps = true; wave.anisotropy = 4; wave.needsUpdate = true;
+	// Spiegelbild: die Bäume rund um den Teich einmal in sechs Richtungen aufnehmen (neutrales Licht), Tageslicht rechnet das Wasser dazu
+	const cubeRT = new THREE.CubeRenderTarget( LOW ? 256 : 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter } ), cubeCam = new THREE.CubeCamera( 0.5, 90, cubeRT );
+	cubeCam.layers.set( 5 );
+	const capture = () => {
+		const keep = [ [ scene.fog.color, 0, 0, 0 ], [ U.sunColor.value, 0, 0, 0 ], [ hemi.color, 1, 1, 1 ], [ hemi.groundColor, 0.4, 0.4, 0.35 ] ].map( ( [ c, ...v ] ) => { const o = c.clone(); c.setRGB( ...v ); return [ c, o ]; } ), si = sun.intensity, hi = hemi.intensity;
+		sun.intensity = 0; hemi.intensity = Math.PI; cubeCam.position.set( POND.x, POND.level + 0.15, POND.z );
+		try { cubeCam.update( renderer, scene ); } finally { for ( const [ c, o ] of keep ) c.copy( o ); sun.intensity = si; hemi.intensity = hi; }
+	};
+	const bake = () => { for ( let i = 0; i < data.length; i ++ ) data[ i ] = Math.max( 0.45, f[ i ] ) * 255; shade.needsUpdate = true; };
+	return { wave, cube: cubeRT.texture, capture, tanne, laub, kiesel, boden, bodenN, rinde, rindeN, stein, steinN, farn, steine, farne, blob, bake, shade: xz => texture( shade, xz.div( span ).add( 0.5 ) ).r };
+} )().catch( e => { console.warn( 'Fotografierte Natur nicht geladen, einfache Fassung:', e ); return null; } ) : null;
+const lum = c => dot( c, vec3( 0.3, 0.59, 0.11 ) );
+
 const sky = new SkyMesh();
 sky.scale.setScalar( 4000 );
 sky.turbidity.value = 4;
@@ -382,6 +423,7 @@ const hemi = new THREE.HemisphereLight( 0xbfd8ff, 0x3a4a22, 0.9 );
 scene.add( hemi );
 
 const sun = new THREE.DirectionalLight( 0xffffff, 3.2 );
+sun.layers.enable( 5 ); hemi.layers.enable( 5 );
 sun.castShadow = true;
 sun.shadow.mapSize.set( LOW ? 1024 : 2048, LOW ? 1024 : 2048 );
 sun.shadow.camera.left = - 40;
@@ -712,11 +754,26 @@ function addTiles( geo, mat, half, n, pad, setup ) { // Kacheln über das Quadra
 	}
 	let snowOn = float( 1 );
 	mat.roughnessNode = mix( float( 0.95 ), float( 0.8 ), path );
+	if ( natur ) { // zwei Maßstäbe im Wechsel, damit sich nichts sichtbar wiederholt
+		const pick = smoothstep( 0.4, 0.6, n2 ), ua = p.div( 2.3 ), ub = p.div( 3.7 ).add( vec2( 0.37, 0.71 ) );
+		const ph = mix( texture( natur.boden, ua ), texture( natur.boden, ub ), pick ).rgb, pn = mix( texture( natur.bodenN, ua ), texture( natur.bodenN, ub ), pick );
+		const rel = ph.div( vec3( 0.292, 0.248, 0.12 ) ), tone = mix( rel, vec3( lum( rel ) ), 0.35 );
+		const brown = mix( vec3( 0.25, 0.19, 0.112 ), vec3( 0.15, 0.18, 0.062 ), smoothstep( 0.45, 0.7, n1 ) );
+		const meadow = mix( final.mul( 1.15 ), vec3( 0.12, 0.135, 0.042 ), 0.4 );
+		final = mix( meadow, mix( brown, final, 0.25 ), max( inForest, path.mul( 0.8 ) ) ).mul( tone ).mul( pn.b.mul( 0.5 ).add( 0.5 ) ).mul( natur.shade( p ) );
+		mat.normalNode = normalize( normalWorldGeometry.add( vec3( pn.x.sub( 0.5 ), 0, pn.y.sub( 0.5 ) ).mul( 2.4 ).mul( U.winter.mul( 0.7 ).oneMinus() ) ) ).transformDirection( cameraViewMatrix );
+	}
 	if ( wet ) { // Ufer: feuchte Erde, darunter Schlamm und Kiesel
 		const s = attribute( 'aShore', 'float' ).add( n2.sub( 0.5 ).mul( 0.35 ) );
 		const pebble = smoothstep( 0.5, 0.75, mx_noise_float( p.mul( 11 ) ).mul( 0.5 ).add( 0.5 ) );
-		const mud = mix( vec3( 0.055, 0.042, 0.026 ), vec3( 0.17, 0.15, 0.115 ), pebble.mul( 0.75 ) ).mul( litter.mul( 0.5 ).add( 1 ) );
-		final = mix( mud, final, smoothstep( 0.02, 0.42, s ) );
+		let mudC = mix( vec3( 0.055, 0.042, 0.026 ), vec3( 0.17, 0.15, 0.115 ), pebble.mul( 0.75 ) ).mul( litter.mul( 0.5 ).add( 1 ) );
+		if ( natur ) {
+			const g = lum( texture( natur.boden, p.div( 1.1 ) ).rgb ).mul( 3.6 ), t = time.mul( 0.05 ), deep = float( POND.level ).sub( positionWorld.y );
+			const a = texture( natur.wave, p.mul( 0.42 ).add( vec2( t, t.mul( 0.7 ) ) ) ).z, b = texture( natur.wave, p.mul( 0.47 ).sub( vec2( t.mul( 0.8 ), t.mul( - 0.5 ) ) ).add( 0.31 ) ).z;
+			const net = pow( a.sub( b ).abs().mul( 5 ).oneMinus().max( 0 ), 5 ).mul( smoothstep( 0.02, 0.12, deep ) ).mul( smoothstep( 0.3, 0.9, deep ).oneMinus() ).mul( U.winter.oneMinus() );
+			mudC = mix( vec3( 0.075, 0.058, 0.034 ), vec3( 0.17, 0.15, 0.105 ), pebble.mul( 0.7 ) ).mul( g ).mul( net.mul( 1.1 ).add( 0.9 ) ).mul( smoothstep( 0, 0.9, deep ).mul( 0.6 ).oneMinus() );
+		}
+		final = mix( mudC, final, smoothstep( 0.02, 0.42, s ) );
 		mat.roughnessNode = mix( float( 0.5 ), float( 0.95 ), smoothstep( 0.0, 0.3, s ) );
 		snowOn = smoothstep( - 0.02, 0.14, s );
 	}
@@ -925,8 +982,9 @@ const grass = ( () => {
 	tipC = mix( tipC, vec3( 0.17, 0.38, 0.05 ), U.spring.mul( 0.7 ) );
 	tipC = mix( tipC, mix( vec3( 0.32, 0.27, 0.07 ), vec3( 0.42, 0.27, 0.09 ), patch ), U.autumn.mul( 0.85 ) );
 	tipC = varying( mix( tipC, vec3( 0.5, 0.47, 0.4 ), U.winter ) );
+	if ( natur ) tipC = varying( mix( tipC, vec3( lum( tipC ) ).mul( vec3( 1.02, 1.02, 0.5 ) ), 0.25 ).mul( aWind.z.mul( 7 ).fract().mul( 0.5 ).add( 0.7 ) ) );
 	const dry = smoothstep( 0.9, 0.97, aWind.z ); // vereinzelt trockene Halme
-	mat.colorNode = mix( mix( baseC, tipC, pow( h, 0.75 ) ), vec3( 0.42, 0.34, 0.16 ), dry.mul( h ) ).mul( aWind.z.mul( 0.5 ).add( 0.75 ) );
+	mat.colorNode = mix( mix( baseC, tipC, pow( h, 0.75 ) ), vec3( 0.42, 0.34, 0.16 ), dry.mul( h ) ).mul( aWind.z.mul( 0.5 ).add( 0.75 ) ).mul( natur ? natur.shade( aWind.xy ).mul( uv().x.sub( 0.5 ).abs().mul( 0.75 ).add( 0.82 ) ) : 1 );
 	const viewDir = normalize( positionWorld.sub( cameraPosition ) );
 	const back = pow( max( dot( viewDir, U.sunDir ), 0 ), 5 );
 	wetted( mat, 0.16, 0.5 );
@@ -1038,6 +1096,57 @@ function crownTemplate( blobs, cards, size, simple, core = 0.7 ) {
 	return b.build();
 }
 
+// Echte Äste (Bilder aus Blender): Tanne = vier Äste, je von oben (obere Bildhälfte) und von der Seite (untere)
+const nr = mulberry32( 77 ), nq = ( a, b ) => a + ( b - a ) * nr();
+function firTemplate( whorls, rich ) {
+	const b = builder();
+	for ( let w = 0; w < whorls; w ++ ) {
+		const t = w / ( whorls - 1 ), y = 1.7 + ( CONIFER_H - 2.05 ) * Math.pow( t, 0.9 ), len = ( 2.95 * Math.pow( 1 - t, 0.8 ) + 0.42 ) * nq( 0.88, 1.1 );
+		const n = Math.round( ( rich ? 8 : 6 ) - ( rich ? 3.5 : 2 ) * t ), a0 = nr() * 6.28;
+		for ( let i = 0; i < n; i ++ ) {
+			const a = a0 + i / n * 6.283 + nq( - 0.25, 0.25 ), L = len * nq( 0.76, 1.14 ), cell = Math.floor( nr() * 4 ), yy = y + nq( - 0.2, 0.2 ), slope = - 0.42 + t * 1.15 + nq( - 0.12, 0.12 );
+			const out = V3( Math.cos( a ), 0, Math.sin( a ) ), side = V3( - Math.sin( a ), 0, Math.cos( a ) ), roll = nq( - 0.25, 0.25 );
+			const at = d => { const p = out.clone().multiplyScalar( L * d ); p.y = yy + L * ( slope * d - 0.3 * d * d + 0.2 * d * d * d ); return p; };
+			const card = ( half, cols, vert ) => {
+				const rows = [];
+				for ( let k = 0; k <= 2; k ++ ) {
+					const d = k / 2, row = [];
+					for ( let c = 0; c <= cols; c ++ ) {
+						const s = c / cols * 2 - 1, p = at( d );
+						if ( vert ) p.y += ( s * half - 0.05 * L ) ; else { p.addScaledVector( side, s * half ); p.y += s * half * roll - Math.abs( s ) * half * 0.32; }
+						const nn = out.clone().multiplyScalar( 0.5 ).addScaledVector( side, vert ? 0 : s * 0.4 ); nn.y = vert ? 0.45 + 0.4 * s : 0.8;
+						row.push( b.vert( p, nn.normalize(), ( cell + ( vert ? - s : s ) * 0.495 + 0.5 ) / 4, ( vert ? 0 : 0.5 ) + 0.012 + 0.476 * d, 0.2 + 0.8 * d * ( vert ? 0.8 + 0.2 * s : 1 ) ) );
+					}
+					rows.push( row );
+				}
+				for ( let k = 0; k < 2; k ++ ) for ( let c = 0; c < cols; c ++ ) { b.tri( rows[ k ][ c ], rows[ k + 1 ][ c ], rows[ k ][ c + 1 ] ); b.tri( rows[ k ][ c + 1 ], rows[ k + 1 ][ c ], rows[ k + 1 ][ c + 1 ] ); }
+			};
+			card( L * 0.33 + 0.08, rich ? 2 : 1, false );
+			if ( rich || i % 2 === 0 ) card( L * 0.27 + 0.05, 1, true );
+		}
+	}
+	const tip = CONIFER_H * 0.93; // Wipfeltrieb
+	for ( const k of [ 0, 1 ] ) { const u = V3( k, 0, 1 - k ).multiplyScalar( 0.2 ), id = [ [ - 1, 0 ], [ 1, 0 ], [ 1, 1 ], [ - 1, 1 ] ].map( ( [ x, v ] ) => b.vert( V3( 0, tip - 0.5 + v * 1.2, 0 ).addScaledVector( u, x ), V3( 0, 1, 0 ), ( k + x * 0.495 + 0.5 ) / 4, 0.012 + v * 0.476, 1 ) ); b.tri( id[ 0 ], id[ 1 ], id[ 2 ] ); b.tri( id[ 0 ], id[ 2 ], id[ 3 ] ); }
+	return b.build();
+}
+// Laubkrone: beblätterte Zweige wachsen aus den Astenden nach außen; kein fester Kern mehr
+function sprayTemplate( blobs, cards, size ) {
+	const b = builder(), mid = V3( 0, 6.6, 0 );
+	for ( const { c, r } of blobs ) for ( let i = 0; i < cards; i ++ ) {
+		const dir = V3( nq( - 1, 1 ), nq( - 0.7, 1 ), nq( - 1, 1 ) ).normalize(), top = Math.max( 0, dir.y ), s = size * nq( 0.8, 1.25 ) * ( 1 - 0.58 * top ), p = c.clone().addScaledVector( dir, r * nq( 0.05, 0.62 - 0.45 * top ) );
+		const v = dir.clone().add( V3( nq( - 0.5, 0.5 ), nq( - 0.45, 0.25 ), nq( - 0.5, 0.5 ) ) ).normalize();
+		const u = V3( nq( - 0.6, 0.6 ), nq( - 1, 1 ), nq( - 0.6, 0.6 ) ).add( V3( - v.z, 0, v.x ).multiplyScalar( 1.4 ) ).cross( v ).cross( v ).normalize(), face = u.clone().cross( v );
+		const cell = Math.floor( nr() * 4 ), cu = cell % 2 * 0.5, cv = cell < 2 ? 0.5 : 0, flip = nr() < 0.5 ? - 1 : 1, id = [];
+		for ( let k = 0; k <= 2; k ++ ) for ( const x of [ - 1, 1 ] ) { // zweimal geknickt: hängt an der Spitze über
+			const q = p.clone().addScaledVector( u, x * s * 0.5 ).addScaledVector( v, k / 2 * s ).addScaledVector( face, k === 1 ? 0.09 * s : 0 ); q.y -= 0.16 * s * ( k / 2 ) ** 2;
+			const far = q.clone().sub( c ).length() / r, nn = q.clone().sub( c ).normalize().multiplyScalar( 0.55 ).add( q.clone().sub( mid ).normalize().multiplyScalar( 0.6 ) ).add( V3( 0, 0.3, 0 ) ).normalize();
+			id.push( b.vert( q, nn, cu + ( x * flip * 0.495 + 0.5 ) * 0.5, cv + 0.004 + k / 2 * 0.45, THREE.MathUtils.clamp( 0.2 + 0.52 * far + 0.22 * dir.y + 0.04 * ( q.y - 6 ), 0.3, 1 ) ) );
+		}
+		for ( const k of [ 0, 2 ] ) { b.tri( id[ k ], id[ k + 1 ], id[ k + 2 ] ); b.tri( id[ k + 1 ], id[ k + 3 ], id[ k + 2 ] ); }
+	}
+	return b.build();
+}
+
 function leafTree( birch ) {
 	const blobs = [];
 	const n = birch ? 7 : 6;
@@ -1048,6 +1157,10 @@ function leafTree( birch ) {
 	}
 	const wood = [ birch ? trunkGeo( 8.6, 0.15, 0.04, LOW ? 6 : 9, 0.25 ) : trunkGeo( 7.2, 0.27, 0.1, LOW ? 6 : 10, 0.3 ) ];
 	for ( const { c } of blobs ) wood.push( limbGeo( V3( 0, c.y - ( birch ? 1.3 : 2.2 ), 0 ), c, birch ? 0.04 : 0.1, 0.02 ) );
+	if ( natur ) { // unregelmäßigere Krone: kleinere Nebenballen an die großen setzen
+		for ( const { c, r } of blobs.slice() ) for ( let k = 0; k < ( LOW ? 1 : 2 ); k ++ ) { const a = nr() * 6.283; blobs.push( { c: c.clone().add( V3( Math.cos( a ) * r * 0.95, nq( - 0.5, 0.6 ) * r, Math.sin( a ) * r * 0.95 ) ), r: r * nq( 0.55, 0.72 ), small: true } ); }
+		for ( const { c, small } of blobs ) if ( small && ! LOW ) wood.push( limbGeo( V3( c.x * 0.2, c.y - ( birch ? 0.8 : 1.3 ), c.z * 0.2 ), c, birch ? 0.025 : 0.05, 0.012 ) );
+	}
 	return { blobs, wood: mergeGeometries( wood ) };
 }
 
@@ -1062,7 +1175,9 @@ const swayAt = amount => {
 function foliageMaterial( tex, dark, light, warm, flutter, tree = true, farBoost = 0.9, kind = 'nadel' ) {
 	const mat = new THREE.MeshStandardNodeMaterial( { side: THREE.DoubleSide, roughness: 0.75 } );
 	const solid = uv().x.greaterThan( 5 );
-	const tx = texture( tex, uv() );
+	const foto = !! natur, px = foto ? texture( kind === 'farn' ? natur.farn : kind === 'nadel' ? natur.tanne : natur.laub, uv() ) : null;
+	if ( foto && kind !== 'farn' ) farBoost = kind === 'nadel' ? 0.35 : 0.3;
+	const tx = foto ? vec3( lum( px ).mul( kind === 'farn' ? 3.5 : 4.6 ).clamp( 0, 1 ), px.a, kind === 'farn' ? 0.3 : lum( px ).mul( 5 ).clamp( 0, 1 ) ) : texture( tex, uv() );
 	const aShade = attribute( 'aShade', 'float' ), aRnd = attribute( 'aRnd', 'float' );
 
 	const give = tree ? null : pushAt( positionLocal.xz, true ).mul( smoothstep( 0.4, 1, aShade ) );
@@ -1081,8 +1196,10 @@ function foliageMaterial( tex, dark, light, warm, flutter, tree = true, farBoost
 	const shadeTex = select( solid, tx.r.mul( tx.g.mul( 0.75 ).add( 0.25 ) ), tx.r );
 	const base = mix( vec3( ...dark ), vec3( ...light ), shadeTex );
 	let c = mix( base, vec3( ...warm ).mul( shadeTex.add( 0.4 ) ), tx.b.mul( aRnd ).mul( 0.75 ) ).mul( aRnd.mul( 0.35 ).add( 0.82 ) );
+	if ( foto ) c = kind === 'farn' ? px.rgb.mul( aRnd.mul( 0.6 ).add( 1.5 ) ) : px.rgb.mul( kind === 'nadel' ? mix( vec3( 0.95, 1.1, 1.05 ), vec3( 1.3, 1.35, 1.0 ), aRnd ).mul( tx.r.mul( 1.5 ).add( 0.45 ) ) : kind === 'birke' ? mix( vec3( 1.5, 1.35, 0.9 ), vec3( 1.9, 1.6, 0.9 ), aRnd ) : mix( vec3( 1.0, 1.05, 0.9 ), vec3( 1.6, 1.4, 0.95 ), aRnd ) );
 	{ // Jahreszeiten; jeder Baum hat seinen eigenen Farbton
-		const own = varying( aRnd.mul( 5.3 ).fract() ), tone = shadeTex.mul( 0.95 ).add( 0.22 ), leafy = kind === 'laub' || kind === 'birke';
+		const own = varying( aRnd.mul( 5.3 ).fract() ); let tone = natur ? pow( shadeTex, 1.35 ).mul( 1.5 ).add( 0.06 ) : shadeTex.mul( 0.95 ).add( 0.22 ); const leafy = kind === 'laub' || kind === 'birke';
+		if ( foto && leafy ) tone = pow( lum( px ).mul( 6 ).clamp( 0, 2.4 ), 1.6 ).mul( 0.42 ).add( 0.03 ); // einzelne Blätter bleiben auch im Herbst erkennbar
 		if ( leafy ) {
 			const gold = vec3( 0.66, 0.44, 0.05 ), red = kind === 'birke' ? vec3( 0.7, 0.4, 0.04 ) : mix( vec3( 0.6, 0.23, 0.03 ), vec3( 0.42, 0.075, 0.03 ), smoothstep( 0.6, 0.75, own ) );
 			const fall = mix( c.mul( vec3( 1.5, 1.05, 0.8 ) ), mix( gold, red, smoothstep( 0.3, 0.45, own ) ).mul( tone ).mul( tx.b.mul( 0.5 ).add( 0.7 ) ), smoothstep( 0.06, 0.14, own ) );
@@ -1092,7 +1209,7 @@ function foliageMaterial( tex, dark, light, warm, flutter, tree = true, farBoost
 			c = mix( c, mix( vec3( 0.2, 0.18, 0.18 ), vec3( 0.7, 0.74, 0.82 ), smoothstep( 0.1, 0.75, select( solid, float( 0.32 ), shadeTex ) ) ), U.winter ); // Raureif
 		} else {
 			if ( kind === 'farn' ) c = mix( c, vec3( 0.36, 0.18, 0.05 ).mul( tone ), max( U.autumn, U.winter ) );
-			c = mix( c, SNOW, smoothstep( 0.3, 0.85, normalWorld.y.abs().add( tx.r.mul( 0.5 ) ).sub( 0.25 ) ).mul( U.winter ).mul( 0.8 ) );
+			c = mix( c, natur ? SNOW.mul( tx.r.mul( 0.95 ).add( 0.35 ) ) : SNOW, smoothstep( 0.3, 0.85, normalWorld.y.abs().add( tx.r.mul( natur ? 1.1 : 0.5 ) ).sub( natur ? 0.55 : 0.25 ) ).mul( U.winter ).mul( 0.8 ) );
 		}
 	}
 	mat.colorNode = c.mul( aShade );
@@ -1118,9 +1235,16 @@ function barkMaterial( birch, sway, lying = false ) {
 		const ridges = mx_noise_float( q ).abs();
 		bark = mix( vec3( 0.035, 0.024, 0.017 ), vec3( 0.21, 0.155, 0.11 ), smoothstep( 0.02, 0.38, ridges ) ).mul( fine.mul( 0.5 ).add( 0.7 ) );
 	}
+	if ( natur && ! birch ) {
+		const g = positionGeometry, axis = lying ? vec3( - Math.cos( 0.5 ), 0, Math.sin( 0.5 ) ) : vec3( 0, 1, 0 );
+		const c = lying ? vec2( uv().x.mul( 2 ), uv().y.mul( 4.7 ) ) : vec2( uv().x, sway ? g.y.add( g.xz.length() ).div( 1.5 ) : uv().y.mul( 2.4 ) );
+		const ph = texture( natur.rinde, c ).rgb, pn = texture( natur.rindeN, c ), N = normalWorldGeometry;
+		bark = mix( ph, vec3( lum( ph ) ), 0.25 ).mul( pn.b.mul( pn.b ) ).mul( 1.75 );
+		mat.normalNode = normalize( N.add( normalize( cross( axis, N ).add( 1e-4 ) ).mul( pn.x.sub( 0.5 ).mul( 2.6 ) ) ).add( axis.mul( pn.y.sub( 0.5 ).mul( 2.6 ) ) ) ).transformDirection( cameraViewMatrix );
+	}
 	let moss = smoothstep( 0.62, 0.9, normalWorld.y.mul( 0.75 ).add( fine.mul( 0.5 ) ) );
 	if ( sway ) moss = max( moss, smoothstep( 1.0, 1.6, p.y.sub( attribute( 'aTree', 'vec4' ).y ).add( fine.mul( 1.6 ) ) ).oneMinus().mul( 0.7 ) );
-	mat.colorNode = mix( bark, vec3( 0.075, 0.13, 0.03 ), moss );
+	mat.colorNode = mix( bark, natur && ! birch ? vec3( 0.085, 0.105, 0.03 ).mul( lum( bark ).mul( 5 ).add( 0.35 ) ) : vec3( 0.075, 0.13, 0.03 ), natur ? moss.mul( 0.75 ) : moss );
 	wetted( mat, 0.4, 0.55 );
 	snowed( mat, 1, lying ? 0.45 : 0.55, 0.85 );
 	return mat;
@@ -1140,7 +1264,7 @@ const forest = ( () => {
 			ball: Float32Array.from( list.flatMap( t => [ t.x, t.y + cy * t.s, t.z, rad * t.s + 1 ] ) ), // 1 m Luft für den Wind
 			parts: [ [ tree, 4 ], [ rnd, 1 ], [ meshes[ 0 ].instanceMatrix, 16 ] ].map( ( [ a, w ] ) => ( { a, w, src: a.array.slice() } ) )
 		};
-		for ( const o of meshes ) o.onBeforeRender = ( r, sc, cam ) => { o.count = cam.isOrthographicCamera ? s.n : s.shown; }; // Sonne = Schattenkarte
+		for ( const o of meshes ) o.onBeforeRender = ( r, sc, cam ) => { o.count = cam.isOrthographicCamera || cam.layers.mask === 32 ? s.n : s.shown; }; // Sonne = Schattenkarte
 		sorts.push( s );
 	}
 	function update( cams, all = false ) {
@@ -1210,10 +1334,12 @@ const treeSpots = [];
 	const barkMat = barkMaterial( false, true ), birchMat = barkMaterial( true, true );
 
 	const tpl = {};
+	const real = ( key, L, near, size ) => { tpl[ key + 'nah' ][ 0 ] = sprayTemplate( L.blobs, near, size ); tpl[ key + 'fern' ][ 0 ] = sprayTemplate( L.blobs, LOW ? 5 : MID ? 6 : 9, size * 1.55 ); };
 	for ( let v = 0; v < 3; v ++ ) {
 		const wood = trunkGeo( CONIFER_H * 0.93, 0.24, 0.03, LOW ? 6 : 9, 0.12 );
 		tpl[ `fichte${ v }nah` ] = [ coniferTemplate( LOW ? 13 : MID ? 17 : 21, false ), wood, needleMat, barkMat, CONIFER_H ];
 		tpl[ `fichte${ v }fern` ] = [ coniferTemplate( MID ? 8 : 10, LOW ), wood, needleMat, barkMat, CONIFER_H ];
+		if ( natur ) { tpl[ `fichte${ v }nah` ][ 0 ] = firTemplate( LOW ? 13 : MID ? 17 : 22, ! LOW ); tpl[ `fichte${ v }fern` ][ 0 ] = firTemplate( LOW ? 7 : MID ? 9 : 11, false ); }
 	}
 	for ( let v = 0; v < 2; v ++ ) {
 		const L = leafTree( false ), B = leafTree( true );
@@ -1221,12 +1347,14 @@ const treeSpots = [];
 		tpl[ `laub${ v }fern` ] = [ crownTemplate( L.blobs, LOW ? 0 : MID ? 12 : 18, MID ? 1.25 : 1.1, LOW ), L.wood, leafMat, barkMat, LEAF_H ];
 		tpl[ `birke${ v }nah` ] = [ crownTemplate( B.blobs, LOW ? 16 : MID ? 30 : 40, LOW ? 0.72 : MID ? 0.6 : 0.55, false ), B.wood, birchLeafMat, birchMat, LEAF_H ];
 		tpl[ `birke${ v }fern` ] = [ crownTemplate( B.blobs, LOW ? 0 : MID ? 9 : 13, MID ? 0.98 : 0.85, LOW ), B.wood, birchLeafMat, birchMat, LEAF_H ];
+		if ( natur ) { real( `laub${ v }`, L, LOW ? 12 : MID ? 17 : 26, LOW ? 1.75 : MID ? 1.6 : 1.45 ); real( `birke${ v }`, B, LOW ? 8 : MID ? 11 : 16, LOW ? 1.3 : 1.15 ); }
 	}
 
 	{ // Bäume der Hängematte: man schaut von unten hinein -> auf jeder Stufe dichtes, feines Laub und kaum Kern
 		const L = leafTree( false ), B = leafTree( true );
 		tpl.laubHnah = [ crownTemplate( L.blobs, 85, 0.55, false, 0.04 ), L.wood, leafMat, barkMat, LEAF_H ];
 		tpl.birkeHnah = [ crownTemplate( B.blobs, 60, 0.42, false, 0.04 ), B.wood, birchLeafMat, birchMat, LEAF_H ];
+		if ( natur ) { tpl.laubHnah[ 0 ] = sprayTemplate( L.blobs, LOW ? 14 : 24, 1.35 ); tpl.birkeHnah[ 0 ] = sprayTemplate( B.blobs, LOW ? 10 : 17, 1.05 ); }
 	}
 
 	// wo der Stamm in Seilhöhe wirklich steht (er ist leicht gebogen)
@@ -1257,7 +1385,7 @@ const treeSpots = [];
 			mesh.renderOrder = key.endsWith( 'nah' ) ? 0 : 2;
 			mesh.castShadow = key.endsWith( 'nah' ); // Schattenkarte deckt ohnehin nur die Umgebung der Lichtung ab
 			mesh.receiveShadow = true;
-			mesh.frustumCulled = false;
+			mesh.frustumCulled = false; mesh.layers.enable( 5 );
 			scene.add( mesh ); meshes.push( mesh );
 		}
 		forest.add( key, list, meshes, treeAttr, rndAttr );
@@ -1347,9 +1475,41 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 	wetted( rockMat, 0.42, 0.35 );
 	snowed( rockMat );
 
+	if ( natur ) {
+		const mat = natur.steinMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.92 } ), c = texture( natur.stein, uv() ).rgb, t = texture( natur.steinN, uv() ), xy = t.xy.mul( 2 ).sub( 1 );
+		mat.normalNode = normalMap( vec3( t.xy, xy.dot( xy ).oneMinus().max( 0 ).sqrt().mul( 0.5 ).add( 0.5 ) ), vec2( 1.2, 1.2 ) );
+		const low = attribute( 'aFuss', 'float' ), g = texture( natur.boden, p.xz.div( 0.9 ) ).rgb, own = attribute( 'aMoos', 'float' );
+		const body = mix( c, vec3( lum( c ) ).mul( vec3( 1.03, 1, 0.94 ) ), 0.6 ).mul( 1.8 );
+		const m = smoothstep( 0.55, 0.85, normalWorld.y.add( n.mul( 0.9 ) ).add( lum( c ) ).sub( 0.62 ) ).mul( own );
+		mat.colorNode = mix( body, vec3( 0.13, 0.165, 0.035 ).mul( lum( g ).mul( 4.2 ) ), m ).mul( t.b.mul( t.b ) ).mul( smoothstep( - 0.1, 0.45, low ).mul( 0.65 ).add( 0.35 ) );
+		wetted( mat, 0.42, 0.35 ); snowed( mat );
+	}
+	const _v0 = V3( 0, 0, 0 );
+	const scan = ( name, x, z, w, sink, turn, moos, geo = natur.steine[ name ] ) => {
+		const g = geo.clone(); g.computeBoundingBox(); g.boundingBox.getCenter( _v0 ); g.translate( - _v0.x, - g.boundingBox.min.y, - _v0.z ); g.computeBoundingBox();
+		const b = g.boundingBox, k = w / Math.max( b.max.x - b.min.x, b.max.z - b.min.z ), n = g.attributes.position.count, a = new Float32Array( n ), y = terrainHeight( x, z ) - sink * k * b.max.y;
+		g.scale( k, k, k ).rotateY( turn ).translate( x, y, z );
+		for ( let i = 0; i < n; i ++ ) a[ i ] = g.attributes.position.getY( i ) - terrainHeight( g.attributes.position.getX( i ), g.attributes.position.getZ( i ) );
+		g.setAttribute( 'aFuss', new THREE.BufferAttribute( a, 1 ) ); g.setAttribute( 'aMoos', new THREE.BufferAttribute( new Float32Array( n ).fill( moos ), 1 ) );
+		natur.blob( x, z, w * 0.95, 0.6 );
+		return g;
+	};
+	if ( natur ) natur.scan = scan;
 	const spots = [ [ 5, 2, 1.2 ], [ 6.2, 3.4, 0.6 ], [ - 6, 5, 0.9 ], [ 2, - 8, 1.6 ], [ - 9, - 6, 0.7 ], [ 9, - 5, 1.0 ], [ - 2, 9, 0.5 ],
 		[ 4.3, 3.2, 0.26 ], [ 3.7, - 6.9, 0.35 ], [ - 5.2, 5.9, 0.3 ], [ 8.2, - 4, 0.3 ] ];
 	const all = [];
+	if ( natur ) {
+		const names = [ '01_rock01', '02_rock10', '01_rock05', '01_rock05', '02_rock11', '01_rock04', '02_rock08', '02_rock08', '02_rock10', '02_rock11', '02_rock08' ];
+		spots.forEach( ( [ x, z, s ], i ) => {
+			all.push( scan( 'rock_moss_set_' + names[ i ], x, z, s * 2.7, 0.14, x * 2.1 + z, 1 ) );
+			if ( s > 0.4 ) obstacles.push( { ax: x, az: z, bx: x, bz: z, r: s * 1.3 + 0.3 } );
+		} );
+		all.push( scan( 'tree_stump_01', 3.1, 4.3, 1.7, 0.34, 1, 0.35 ) ); obstacles.push( { ax: 3.1, az: 4.3, bx: 3.1, bz: 4.3, r: 0.65 } );
+		for ( const g of all ) { const m = new THREE.Mesh( g, natur.steinMat ); m.castShadow = m.receiveShadow = true; scene.add( m ); solids.push( m ); }
+		for ( const t of treeSpots ) if ( Math.hypot( t.x, t.z ) < 34 ) { natur.blob( t.x, t.z, 3, 0.18 ); natur.blob( t.x, t.z, 0.95, 0.5 ); }
+		for ( let i = - 3; i <= 3; i ++ ) natur.blob( - 3.5 + Math.cos( 0.5 ) * i * 1.1, - 3 - Math.sin( 0.5 ) * i * 1.1, 1.1, 0.4 );
+		natur.bake(); all.length = spots.length = 0;
+	}
 	for ( const [ x, z, s ] of spots ) {
 		const g = rockGeo( Math.abs( x * z ) + s, LOW ? 5 : 14 ).scale( s * 1.35, s * 0.9, s * 1.05 );
 		const m = new THREE.Mesh( g, rockMat );
@@ -1359,7 +1519,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 		if ( LOW ) { m.updateMatrix(); all.push( g.applyMatrix4( m.matrix ) ); } else { scene.add( m ); solids.push( m ); }
 		if ( s > 0.4 ) obstacles.push( { ax: x, az: z, bx: x, bz: z, r: s * 1.3 + 0.3 } );
 	}
-	if ( LOW ) { const m = new THREE.Mesh( mergeGeometries( all ), rockMat ); m.castShadow = m.receiveShadow = true; scene.add( m ); solids.push( m ); } // ein Aufruf statt elf
+	if ( LOW && ! natur ) { const m = new THREE.Mesh( mergeGeometries( all ), rockMat ); m.castShadow = m.receiveShadow = true; scene.add( m ); solids.push( m ); } // ein Aufruf statt elf
 }
 
 // ---------------------------------------------------------------------------
@@ -1421,11 +1581,19 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 }
 {
 	const q0 = mulberry32( 808 ), q = ( a, b ) => a + ( b - a ) * q0();
-	const b = builder(), rndA = [];
+	const b = builder(), rndA = [], fotos = [];
 	for ( let i = 0; i < ( LOW ? 55 : 170 ); i ++ ) {
 		const a = q0() * 6.283, r = q( CLEARING * 0.93, CLEARING * ( LOW ? 1.7 : 2.4 ) ), x = Math.cos( a ) * r, z = Math.sin( a ) * r;
 		if ( treeSpots.some( t => ( t.x - x ) ** 2 + ( t.z - z ) ** 2 < 0.25 ) || waterDist( x, z ) < 0.3 ) continue;
 		const y0 = terrainHeight( x, z ) - 0.03, n = LOW ? 6 : 9, rnd = q0(), size = q( 0.55, 1.05 );
+		if ( natur ) {
+			const g = Object.values( natur.farne )[ LOW ? ( i % 2 ) * 3 : i % 4 ].clone().rotateY( rnd * 40 ).scale( size * 2.2, size * 2.3, size * 2.2 ).translate( x, y0, z ), n = g.attributes.position.count, sh = new Float32Array( n );
+			for ( let k = 0; k < n; k ++ ) sh[ k ] = Math.min( 1, 0.45 + 1.1 * ( g.attributes.position.getY( k ) - y0 ) );
+			for ( const a of Object.keys( g.attributes ) ) if ( ! [ 'position', 'normal', 'uv' ].includes( a ) ) g.deleteAttribute( a );
+			g.setAttribute( 'aShade', new THREE.Float32BufferAttribute( sh, 1 ) ); g.setAttribute( 'aRnd', new THREE.Float32BufferAttribute( new Float32Array( n ).fill( rnd ), 1 ) );
+			fotos.push( g );
+			continue;
+		}
 		for ( let f = 0; f < n; f ++ ) {
 			const fa = f / n * 6.283 + q( - 0.25, 0.25 ), L = size * q( 0.8, 1.15 ), W = L * 0.2, rise = q( 0.75, 1.15 );
 			const out = V3( Math.cos( fa ), 0, Math.sin( fa ) ), side = V3( - Math.sin( fa ), 0, Math.cos( fa ) );
@@ -1439,8 +1607,8 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 			}
 		}
 	}
-	const geo = b.build();
-	geo.setAttribute( 'aRnd', new THREE.Float32BufferAttribute( rndA, 1 ) );
+	const geo = natur ? mergeGeometries( fotos ) : b.build();
+	if ( ! natur ) geo.setAttribute( 'aRnd', new THREE.Float32BufferAttribute( rndA, 1 ) );
 	const ferns = new THREE.Mesh( geo, foliageMaterial( fernTex, [ 0.03, 0.075, 0.015 ], [ 0.16, 0.30, 0.05 ], [ 0.26, 0.29, 0.06 ], 0.02, false, 0.9, 'farn' ) );
 	ferns.receiveShadow = true;
 	ferns.castShadow = ! LOW;
@@ -1913,7 +2081,7 @@ const pond = ( () => {
 	const panorama = ( () => {
 		const W = 2048, H = 512, c = Object.assign( document.createElement( 'canvas' ), { width: W, height: H } ), g = c.getContext( '2d' ), rp = mulberry32( 77 );
 		g.fillStyle = '#000'; g.fillRect( 0, 0, W, H );
-		const list = treeSpots.map( t => ( { ...t, d: Math.hypot( t.x - POND.x, t.z - POND.z ), a: Math.atan2( t.z - POND.z, t.x - POND.x ) } ) ).filter( t => t.d < 75 ).sort( ( a, b ) => b.d - a.d );
+		const list = ( natur ? [] : treeSpots ).map( t => ( { ...t, d: Math.hypot( t.x - POND.x, t.z - POND.z ), a: Math.atan2( t.z - POND.z, t.x - POND.x ) } ) ).filter( t => t.d < 75 ).sort( ( a, b ) => b.d - a.d );
 		g.fillStyle = 'rgb(150,255,255)'; g.beginPath(); g.moveTo( 0, H ); // Berge
 		for ( let x = 0; x <= W; x += 4 ) { const a = ( x / W - 0.5 ) * 6.283185; g.lineTo( x, H * ( 1 - distant.skyline( Math.atan2( Math.cos( a ), Math.sin( a ) ) + 6.283185 ) / PAN_H ) ); }
 		g.lineTo( W, H ); g.fill();
@@ -1963,13 +2131,21 @@ const pond = ( () => {
 			const n1 = mx_noise_float( vec3( run.mul( 3.2 ).sub( speed.mul( 3.2 ) ), across.mul( 7 ), time.mul( 0.6 ) ) );
 			const n2 = mx_noise_float( vec3( run.mul( 7 ).sub( speed.mul( 6 ) ), across.mul( 13 ).add( 4 ), time.mul( 0.9 ) ) );
 			slope = dir.mul( n1.mul( 0.3 ).add( n2.mul( 0.16 ) ) ).add( vec2( dir.y.negate(), dir.x ).mul( n2.mul( 0.2 ).sub( n1.mul( 0.12 ) ) ) ).div( calm );
-			foam = smoothstep( 0.05, 0.5, n2.add( n1.mul( 0.6 ) ).add( steep.mul( 0.4 ) ) ).mul( smoothstep( 0.2, 0.8, steep ) ).mul( 0.55 );
+			if ( natur ) { // Strömung: zwei Lagen Wellen gleiten verschieden schnell bachab
+				const c = vec2( run, across ), a = texture( natur.wave, c.mul( vec2( 0.42, 0.85 ) ).sub( vec2( time.mul( 0.42 ), 0 ) ) ).xyz.sub( 0.5 ), b = texture( natur.wave, c.mul( vec2( 0.95, 1.7 ) ).sub( vec2( time.mul( 0.75 ), 0.3 ) ) ).xyz.sub( 0.5 ), s = a.add( b.mul( 0.8 ) );
+				slope = dir.mul( s.x ).add( vec2( dir.y.negate(), dir.x ).mul( s.y ) ).mul( steep.mul( 0.5 ).add( 0.42 ) ).div( calm );
+				foam = smoothstep( 0.16, 0.42, s.z.add( steep.mul( 0.34 ) ) ).mul( smoothstep( 0.15, 0.75, steep ) ).mul( 0.75 );
+			} else foam = smoothstep( 0.05, 0.5, n2.add( n1.mul( 0.6 ) ).add( steep.mul( 0.4 ) ) ).mul( smoothstep( 0.2, 0.8, steep ) ).mul( 0.55 );
 		} else {
 			const t = time.mul( U.windSpeed );
 			for ( const [ a, k, sp, amp ] of [ [ 0.35, 4.1, 1.5, 0.013 ], [ 1.7, 6.7, 1.9, 0.012 ], [ - 0.8, 11.3, 2.6, 0.012 ], [ 2.6, 19.7, 3.4, 0.011 ], [ 0.9, 31.1, 4.6, 0.01 ] ] )
 				slope = slope.add( vec2( Math.cos( a ), Math.sin( a ) ).mul( cos( p.x.mul( Math.cos( a ) * k ).add( p.y.mul( Math.sin( a ) * k ) ).add( t.mul( sp ) ).add( k ) ).mul( amp ) ) );
 			// Windflecken: hier kräuselt es sich, daneben ist es glatt
 			const patch = LOW ? sin( p.x.mul( 1.3 ).add( t.mul( 0.4 ) ) ).mul( sin( p.y.mul( 1.7 ).sub( t.mul( 0.3 ) ) ) ).mul( 0.5 ).add( 0.6 ) : mx_noise_float( vec3( p.mul( 0.7 ).sub( U.windDir.mul( t.mul( 0.25 ) ) ), t.mul( 0.12 ) ) ).add( 0.6 );
+			if ( natur ) {
+				const W = ( s, x, y ) => texture( natur.wave, p.mul( s ).add( vec2( x, y ).mul( t ) ) ).xy.sub( 0.5 );
+				slope = W( 0.21, 0.021, 0.013 ).mul( 0.1 ).add( W( 0.53, - 0.03, 0.043 ).mul( 0.1 ) ).add( W( 1.27, 0.07, - 0.05 ).mul( 0.07 ) );
+			}
 			slope = slope.mul( max( patch, 0.15 ) ).mul( U.windStrength.mul( 0.8 ).add( 0.35 ) ).div( calm );
 			for ( const r of rings ) {
 				const d = p.sub( r.xy ), l = max( d.length(), 0.001 ), age = clock.sub( r.z ), x = l.sub( age.mul( 0.42 ) );
@@ -1987,7 +2163,7 @@ const pond = ( () => {
 		const N = normalize( vec3( slope.x.negate(), 1, slope.y.negate() ) );
 		const facing = max( dot( view.negate(), N ), 0 );
 		const R0 = view.sub( N.mul( dot( view, N ).mul( 2 ) ) ), R = normalize( vec3( R0.x, max( R0.y, 0.015 ), R0.z ) );
-		const fresnel = pow( facing.oneMinus(), 4 ).mul( 0.95 ).add( 0.045 );
+		const fresnel = natur ? pow( facing.oneMinus(), 4 ).mul( 0.97 ).add( 0.03 ) : pow( facing.oneMinus(), 4 ).mul( 0.95 ).add( 0.045 );
 
 		// gespiegelter Himmel
 		let refl = mix( U.skyLow, U.skyUp, pow( R.y, 0.55 ) );
@@ -2006,13 +2182,17 @@ const pond = ( () => {
 		const tree = pan.b.mul( smoothstep( PAN_H * 0.9, PAN_H, up ).oneMinus() ).mul( brook ? 0.8 : 1 );
 		const treeC = mix( vec3( 0.036, 0.058, 0.02 ).mul( pan.r.mul( 1.7 ).add( 0.1 ) ).mul( U.ambient ), mix( U.fogColor, U.ambient.mul( 0.45 ), U.winter ), pan.g.mul( pan.g ).mul( 0.4 ).add( U.winter.mul( 0.35 ) ) );
 		refl = mix( refl.add( U.sunColor.mul( glint ) ), treeC, tree );
+		if ( natur ) {
+			const px = cubeTexture( natur.cube, vec3( hit.x, up.mul( brook ? flat : float( 13 ) ), hit.y ) ), low = smoothstep( 0, 0.7, up ).oneMinus();
+			refl = refl.mul( px.a.clamp( 0, 1 ).oneMinus() ).add( mix( px.rgb.mul( U.ambient ).mul( 0.42 ), mix( U.fogColor, U.ambient, 0.3 ).mul( 0.5 ).mul( px.a ), low.mul( 0.22 ) ) );
+		}
 		// Feuerschein
 		const toFire = normalize( vec3( FIRE.x, 0.45, FIRE.z ).sub( positionWorld ) );
 		refl = refl.add( vec3( 1, 0.36, 0.09 ).mul( pow( max( dot( R, toFire ), 0 ), 260 ).mul( U.fireGlow ).mul( 1.6 ) ) );
 
 		// Wasser selbst: klar am Rand, moorig-grün in der Tiefe
-		const deep = depth.mul( brook ? - 2.2 : - 3.4 ).exp().oneMinus().mul( 0.94 );
-		const body = mix( vec3( 0.05, 0.045, 0.02 ), vec3( 0.0075, 0.014, 0.008 ), deep ).mul( mix( vec3( dot( U.ambient, vec3( 0.33 ) ) ), U.ambient, 0.35 ) );
+		const deep = depth.mul( brook ? natur ? - 1.3 : - 2.2 : natur ? - 3 : - 3.4 ).exp().oneMinus().mul( 0.94 );
+		const body = mix( vec3( 0.05, 0.045, 0.02 ), natur ? vec3( 0.006, 0.013, 0.0085 ) : vec3( 0.0075, 0.014, 0.008 ), deep ).mul( mix( vec3( dot( U.ambient, vec3( 0.33 ) ) ), U.ambient, 0.35 ) );
 		const under = deep.mul( fresnel.oneMinus() ), alpha = fresnel.add( under );
 		const col = refl.mul( fresnel ).add( body.mul( under ) ).div( alpha );
 		m.colorNode = mix( col, vec3( 0.42, 0.46, 0.46 ).mul( U.ambient ), foam );
@@ -2072,7 +2252,7 @@ const pond = ( () => {
 	// --- Ufer- und Bachsteine
 	{
 		const parts = [];
-		const put = ( x, z, s, sink ) => parts.push( rockGeo( 50 + parts.length, LOW ? 2 : 4 ).scale( s * q( 0.9, 1.4 ), s * q( 0.55, 0.85 ), s * q( 0.9, 1.2 ) ).rotateY( q( 0, 6 ) ).translate( x, terrainHeight( x, z ) + s * sink, z ) );
+		const put = ( x, z, s, sink ) => parts.push( natur ? natur.scan( null, x, z, s * q( 2.1, 3 ), 0.3, q( 0, 6 ), q( 0, 0.7 ), Object.values( natur.kiesel )[ parts.length % 3 ] ) : rockGeo( 50 + parts.length, LOW ? 2 : 4 ).scale( s * q( 0.9, 1.4 ), s * q( 0.55, 0.85 ), s * q( 0.9, 1.2 ) ).rotateY( q( 0, 6 ) ).translate( x, terrainHeight( x, z ) + s * sink, z ) );
 		for ( let i = 0; i < 34; i ++ ) {
 			const a = q( 0, 6.283 ), l = pondRadius( a ) + q( - 0.25, 0.3 ), x = POND.x + Math.cos( a ) * l, z = POND.z + Math.sin( a ) * l;
 			if ( ! onDock( x, z, 0.35 ) ) put( x, z, q( 0.07, 0.24 ), 0.15 );
@@ -2086,7 +2266,7 @@ const pond = ( () => {
 		}
 		const b0 = BROOK[ 0 ];
 		for ( const [ dx, dz, s ] of [ [ 0.7, - 0.1, 0.62 ], [ 0.1, - 0.75, 0.45 ], [ 0.2, 0.75, 0.5 ], [ 1.1, 0.7, 0.35 ] ] ) put( b0.x + dx, b0.z + dz, s, 0.3 ); // Quelle
-		const m = new THREE.Mesh( mergeGeometries( parts ), rockMat );
+		const m = new THREE.Mesh( mergeGeometries( parts ), natur ? natur.steinMat : rockMat ); natur?.bake();
 		m.castShadow = ! LOW; m.receiveShadow = true;
 		scene.add( m );
 	}
@@ -5902,10 +6082,17 @@ const exitVRBtn = gui.add( { exit: () => exitVR() }, 'exit' ).name( '⏏  VR bee
 exitVRBtn.hide();
 
 // Grafikstufe: Bäume und Gras werden beim Laden gebaut -> Seite lädt neu, Uhrzeit und Standort bleiben
+settings.photo = !! natur;
+gui.add( settings, 'photo' ).name( 'Fotografierte Natur (lädt neu)' ).onChange( v => {
+	try { localStorage.setItem( 'waldlichtung-natur', v ? 'foto' : 'einfach' ); keepPlace(); } catch { /* Speicher gesperrt */ }
+	const url = new URL( location.href ); url.searchParams.delete( 'einfach' );
+	if ( url.href === location.href ) location.reload(); else location.replace( url );
+} );
+function keepPlace() { sessionStorage.setItem( 'waldlichtung-stand', JSON.stringify( { time: params.time, x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch, rain: params.rain } ) ); }
 gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onChange( v => {
 	try {
 		localStorage.setItem( 'waldlichtung-grafik', v );
-		sessionStorage.setItem( 'waldlichtung-stand', JSON.stringify( { time: params.time, x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch, rain: params.rain } ) );
+		keepPlace();
 	} catch { /* Speicher gesperrt: Auswahl gilt dann nur über die Adresse */ }
 	const url = new URL( location.href );
 	for ( const k of [ 'hoch', 'mittel', 'low' ] ) url.searchParams.delete( k );
@@ -7376,11 +7563,12 @@ async function bench( n = 25 ) {
 function setSeason( name ) {
 	if ( season.now === name ) return;
 	fadeTo( () => {
-		season.apply( name ); rain.jump(); updateSun(); refreshMenus();
+		season.apply( name ); rain.jump(); updateSun(); refreshMenus(); natur?.capture();
 		try { localStorage.setItem( 'waldlichtung-jahreszeit', name ); } catch { /* gilt dann nur bis zum Schließen */ }
 	} );
 }
-window.__demo = { season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+natur?.capture();
+window.__demo = { natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
