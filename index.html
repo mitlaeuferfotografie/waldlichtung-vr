@@ -2,16 +2,31 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Vom Home-Bildschirm gestartet läuft die Seite wie eine App ohne Browserleisten -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Waldlichtung">
+<meta name="theme-color" content="#0b1524">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <title>Waldlichtung – WebGPU / WebXR Demo</title>
 <style>
 	html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
 	canvas { display: block; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 	#stick, #jump { position: fixed; bottom: calc(26px + env(safe-area-inset-bottom)); display: none; border-radius: 50%; z-index: 8; border: 2px solid rgba(255,255,255,.35); background: rgba(0,0,0,.18); pointer-events: none; }
-	#stick { left: 26px; width: 116px; height: 116px; }
+	#stick { left: calc(26px + env(safe-area-inset-left)); width: 116px; height: 116px; }
 	#stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: rgba(255,255,255,.45); }
-	#jump { right: 26px; width: 64px; height: 64px; pointer-events: auto; color: rgba(255,255,255,.8); font-size: 26px; padding: 0; touch-action: none; }
-	@media (max-width: 600px) { #info { font-size: 10px !important; top: 46px !important; padding: 5px 8px !important; } #hint { width: 78vw; font-size: 16px; } }
+	#jump { right: calc(26px + env(safe-area-inset-right)); width: 64px; height: 64px; pointer-events: auto; color: rgba(255,255,255,.8); font-size: 26px; padding: 0; touch-action: none; }
+	#full { position: fixed; right: calc(30px + env(safe-area-inset-right)); bottom: calc(108px + env(safe-area-inset-bottom)); width: 56px; height: 56px; display: none; padding: 0; z-index: 8; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); background: rgba(0,0,0,.18); color: rgba(255,255,255,.8); }
+	#full svg { width: 24px; height: 24px; display: block; margin: auto; }
+	#fulltip { position: fixed; inset: auto 16px calc(24px + env(safe-area-inset-bottom)); z-index: 12; display: none; color: #fff; background: rgba(10,18,30,.94); padding: 18px 20px; border-radius: 14px; font-size: 16px; line-height: 1.5; }
+	#fulltip ol { margin: 8px 0 14px; padding-left: 22px; }
+	#fulltip button { width: 100%; padding: 12px; border: 0; border-radius: 10px; background: #ffd479; color: #222; font-size: 16px; }
+	.lil-gui.autoPlace { top: env(safe-area-inset-top) !important; right: max(15px, env(safe-area-inset-right)) !important; }
+	@media (max-width: 600px) { #info { font-size: 10px !important; top: calc(46px + env(safe-area-inset-top)) !important; padding: 5px 8px !important; } #hint { width: 78vw; font-size: 16px; } }
 	#info {
 		position: fixed; left: 12px; top: 12px; z-index: 10;
 		color: #fff; background: rgba(0,0,0,.45); padding: 8px 12px; border-radius: 8px;
@@ -51,6 +66,8 @@
 <div id="errlog"></div>
 <div id="stick"><i></i></div>
 <button id="jump" aria-label="Springen">⤒</button>
+<button id="full" aria-label="Vollbild"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+<div id="fulltip"><b>Vollbild auf dem iPhone</b><ol><li>Unten in Safari auf <b>Teilen</b> tippen (Quadrat mit Pfeil, evtl. erst auf „…“)</li><li><b>Zum Home-Bildschirm</b> wählen und hinzufügen</li><li>Waldlichtung über das neue Symbol starten</li></ol><button>Verstanden</button></div>
 <div id="hint">Ins Bild klicken, um loszulaufen<br><small>W A S D laufen · Maus umsehen · Shift rennen · Leertaste springen · Esc Menü</small></div>
 <script>
 	// Fehler sichtbar auf der Seite anzeigen (hilfreich auf der VR-Brille, dort gibt es keine Konsole)
@@ -1556,6 +1573,22 @@ if ( MOBILE ) {
 	el.addEventListener( 'touchend', end );
 	el.addEventListener( 'touchcancel', end );
 	jump.addEventListener( 'touchstart', e => { e.preventDefault(); if ( player.onGround ) { player.vy = JUMP; player.onGround = false; } }, { passive: false } );
+}
+
+// --- Vollbild am Handy: echtes Vollbild, wo der Browser es kann, sonst Anleitung für den Home-Bildschirm
+if ( MOBILE ) {
+	const btn = document.getElementById( 'full' ), tip = document.getElementById( 'fulltip' ), root = document.documentElement;
+	const request = root.requestFullscreen || root.webkitRequestFullscreen;
+	const asApp = navigator.standalone === true || matchMedia( '(display-mode: standalone), (display-mode: fullscreen)' ).matches;
+	const refresh = () => { btn.style.display = asApp || document.fullscreenElement || document.webkitFullscreenElement ? 'none' : 'block'; };
+	const explain = () => { tip.style.display = 'block'; };
+	btn.addEventListener( 'click', async () => {
+		if ( ! request ) return explain();
+		try { await request.call( root, { navigationUI: 'hide' } ); } catch { explain(); }
+	} );
+	tip.querySelector( 'button' ).addEventListener( 'click', () => { tip.style.display = 'none'; } );
+	for ( const ev of [ 'fullscreenchange', 'webkitfullscreenchange' ] ) document.addEventListener( ev, refresh );
+	refresh();
 }
 
 function desktopMove( dt ) {
