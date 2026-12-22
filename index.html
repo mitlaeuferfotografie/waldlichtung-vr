@@ -138,7 +138,11 @@ const vrCapable = navigator.xr ? await navigator.xr.isSessionSupported( 'immersi
 const forceWebGL = query.has( 'webgl' ) || ( ! query.has( 'webgpu' ) && vrCapable && ! hasXRGPU );
 
 // Auf VR-Geräten (oder mit ?low) weniger Details, damit es flüssig läuft; ?hoch erzwingt volle Details
-const LOW = ( vrCapable || query.has( 'low' ) ) && ! query.has( 'hoch' );
+// Reihenfolge: Adresse (?hoch/?mittel/?low) vor Menü-Auswahl (im Browser gemerkt) vor Automatik
+const QUALITIES = [ 'Automatisch', 'Hoch', 'Mittel', 'Sparsam' ];
+const savedQuality = ( () => { try { return localStorage.getItem( 'waldlichtung-grafik' ); } catch { return null; } } )();
+const quality = query.has( 'hoch' ) ? 'Hoch' : query.has( 'mittel' ) ? 'Mittel' : query.has( 'low' ) ? 'Sparsam' : QUALITIES.includes( savedQuality ) ? savedQuality : 'Automatisch';
+const LOW = quality === 'Sparsam' || ( quality === 'Automatisch' && vrCapable );
 
 let renderer = new THREE.WebGPURenderer( { antialias: true, forceWebGL, multiview: forceWebGL && query.has( 'mv' ) } );
 configureRenderer( renderer );
@@ -146,7 +150,7 @@ document.body.appendChild( renderer.domElement );
 await renderer.init();
 // Mittlere Stufe für integrierte Grafik (Intel) oder ?mittel; ?hoch erzwingt volle Details
 const gpuVendor = renderer.backend.device?.adapterInfo?.vendor || '';
-const MID = ! LOW && ! query.has( 'hoch' ) && ( query.has( 'mittel' ) || /intel/i.test( gpuVendor ) );
+const MID = quality === 'Mittel' || ( quality === 'Automatisch' && ! LOW && /intel/i.test( gpuVendor ) );
 // Nur Emulator: IWER liefert framebuffer = null, three erwartet ein Objekt als WeakMap-Schlüssel
 if ( query.has( 'emu' ) && renderer.backend.state ) renderer.backend.state.currentDrawbuffers = new Map();
 
@@ -1210,7 +1214,8 @@ const campfire = ( () => {
 const settings = {
 	aa: 'MSAA 4x',
 	pixelRatio: Math.min( window.devicePixelRatio, 2 ),
-	autoRes: ! query.has( 'hoch' ),
+	quality,
+	autoRes: quality !== 'Hoch',
 	bloom: true,
 	bloomStrength: 0.3,
 	bloomThreshold: 1.0,
@@ -1523,6 +1528,15 @@ function desktopMove( dt ) {
 
 	applyPlayerCamera( dt );
 }
+try { // Stand nach einem Wechsel der Grafikstufe wiederherstellen
+	const st = JSON.parse( sessionStorage.getItem( 'waldlichtung-stand' ) );
+	sessionStorage.removeItem( 'waldlichtung-stand' );
+	if ( st ) {
+		params.time = st.time;
+		player.pos.set( st.x, 0, st.z ); player.y = terrainHeight( st.x, st.z );
+		player.yaw = st.yaw; player.pitch = st.pitch;
+	}
+} catch { /* kein gespeicherter Stand */ }
 applyPlayerCamera( 0 );
 
 // ---------------------------------------------------------------------------
@@ -1544,6 +1558,20 @@ function applyShadowRes( v ) {
 const gui = new GUI( { title: 'Waldlichtung – Einstellungen' } );
 const exitVRBtn = gui.add( { exit: () => exitVR() }, 'exit' ).name( '⏏  VR beenden' );
 exitVRBtn.hide();
+
+// Grafikstufe: Bäume und Gras werden beim Laden gebaut -> Seite lädt neu, Uhrzeit und Standort bleiben
+gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onChange( v => {
+	try {
+		localStorage.setItem( 'waldlichtung-grafik', v );
+		sessionStorage.setItem( 'waldlichtung-stand', JSON.stringify( { time: params.time, x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch } ) );
+	} catch { /* Speicher gesperrt: Auswahl gilt dann nur über die Adresse */ }
+	const url = new URL( location.href );
+	for ( const k of [ 'hoch', 'mittel', 'low' ] ) url.searchParams.delete( k );
+	const key = { Hoch: 'hoch', Mittel: 'mittel', Sparsam: 'low' }[ v ];
+	if ( savedQualityBlocked() && key ) url.searchParams.set( key, '' );
+	if ( url.href === location.href ) location.reload(); else location.replace( url );
+} );
+function savedQualityBlocked() { try { return ! localStorage.getItem( 'waldlichtung-grafik' ); } catch { return true; } }
 
 const fAA = gui.addFolder( 'Kantenglättung' );
 fAA.add( settings, 'aa', [ 'Aus', 'MSAA 4x', 'FXAA', 'SMAA', 'TRAA (temporal)' ] ).name( 'Verfahren' ).onChange( () => { buildPipeline(); updateInfo(); } );
