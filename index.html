@@ -25,6 +25,12 @@
 	#fulltip { position: fixed; inset: auto 16px calc(24px + env(safe-area-inset-bottom)); z-index: 12; display: none; color: #fff; background: rgba(10,18,30,.94); padding: 18px 20px; border-radius: 14px; font-size: 16px; line-height: 1.5; }
 	#fulltip ol { margin: 8px 0 14px; padding-left: 22px; }
 	#fulltip button { width: 100%; padding: 12px; border: 0; border-radius: 10px; background: #ffd479; color: #222; font-size: 16px; }
+	#rest { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 8; display: none; gap: 10px; white-space: nowrap; }
+	#rest button { padding: 12px 20px; border-radius: 24px; border: 1px solid rgba(255,255,255,.35); background: rgba(10,18,30,.55); color: #fff; font: 16px system-ui, sans-serif; cursor: pointer; }
+	@media (pointer: coarse) { #rest { bottom: calc(180px + env(safe-area-inset-bottom)); } .resting #rest { bottom: calc(40px + env(safe-area-inset-bottom)); } .resting #stick, .resting #jump { visibility: hidden; } }
+	.lil-gui.autoPlace, #info, #stick, #jump, #full, #rest, #VRButton { transition: opacity .8s; }
+	.calm .lil-gui.autoPlace, .calm #info, .calm #full, .calm #rest, .calm #VRButton { opacity: 0 !important; pointer-events: none; }
+	.calm canvas { cursor: none; }
 	.lil-gui.autoPlace { top: env(safe-area-inset-top) !important; right: max(15px, env(safe-area-inset-right)) !important; }
 	@media (max-width: 600px) { #info { font-size: 10px !important; top: calc(46px + env(safe-area-inset-top)) !important; padding: 5px 8px !important; } #hint { width: 78vw; font-size: 16px; } }
 	#info {
@@ -67,8 +73,9 @@
 <div id="stick"><i></i></div>
 <button id="jump" aria-label="Springen">⤒</button>
 <button id="full" aria-label="Vollbild"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+<div id="rest"><button></button><button style="display:none"></button></div>
 <div id="fulltip"><b>Vollbild auf dem iPhone</b><ol><li>Unten in Safari auf <b>Teilen</b> tippen (Quadrat mit Pfeil, evtl. erst auf „…“)</li><li><b>Zum Home-Bildschirm</b> wählen und hinzufügen</li><li>Waldlichtung über das neue Symbol starten</li></ol><button>Verstanden</button></div>
-<div id="hint">Ins Bild klicken, um loszulaufen<br><small>W A S D laufen · Maus umsehen · Shift rennen · Leertaste springen · Esc Menü</small></div>
+<div id="hint">Ins Bild klicken, um loszulaufen<br><small>W A S D laufen · Maus umsehen · Shift rennen · E hinsetzen · Esc Menü</small></div>
 <script>
 	// Fehler sichtbar auf der Seite anzeigen (hilfreich auf der VR-Brille, dort gibt es keine Konsole)
 	( function () {
@@ -137,6 +144,14 @@ const rr = ( a, b ) => a + ( b - a ) * rand();
 const CLEARING = 14; // Radius der Lichtung in Metern
 const FIRE_XZ = [ - 1.4, - 0.4 ]; // Lagerfeuer: dort wächst kein Gras
 const nearFire = ( x, z, d ) => ( x - FIRE_XZ[ 0 ] ) ** 2 + ( z - FIRE_XZ[ 1 ] ) ** 2 < d * d;
+
+// Ruheplätze: Decke am Feuer, Baumstamm, Hängematte zwischen zwei eigenen Bäumen am Rand der Lichtung
+const BLANKET = { x: FIRE_XZ[ 0 ] + 2.5 * Math.sin( 0.5 ), z: FIRE_XZ[ 1 ] + 2.5 * Math.cos( 0.5 ), yaw: 0.5, w: 1.6, l: 2.1 };
+const onBlanket = ( x, z, pad ) => {
+	const dx = x - BLANKET.x, dz = z - BLANKET.z, c = Math.cos( BLANKET.yaw ), s = Math.sin( BLANKET.yaw );
+	return Math.abs( dx * c - dz * s ) < BLANKET.w / 2 + pad && Math.abs( dx * s + dz * c ) < BLANKET.l / 2 + pad;
+};
+const HAMMOCK = { x: 9.3, z: 7.2, yaw: - 0.658, half: 2.05 }; // Füße zeigen zur Abendsonne
 
 // Geländehöhe: flache Lichtung, sanfte Hügel im Wald
 function terrainHeight( x, z ) {
@@ -281,6 +296,7 @@ const params = {
 	clouds: 0.35,
 	fireflies: 6,
 	campfire: true,
+	mist: 1,                                                          // Faktor für den Bodennebel
 	sunElevation: 0                                                   // wird aus der Uhrzeit berechnet
 };
 let noClouds = MOBILE; // in VR auf schwachen Geräten: Wolken-Shader aus
@@ -393,7 +409,7 @@ function updateSun() {
 	scene.fog.color.setRGB( 0.016, 0.026, 0.055 ).lerp( _c3, S( elev, - 10, 4 ) );
 
 	// Bodennebel: stark um Sonnenauf-/-untergang, nachts dünn, mittags fast weg
-	U.mist.value = 0.06 + 0.75 * Math.exp( - ( ( ( elev - 3 ) / 11 ) ** 2 ) ) + 0.3 * nightK;
+	U.mist.value = params.mist * ( 0.06 + 0.75 * Math.exp( - ( ( ( elev - 3 ) / 11 ) ** 2 ) ) + 0.3 * nightK );
 
 	// nachts etwas heller belichten (wie das Auge, das sich anpasst)
 	renderer.toneMappingExposure = settings.exposure * ( 1 + 0.9 * nightK );
@@ -594,7 +610,7 @@ const grass = ( () => {
 		const y0 = terrainHeight( x, z ) - 0.02;
 		// höhere und niedrigere Flecken statt gleichmäßigem Rasen
 		const tuft = 0.75 + 0.35 * Math.sin( x * 0.9 + 2 * Math.sin( z * 0.5 ) ) * Math.sin( z * 1.1 + 1.5 * Math.sin( x * 0.6 ) );
-		const h = q( 0.14, 0.46 ) * tuft * ( r > CLEARING ? 0.75 : 1 ) * ( nearFire( x, z, 1.1 + 0.25 * Math.sin( x * 9 ) ) ? 0 : 1 );
+		const h = q( 0.14, 0.46 ) * tuft * ( r > CLEARING ? 0.75 : 1 ) * ( nearFire( x, z, 1.1 + 0.25 * Math.sin( x * 9 ) ) || onBlanket( x, z, 0.04 ) ? 0 : 1 );
 		const w = LOW ? q( 0.011, 0.019 ) : MID ? q( 0.008, 0.0155 ) : q( 0.0065, 0.0125 );
 		const rot = r0() * Math.PI * 2, lean = q( 0.1, SEG === 2 ? 0.4 : 0.7 ); // wenige Segmente: weniger Knick
 		const cx = Math.cos( rot ), sz = Math.sin( rot ), rnd = r0(), base = vi;
@@ -731,10 +747,10 @@ function coniferTemplate( whorls, simple ) {
 }
 
 // Laubkrone: Blattbüschel auf den Schalen mehrerer Kugeln, dunkler Kern gegen Durchsicht
-function crownTemplate( blobs, cards, size, simple ) {
+function crownTemplate( blobs, cards, size, simple, core = 0.7 ) {
 	const b = builder(), mid = V3( 0, 7, 0 );
 	for ( const { c, r } of blobs ) {
-		b.solid( lumpy( new THREE.IcosahedronGeometry( r * ( simple ? 1.05 : 0.7 ), 1 ), 0.2, c.x * 3 + c.y ).translate( c.x, c.y, c.z ),
+		b.solid( lumpy( new THREE.IcosahedronGeometry( r * ( simple ? 1.05 : core ), 1 ), 0.2, c.x * 3 + c.y ).translate( c.x, c.y, c.z ),
 			simple ? ( x, y ) => 0.45 + 0.5 * THREE.MathUtils.clamp( ( y - c.y ) / r * 0.5 + 0.5, 0, 1 ) : ( x, y ) => 0.44 + 0.2 * THREE.MathUtils.clamp( ( y - c.y ) / r + 0.4, 0, 1 ), c );
 		for ( let i = 0; i < cards; i ++ ) {
 			const dir = V3( tq( - 1, 1 ), tq( - 0.75, 1 ), tq( - 1, 1 ) ).normalize();
@@ -837,6 +853,12 @@ const treeSpots = [];
 		( kinds[ key ] ??= [] ).push( { x, y: terrainHeight( x, z ) - 0.12, z, s: tq( 0.72, 1.3 ), rot: tr() * 6.283, rnd: tr() } );
 	}
 
+	for ( const [ side, key, s ] of [ [ 1, 'laubHnah', 0.95 ], [ - 1, 'birkeHnah', 1.15 ] ] ) { // Bäume der Hängematte
+		const x = HAMMOCK.x + Math.sin( HAMMOCK.yaw ) * HAMMOCK.half * side, z = HAMMOCK.z + Math.cos( HAMMOCK.yaw ) * HAMMOCK.half * side;
+		treeSpots.push( { x, z } );
+		( kinds[ key ] ??= [] ).push( { x, y: terrainHeight( x, z ) - 0.12, z, s, rot: 2 + side, rnd: 0.5 } );
+	}
+
 	const needleMat = foliageMaterial( needleTex, [ 0.016, 0.042, 0.02 ], [ 0.11, 0.21, 0.075 ], [ 0.11, 0.15, 0.045 ], 0.02, true, 0.15 );
 	const leafMat = foliageMaterial( leafTex, [ 0.035, 0.085, 0.015 ], [ 0.21, 0.36, 0.06 ], [ 0.33, 0.29, 0.06 ], 0.045 );
 	const birchLeafMat = foliageMaterial( leafTex, [ 0.055, 0.11, 0.02 ], [ 0.27, 0.38, 0.08 ], [ 0.48, 0.38, 0.08 ], 0.06 );
@@ -855,6 +877,22 @@ const treeSpots = [];
 		tpl[ `birke${ v }nah` ] = [ crownTemplate( B.blobs, LOW ? 16 : MID ? 30 : 40, LOW ? 0.72 : MID ? 0.6 : 0.55, false ), B.wood, birchLeafMat, birchMat, LEAF_H ];
 		tpl[ `birke${ v }fern` ] = [ crownTemplate( B.blobs, LOW ? 0 : MID ? 9 : 13, MID ? 0.98 : 0.85, LOW ), B.wood, birchLeafMat, birchMat, LEAF_H ];
 	}
+
+	{ // Bäume der Hängematte: man schaut von unten hinein -> auf jeder Stufe dichtes, feines Laub und kaum Kern
+		const L = leafTree( false ), B = leafTree( true );
+		tpl.laubHnah = [ crownTemplate( L.blobs, 85, 0.55, false, 0.04 ), L.wood, leafMat, barkMat, LEAF_H ];
+		tpl.birkeHnah = [ crownTemplate( B.blobs, 60, 0.42, false, 0.04 ), B.wood, birchLeafMat, birchMat, LEAF_H ];
+	}
+
+	// wo der Stamm in Seilhöhe wirklich steht (er ist leicht gebogen)
+	HAMMOCK.trunk = [ [ 'laubHnah', 0.95, 1, 0.214 ], [ 'birkeHnah', 1.15, - 1, 0.148 ] ].map( ( [ key, s, side, r ] ) => {
+		const p = tpl[ key ][ 1 ].attributes.position, H = key === 'laubHnah' ? 7.2 : 8.6, n = LOW ? 4 : 8, y = 1.87 / s;
+		const row = Math.max( 1, Math.round( y / H * n ) ) * H / n, c = V3( 0, 0, 0 );
+		let count = 0;
+		for ( let i = 0; i < ( n + 1 ) * ( ( key === 'laubHnah' ? ( LOW ? 6 : 10 ) : ( LOW ? 6 : 9 ) ) + 1 ); i ++ ) if ( Math.abs( p.getY( i ) - row ) < 0.01 ) { c.x += p.getX( i ); c.z += p.getZ( i ); count ++; }
+		c.multiplyScalar( s * y / row / count ).applyAxisAngle( V3( 0, 1, 0 ), 2 + side - HAMMOCK.yaw ); // im Koordinatensystem der Hängematte
+		return { x: c.x, z: c.z + side * HAMMOCK.half, r: r + 0.012 };
+	} );
 
 	// von der Lichtung aus nah -> fern: verdeckte Pixel werden früh verworfen
 	for ( const list of Object.values( kinds ) ) list.sort( ( a, b ) => a.x * a.x + a.z * a.z - b.x * b.x - b.z * b.z );
@@ -970,7 +1008,7 @@ function rockGeo( seed, detail ) {
 		const kind = kinds[ Math.floor( q0() * kinds.length ) ], n = 3 + Math.floor( q0() * 7 );
 		for ( let i = 0; i < n; i ++ ) {
 			const x = cx + q( - 0.8, 0.8 ), z = cz + q( - 0.8, 0.8 ), y0 = terrainHeight( x, z );
-			if ( nearFire( x, z, 1.5 ) ) continue;
+			if ( nearFire( x, z, 1.5 ) || onBlanket( x, z, 0.15 ) ) continue;
 			const [ petal, center, np, len, wid ] = kind, h = q( 0.24, 0.46 ), k = q( 0.9, 1.35 ), tint = q( 0.8, 1.1 );
 			const top = V3( x + q( - 0.05, 0.05 ), y0 + h, z + q( - 0.05, 0.05 ) );
 			const tilt = V3( q( - 0.5, 0.5 ), 1, q( - 0.5, 0.5 ) ).normalize();
@@ -1246,6 +1284,99 @@ const campfire = ( () => {
 } )();
 
 // ---------------------------------------------------------------------------
+// Ruheplätze: Picknickdecke mit Kissen, Sitzdecke auf dem Baumstamm, Hängematte
+// ---------------------------------------------------------------------------
+
+const LOG_SEAT = { x: - 3.5 + Math.cos( 0.5 ) * 0.6, z: - 3 - Math.sin( 0.5 ) * 0.6, y: terrainHeight( - 3.5, - 3 ) + 0.3 };
+const hammock = ( () => {
+	const weave = f => mx_noise_float( vec3( uv().mul( f ), 0 ) ).mul( 0.25 ).add( 0.9 ); // Gewebe
+	const cloth = color => {
+		const m = new THREE.MeshStandardNodeMaterial( { roughness: 0.95, side: THREE.DoubleSide } );
+		m.colorNode = color;
+		return m;
+	};
+	const add = ( geo, mat, parent = scene ) => {
+		const m = new THREE.Mesh( geo, mat );
+		m.castShadow = m.receiveShadow = true;
+		parent.add( m );
+		return m;
+	};
+	const stripe = ( v, n, w ) => smoothstep( 0.5 - w, 0.5 - w + 0.03, v.mul( n ).fract().sub( 0.5 ).abs().oneMinus().sub( 0.5 ) ); // Streifenmuster
+
+	// Picknickdecke: kariert, folgt dem Boden, leichte Falten, Fransen an den Schmalseiten
+	{
+		const { x: bx, z: bz, yaw, w, l } = BLANKET, c = Math.cos( yaw ), s = Math.sin( yaw );
+		const g = new THREE.PlaneGeometry( w, l, 26, 34 ).rotateX( - Math.PI / 2 );
+		const parts = [ g ];
+		for ( const end of [ - 1, 1 ] ) for ( let i = 0; i < 40; i ++ ) {
+			const f = new THREE.PlaneGeometry( 0.012, 0.08, 1, 1 ).rotateX( - Math.PI / 2 ).rotateY( Math.sin( i * 7.3 ) * 0.35 );
+			f.translate( ( i + 0.5 ) / 40 * w - w / 2, 0, end * ( l / 2 + 0.035 ) );
+			parts.push( f );
+		}
+		const geo = mergeGeometries( parts ), p = geo.attributes.position;
+		for ( let i = 0; i < p.count; i ++ ) {
+			const x = p.getX( i ), z = p.getZ( i ), wx = bx + x * c + z * s, wz = bz - x * s + z * c;
+			const edge = Math.max( Math.abs( x ) / ( w / 2 ), Math.abs( z ) / ( l / 2 ) );
+			const fold = 0.012 * Math.sin( x * 5 + z * 3.1 ) + 0.008 * Math.sin( z * 8 - x * 4 ) + 0.007 * Math.sin( x * 13 + z * 9 );
+			p.setXYZ( i, wx, terrainHeight( wx, wz ) + 0.05 + fold - 0.035 * THREE.MathUtils.smoothstep( edge, 0.9, 1.05 ), wz );
+		}
+		geo.computeVertexNormals();
+		const u = uv().x, v = uv().y.mul( 1.3 );
+		const a = stripe( u, 5, 0.25 ), b = stripe( v, 5, 0.25 ), fine = max( stripe( u.add( 0.1 ), 5, 0.03 ), stripe( v.add( 0.1 ), 5, 0.03 ) );
+		const check = mix( mix( vec3( 0.3, 0.035, 0.03 ), vec3( 0.11, 0.022, 0.025 ), a.add( b ).mul( 0.5 ) ), vec3( 0.5, 0.42, 0.28 ), fine.mul( 0.7 ) );
+		add( geo, cloth( check.mul( weave( 220 ) ) ) );
+
+		// Kissen am Kopfende
+		const pil = new THREE.SphereGeometry( 1, 24, 16 ), q = pil.attributes.position, sq = ( t, e ) => Math.sign( t ) * Math.pow( Math.abs( t ), e );
+		for ( let i = 0; i < q.count; i ++ ) q.setXYZ( i, sq( q.getX( i ), 0.55 ) * 0.27, q.getY( i ) * 0.075 * ( 1 - 0.25 * Math.exp( - ( q.getX( i ) ** 2 + q.getZ( i ) ** 2 ) * 6 ) ), sq( q.getZ( i ), 0.55 ) * 0.17 );
+		pil.computeVertexNormals();
+		const px = bx + 0.8 * s, pz = bz + 0.8 * c;
+		pil.rotateY( yaw + 0.06 ).translate( px, terrainHeight( px, pz ) + 0.12, pz );
+		add( pil, cloth( vec3( 0.52, 0.46, 0.35 ).mul( weave( 60 ) ) ) );
+	}
+
+	// gefaltete Decke auf dem Baumstamm: hier sitzt man
+	{
+		const g = new THREE.PlaneGeometry( 0.62, 1, 8, 16 ), p = g.attributes.position;
+		for ( let i = 0; i < p.count; i ++ ) {
+			const x = p.getX( i ), a = p.getY( i ) * 2.1, r = 0.468 + 0.006 * Math.sin( x * 21 + a * 5 );
+			p.setXYZ( i, x + 0.015 * Math.sin( a * 4 ), Math.cos( a ) * r, - Math.sin( a ) * r );
+		}
+		g.computeVertexNormals();
+		g.rotateY( 0.5 ).translate( LOG_SEAT.x, LOG_SEAT.y, LOG_SEAT.z );
+		add( g, cloth( mix( vec3( 0.07, 0.11, 0.1 ), vec3( 0.42, 0.38, 0.27 ), stripe( uv().y, 4, 0.06 ) ).mul( weave( 90 ) ) ) );
+	}
+
+	// Hängematte: Tuch hängt durch, Schnüre laufen zu den Stämmen; dreht sich leicht um die Aufhängung
+	const TOP = 1.75, group = new THREE.Group();
+	group.position.set( HAMMOCK.x, terrainHeight( HAMMOCK.x, HAMMOCK.z ) + TOP, HAMMOCK.z );
+	group.rotation.set( 0, HAMMOCK.yaw, 0, 'YXZ' );
+	scene.add( group );
+	{
+		const g = new THREE.PlaneGeometry( 1, 1, 18, 40 ), p = g.attributes.position;
+		for ( let i = 0; i < p.count; i ++ ) {
+			const u = p.getX( i ) * 2, t = p.getY( i ) * 2, half = 0.04 + 0.5 * Math.pow( Math.cos( t * Math.PI / 2 ), 0.55 );
+			const gather = 0.02 * Math.sin( u * 14 ) * Math.pow( Math.abs( t ), 3 ); // zusammengerafft an den Enden
+			p.setXYZ( i, u * half, - TOP + 0.6 + 0.6 * t * t + 0.3 * u * u * half * ( 1 - 0.4 * t * t ) / 0.54 + gather, - t * 1.3 );
+		}
+		g.computeVertexNormals();
+		const v = uv().x;
+		const col = mix( mix( vec3( 0.5, 0.43, 0.31 ), vec3( 0.07, 0.17, 0.17 ), stripe( v, 3, 0.16 ) ), vec3( 0.42, 0.15, 0.06 ), stripe( v.add( 0.17 ), 3, 0.04 ) );
+		add( g, cloth( col.mul( weave( 160 ) ) ), group );
+		const ropes = [];
+		for ( const e of [ - 1, 1 ] ) {
+			const T = HAMMOCK.trunk[ e > 0 ? 0 : 1 ], hook = V3( T.x, 0, T.z - e * T.r );
+			for ( let i = 0; i < 7; i ++ ) ropes.push( limbGeo( V3( ( i - 3 ) * 0.013, - TOP + 1.2, e * 1.29 ), hook, 0.004, 0.004 ) );
+			ropes.push( new THREE.TorusGeometry( T.r, 0.014, 6, 20 ).rotateX( Math.PI / 2 ).translate( T.x, 0, T.z ) );
+		}
+		add( mergeGeometries( ropes.map( r => r.toNonIndexed() ) ), cloth( vec3( 0.3, 0.23, 0.13 ) ), group );
+	}
+	const ax = Math.sin( HAMMOCK.yaw ) * 1.7, az = Math.cos( HAMMOCK.yaw ) * 1.7;
+	obstacles.push( { ax: HAMMOCK.x - ax, az: HAMMOCK.z - az, bx: HAMMOCK.x + ax, bz: HAMMOCK.z + az, r: 0.7 } );
+	return group;
+} )();
+
+// ---------------------------------------------------------------------------
 // Post-Processing-Pipeline: Kantenglättung + Bloom
 // ---------------------------------------------------------------------------
 
@@ -1357,6 +1488,8 @@ function onSessionStart() {
 	// VR beginnt dort, wo die Spielfigur gerade steht, mit derselben Blickrichtung
 	rig.position.set( player.pos.x, terrainHeight( player.pos.x, player.pos.z ), player.pos.z );
 	rig.rotation.set( 0, player.yaw, 0 );
+	if ( rest ) alignIn = 0.6; // saß man schon: Platz übernehmen, sobald die Kopfhaltung bekannt ist
+	renderer.xr.getReferenceSpace()?.addEventListener?.( 'reset', () => { if ( rest ) alignIn = 0.1; } ); // Meta-Taste „neu zentrieren“
 	if ( document.pointerLockElement ) document.exitPointerLock();
 	noClouds = LOW; // Wolken-Shader kostet pro Pixel viel
 	updateSun();
@@ -1370,7 +1503,8 @@ function onSessionEnd() {
 	noClouds = MOBILE;
 	updateSun();
 	// Spielfigur übernimmt die letzte VR-Position
-	const head = lastVRHead;
+	const head = rest ? rest.spot.exit : lastVRHead;
+	rest = null; vrLabel.visible = false; restChanged();
 	player.pos.set( head.x, 0, head.z );
 	player.y = terrainHeight( head.x, head.z );
 	player.yaw = lastVRYaw;
@@ -1405,6 +1539,7 @@ renderer.xr.addEventListener( 'sessionend', onSessionEnd );
 const vrOpts = { walkSpeed: 2.2, snapDeg: 30 }; // im VR-Menü einstellbar
 const UP = new THREE.Vector3( 0, 1, 0 );
 const _fwd = new THREE.Vector3(), _right = new THREE.Vector3(), _head = new THREE.Vector3();
+const _turnQ = new THREE.Quaternion();
 let snapReady = true;
 const lastVRHead = new THREE.Vector3( 0, 0, 11 ); let lastVRYaw = 0; // für die Rückkehr aus VR
 
@@ -1442,6 +1577,7 @@ function vrLocomotion( dt ) {
 	let move = [ 0, 0 ], turn = 0;
 	for ( const src of session.inputSources ) {
 		if ( ! src.gamepad ) continue;
+		if ( vrAwake( src ) ) return;
 		if ( src.handedness === 'left' ) move = stickOf( src );
 		else if ( src.handedness === 'right' ) turn = stickOf( src )[ 0 ];
 	}
@@ -1454,7 +1590,10 @@ function vrLocomotion( dt ) {
 	lastVRYaw = Math.atan2( - _fwd.x, - _fwd.z );
 	const rx0 = rig.position.x, rz0 = rig.position.z;
 
-	const mx = dead( move[ 0 ] ), my = dead( move[ 1 ] );
+	updateVRRest( dt );
+	if ( rest && Math.hypot( ...move ) > 0.8 ) standUp(); // kräftig drücken = aufstehen
+	const still = rest || transition.t >= 0;
+	const mx = still ? 0 : dead( move[ 0 ] ), my = still ? 0 : dead( move[ 1 ] );
 	if ( mx || my ) {
 		_fwd.set( 0, 0, - 1 ).transformDirection( xrCam.matrixWorld );
 		_fwd.y = 0;
@@ -1469,7 +1608,7 @@ function vrLocomotion( dt ) {
 		const angle = - Math.sign( turn ) * THREE.MathUtils.degToRad( vrOpts.snapDeg );
 		// um die Kopfposition drehen, nicht um den Rig-Ursprung
 		rig.position.sub( _head ).applyAxisAngle( UP, angle ).add( _head );
-		rig.rotation.y += angle;
+		rig.quaternion.premultiply( _turnQ.setFromAxisAngle( UP, angle ) );
 	} else if ( Math.abs( turn ) < 0.3 ) snapReady = true;
 
 	// Kopf-Position nach der Bewegung abschätzen, Kollision + Gelände folgen
@@ -1490,13 +1629,18 @@ function vrLocomotion( dt ) {
 const EYE = 1.7, WALK = 3.0, RUN = 7.0, JUMP = 5.5, GRAVITY = 16;
 const player = { pos: new THREE.Vector3( 0, 0, 11 ), vel: new THREE.Vector3(), vy: 0, y: 0, yaw: 0, pitch: - 0.05, onGround: true, bob: 0 };
 player.y = terrainHeight( player.pos.x, player.pos.z );
+let rest = null; // { spot, pose } solange man sitzt oder liegt
 
 const keys = new Set();
 const isGuiEvent = e => !! e.target.closest?.( '.lil-gui' );
 window.addEventListener( 'keydown', e => {
 	if ( isGuiEvent( e ) ) return;
 	keys.add( e.code );
-	if ( e.code === 'Space' && player.onGround && ! renderer.xr.isPresenting ) { player.vy = JUMP; player.onGround = false; }
+	if ( e.repeat ) { if ( e.code === 'Space' ) e.preventDefault(); return; }
+	if ( ! renderer.xr.isPresenting && e.code === 'KeyE' ) { if ( rest ) standUp(); else if ( aimed ) sitDown( aimed ); }
+	if ( ! renderer.xr.isPresenting && e.code === 'KeyQ' && rest ) switchPose();
+	if ( e.code === 'Space' && rest && ! renderer.xr.isPresenting ) standUp();
+	else if ( e.code === 'Space' && player.onGround && ! renderer.xr.isPresenting ) { player.vy = JUMP; player.onGround = false; }
 	if ( [ 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight' ].includes( e.code ) ) e.preventDefault();
 } );
 window.addEventListener( 'keyup', e => keys.delete( e.code ) );
@@ -1523,10 +1667,16 @@ window.addEventListener( 'mousemove', e => {
 	if ( document.pointerLockElement === renderer.domElement || dragging ) look( e.movementX, e.movementY );
 } );
 document.addEventListener( 'pointerlockchange', () => {
-	hint.style.display = document.pointerLockElement ? 'none' : 'block';
+	hint.style.display = document.pointerLockElement || rest ? 'none' : 'block';
 } );
 
 function applyPlayerCamera( dt ) {
+	if ( rest ) {
+		camera.position.copy( rest.pose.eye );
+		if ( rest.spot === SPOTS.matte ) camera.position.addScaledVector( _right.set( Math.cos( HAMMOCK.yaw ), 0, - Math.sin( HAMMOCK.yaw ) ), hammock.rotation.z * 0.75 ); // schaukelt mit
+		camera.rotation.set( player.pitch, player.yaw, 0 );
+		return;
+	}
 	// leichtes Kopfwippen beim Gehen
 	const speed = Math.hypot( player.vel.x, player.vel.z );
 	if ( player.onGround && speed > 0.3 ) player.bob += dt * speed * 2.2;
@@ -1547,7 +1697,7 @@ if ( MOBILE ) {
 		e.preventDefault(); // keine nachgestellten Mausklicks, kein Scrollen/Zoomen
 		hint.style.display = 'none';
 		for ( const t of e.changedTouches ) {
-			if ( t.clientX < innerWidth / 2 && moveId === null ) { moveId = t.identifier; ox = t.clientX; oy = t.clientY; }
+			if ( ! rest && t.clientX < innerWidth / 2 && moveId === null ) { moveId = t.identifier; ox = t.clientX; oy = t.clientY; }
 			else if ( lookId === null ) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; }
 		}
 	}, { passive: false } );
@@ -1597,6 +1747,11 @@ function desktopMove( dt ) {
 	if ( keys.has( 'KeyS' ) || keys.has( 'ArrowDown' ) ) f -= 1;
 	if ( keys.has( 'KeyD' ) || keys.has( 'ArrowRight' ) ) r += 1;
 	if ( keys.has( 'KeyA' ) || keys.has( 'ArrowLeft' ) ) r -= 1;
+	if ( rest ) { // Laufen = aufstehen
+		if ( Math.hypot( f, r ) > 0.5 ) standUp();
+		applyPlayerCamera( dt );
+		return;
+	}
 	const run = touchMove.run || keys.has( 'ShiftLeft' ) || keys.has( 'ShiftRight' );
 
 	// Laufrichtung nur aus dem Yaw: Hoch-/Runterschauen ändert die Richtung nicht
@@ -1634,8 +1789,285 @@ try { // Stand nach einem Wechsel der Grafikstufe wiederherstellen
 applyPlayerCamera( 0 );
 
 // ---------------------------------------------------------------------------
+// Ausruhen: hinsetzen, hinlegen, aufstehen – mit weicher Schwarzblende
+//   PC: ansehen + E · Handy: Knopf · VR: mit dem Controller zeigen + Trigger
+//   In VR richtet sich die Ansicht nach der echten Kopfhaltung aus: egal ob man auf dem Sofa sitzt
+//   oder im Bett liegt, man schaut danach bequem in die vorgesehene Richtung.
+// ---------------------------------------------------------------------------
+
+const at = ( x, z, h ) => new THREE.Vector3( x, terrainHeight( x, z ) + h, z );
+const SPOTS = ( () => {
+	const bs = Math.sin( BLANKET.yaw ), bc = Math.cos( BLANKET.yaw ), logYaw = 0.5 + Math.PI;
+	const hs = Math.sin( HAMMOCK.yaw ), hc = Math.cos( HAMMOCK.yaw );
+	return {
+		decke: { name: 'Decke am Feuer', aim: at( BLANKET.x, BLANKET.z, 0.1 ), exit: at( BLANKET.x + 1.7 * bs, BLANKET.z + 1.7 * bc, 0 ), poses: {
+			sitzen: { eye: at( BLANKET.x + 0.35 * bs, BLANKET.z + 0.35 * bc, 0.86 ), yaw: BLANKET.yaw, pitch: - 0.1 },
+			liegen: { eye: at( BLANKET.x + 0.78 * bs, BLANKET.z + 0.78 * bc, 0.38 ), yaw: BLANKET.yaw, pitch: 0.8, lie: true } } },
+		stamm: { name: 'Baumstamm', aim: new THREE.Vector3( LOG_SEAT.x, LOG_SEAT.y + 0.4, LOG_SEAT.z ), exit: at( LOG_SEAT.x + 1.1 * Math.sin( 0.5 ), LOG_SEAT.z + 1.1 * Math.cos( 0.5 ), 0 ), poses: {
+			sitzen: { eye: new THREE.Vector3( LOG_SEAT.x + 0.1 * Math.sin( 0.5 ), LOG_SEAT.y + 1.16, LOG_SEAT.z + 0.1 * Math.cos( 0.5 ) ), yaw: logYaw, pitch: - 0.12 } } },
+		matte: { name: 'Hängematte', aim: at( HAMMOCK.x, HAMMOCK.z, 0.8 ), exit: at( HAMMOCK.x - 1.1 * hc, HAMMOCK.z + 1.1 * hs, 0 ), poses: {
+			liegen: { eye: at( HAMMOCK.x + 0.75 * hs, HAMMOCK.z + 0.75 * hc, 1.04 ), yaw: HAMMOCK.yaw + 0.35, pitch: 0.5, lie: true } } }
+	};
+} )();
+let aimed = null, alignIn = - 1;
+
+// Schwarzblende und Einschlaf-Dunkel: Kugel um den Kopf, funktioniert am Bildschirm und in VR
+const veil = new THREE.Mesh( new THREE.SphereGeometry( 0.3, 16, 8 ), new THREE.MeshBasicNodeMaterial( { color: 0x000000, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false } ) );
+veil.renderOrder = 1000;
+veil.frustumCulled = false;
+veil.visible = false;
+camera.add( veil );
+
+const transition = { t: - 1, fn: null };
+function fadeTo( fn ) { // abblenden, umbauen, aufblenden
+	if ( transition.fn ) { const f = transition.fn; transition.fn = () => { f(); fn(); }; return; }
+	transition.t = transition.t < 0 ? 0 : 0.35 * Math.max( 0, 1 - ( transition.t - 0.45 ) / 0.6 );
+	transition.fn = fn;
+}
+function updateVeil( dt ) {
+	let k = 0;
+	if ( transition.t >= 0 ) {
+		transition.t += dt;
+		if ( transition.t < 0.35 ) k = transition.t / 0.35;
+		else {
+			if ( transition.fn ) { const f = transition.fn; transition.fn = null; transition.t = 0.35; f(); }
+			k = 1 - THREE.MathUtils.clamp( ( transition.t - 0.45 ) / 0.6, 0, 1 );
+			if ( transition.t > 1.05 ) transition.t = - 1;
+		}
+	}
+	// Helligkeit empfinden wir nicht linear: so wirkt das Dunklerwerden gleichmäßig
+	veil.material.opacity = 1 - ( 1 - k ) * Math.pow( 1 - sleep.k, 2.2 );
+	veil.visible = veil.material.opacity > 0.001;
+}
+
+function sitDown( key, poseName ) {
+	const spot = SPOTS[ key ], pose = spot.poses[ poseName ] || Object.values( spot.poses )[ 0 ];
+	fadeTo( () => {
+		rest = { spot, pose };
+		player.vel.set( 0, 0, 0 ); player.vy = 0; player.onGround = true;
+		player.pos.set( spot.exit.x, 0, spot.exit.z ); player.y = spot.exit.y;
+		if ( inVR ) { alignVR(); showVRLabel( 'Mach es dir bequem.\nTrigger: Blick ausrichten · Stick drücken: aufstehen', 9 ); }
+		else { player.yaw = pose.yaw; player.pitch = pose.pitch; applyPlayerCamera( 0 ); }
+		hint.style.display = 'none';
+		restChanged();
+	} );
+}
+function switchPose() {
+	if ( ! rest ) return;
+	const names = Object.keys( rest.spot.poses ), key = Object.keys( SPOTS ).find( k => SPOTS[ k ] === rest.spot );
+	if ( names.length > 1 ) sitDown( key, names.find( n => rest.spot.poses[ n ] !== rest.pose ) );
+}
+function standUp() {
+	if ( ! rest || transition.fn ) return;
+	fadeTo( () => {
+		const yaw = rest.pose.yaw, exit = rest.spot.exit;
+		rest = null; vrLabel.visible = false;
+		if ( inVR ) {
+			const h = vrHead();
+			rig.quaternion.setFromAxisAngle( UP, yaw - h.yaw );
+			const off = h.pos.applyQuaternion( rig.quaternion );
+			rig.position.set( exit.x - off.x, exit.y, exit.z - off.z );
+		} else { player.yaw = yaw; player.pitch = - 0.05; applyPlayerCamera( 0 ); }
+		restChanged();
+	} );
+}
+
+// Kopfhaltung im Raum des Spielers: Ort, Drehung um die Hochachse, Neigung
+const _hm = new THREE.Matrix4(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), XAXIS = new THREE.Vector3( 1, 0, 0 );
+function vrHead() {
+	_hm.copy( rig.matrixWorld ).invert().multiply( renderer.xr.getCamera().matrixWorld );
+	const fwd = new THREE.Vector3( 0, 0, - 1 ).transformDirection( _hm ), right = new THREE.Vector3( 1, 0, 0 ).transformDirection( _hm );
+	// aus der Rechts-Achse: bleibt eindeutig, auch wenn man im Liegen senkrecht nach oben schaut
+	const flat = Math.hypot( right.x, right.z ) > 0.5;
+	return { pos: new THREE.Vector3().setFromMatrixPosition( _hm ), yaw: flat ? Math.atan2( - right.z, right.x ) : Math.atan2( - fwd.x, - fwd.z ), pitch: Math.asin( THREE.MathUtils.clamp( fwd.y, - 1, 1 ) ) };
+}
+function alignVR() {
+	const h = vrHead(), { eye, yaw, pitch, lie } = rest.pose;
+	const tilt = lie ? THREE.MathUtils.clamp( pitch + 0.15 - h.pitch, - 1.2, 1.2 ) : 0; // beim Sitzen bleibt der Horizont gerade
+	rig.quaternion.setFromAxisAngle( UP, yaw ).multiply( _q1.setFromAxisAngle( XAXIS, tilt ) ).multiply( _q2.setFromAxisAngle( UP, - h.yaw ) );
+	rig.position.copy( eye ).sub( h.pos.applyQuaternion( rig.quaternion ) );
+}
+
+// Worauf wird gezeigt? Nächster Platz nahe am Strahl
+const _d = new THREE.Vector3();
+function spotOnRay( origin, dir, reach ) {
+	let best = null, bestT = reach;
+	for ( const [ key, s ] of Object.entries( SPOTS ) ) {
+		_d.copy( s.aim ).sub( origin );
+		const t = _d.dot( dir );
+		if ( t > 0 && t < bestT && _d.addScaledVector( dir, - t ).length() < 0.9 ) { best = key; bestT = t; }
+	}
+	return best;
+}
+
+// Knöpfe am Bildschirm; beim Ausruhen verschwindet die Bedienung nach ein paar Sekunden
+const restBar = document.getElementById( 'rest' ), restBtn = restBar.children[ 0 ], poseBtn = restBar.children[ 1 ];
+restBtn.addEventListener( 'click', () => { restBtn.blur(); if ( rest ) standUp(); else if ( aimed ) sitDown( aimed ); } );
+poseBtn.addEventListener( 'click', () => { poseBtn.blur(); switchPose(); } );
+let lastTouched = performance.now(), aimTick = 0;
+for ( const ev of [ 'pointerdown', 'pointermove', 'keydown', 'touchstart' ] ) window.addEventListener( ev, () => { lastTouched = performance.now(); }, { capture: true, passive: true } );
+function restChanged() {
+	aimed = null;
+	const key = MOBILE ? '' : ' (E)';
+	restBar.style.display = rest && ! inVR ? 'flex' : 'none';
+	if ( rest ) {
+		restBtn.textContent = 'Aufstehen' + key;
+		poseBtn.textContent = ( rest.pose.lie ? 'Aufsetzen' : 'Hinlegen' ) + ( MOBILE ? '' : ' (Q)' );
+	}
+	poseBtn.style.display = rest && Object.keys( rest.spot.poses ).length > 1 ? '' : 'none';
+	document.body.classList.toggle( 'resting', !! rest );
+	keepAwake();
+}
+function updateRestUI() {
+	document.body.classList.toggle( 'calm', ! inVR && ( sleep.asleep || ( !! rest && performance.now() - lastTouched > 6000 ) ) );
+	if ( inVR || rest || ++ aimTick % 6 ) return;
+	const key = transition.t >= 0 ? null : spotOnRay( camera.position, _d2.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ), 8 );
+	if ( key === aimed ) return;
+	aimed = key;
+	restBar.style.display = key ? 'flex' : 'none';
+	if ( key ) restBtn.textContent = `${ SPOTS[ key ].name }: ${ key === 'matte' ? 'hinlegen' : 'hinsetzen' }${ MOBILE ? '' : ' (E)' }`;
+}
+const _d2 = new THREE.Vector3();
+
+// Schrifttafel in VR: Name des Platzes beim Zeigen, kurze Hinweise
+const vrLabel = new THREE.Mesh( new THREE.PlaneGeometry( 1, 0.25 ), new THREE.MeshBasicNodeMaterial( { transparent: true, depthTest: false, depthWrite: false, fog: false } ) );
+const labelCanvas = Object.assign( document.createElement( 'canvas' ), { width: 1024, height: 256 } );
+const labelTex = new THREE.CanvasTexture( labelCanvas );
+labelTex.colorSpace = THREE.SRGBColorSpace;
+vrLabel.material.map = labelTex;
+vrLabel.renderOrder = 900;
+vrLabel.visible = false;
+scene.add( vrLabel );
+let labelText = '', labelLeft = 0, vrAim = null, vrAimHand = 0;
+function showVRLabel( text, seconds ) {
+	if ( text !== labelText ) {
+		labelText = text;
+		const g = labelCanvas.getContext( '2d' ), lines = text.split( '\n' );
+		g.clearRect( 0, 0, 1024, 256 );
+		g.fillStyle = 'rgba(12,18,26,.9)';
+		g.beginPath(); g.roundRect( 8, 8, 1008, 240, 60 ); g.fill();
+		g.fillStyle = '#fff6e0'; g.textAlign = 'center'; g.textBaseline = 'middle';
+		lines.forEach( ( l, i ) => { g.font = `${ i ? 37 : 60 }px system-ui, sans-serif`; g.fillText( l, 512, lines.length > 1 ? 90 + i * 80 : 128 ); } );
+		labelTex.needsUpdate = true;
+	}
+	labelLeft = seconds;
+	vrLabel.visible = true;
+}
+const _o = new THREE.Vector3();
+function updateVRRest( dt ) {
+	if ( alignIn >= 0 && ( alignIn -= dt ) < 0 && rest ) alignVR();
+	const xrCam = renderer.xr.getCamera();
+	if ( rest ) {
+		if ( vrLabel.visible ) {
+			if ( ( labelLeft -= dt ) < 0 || vrMenuOpen ) vrLabel.visible = false;
+			vrLabel.scale.setScalar( 0.7 );
+			vrLabel.quaternion.setFromRotationMatrix( xrCam.matrixWorld ); // gerade vor dem Blick, unterhalb der Mitte
+			vrLabel.position.set( 0, - 0.28, - 1.3 ).applyMatrix4( xrCam.matrixWorld );
+		}
+		return;
+	}
+	let key = null;
+	if ( ! vrMenuOpen && transition.t < 0 ) for ( let i = 0; i < 2 && ! key; i ++ ) {
+		const c = renderer.xr.getController( i );
+		if ( ! c.visible ) continue;
+		key = spotOnRay( _o.setFromMatrixPosition( c.matrixWorld ), _d2.set( 0, 0, - 1 ).transformDirection( c.matrixWorld ), 13 );
+		vrAimHand = i;
+	}
+	vrAim = key;
+	rays.forEach( ( r, i ) => { r.visible = vrMenuOpen || ( !! key && i === vrAimHand ); } );
+	vrLabel.visible = !! key;
+	if ( key ) {
+		showVRLabel( `${ SPOTS[ key ].name }\nTrigger: ${ key === 'matte' ? 'hinlegen' : 'hinsetzen' }`, 1 );
+		vrLabel.position.copy( SPOTS[ key ].aim ); vrLabel.position.y += 0.75;
+		const d = vrLabel.position.distanceTo( _head );
+		vrLabel.scale.setScalar( THREE.MathUtils.clamp( d * 0.32, 0.6, 3 ) );
+		vrLabel.lookAt( _head );
+	}
+}
+for ( let i = 0; i < 2; i ++ ) renderer.xr.getController( i ).addEventListener( 'selectstart', () => {
+	if ( ! inVR || vrMenuOpen || sleep.k > 0 || performance.now() - wokeAt < 600 ) return;
+	if ( rest ) fadeTo( () => { if ( rest ) alignVR(); } );
+	else if ( vrAim ) sitDown( vrAim );
+} );
+
+// --- Stimmungen: ein Klick stellt Uhrzeit, Nebel, Wolken, Wind und Lichter ein; die Zeit bleibt dabei stehen
+const MOODS = {
+	'Morgennebel': { light: 1.55, time: 8.7, fog: 0.011, mist: 3.2, clouds: 0.3, wind: 0.5, fireflies: 0, campfire: false },
+	'Goldener Abend': { light: 1.45, time: 18.1, fog: 0.005, mist: 0.45, clouds: 0.4, wind: 0.8, fireflies: 6, campfire: true },
+	'Lagerfeuer': { light: 1, time: 19.1, fog: 0.006, mist: 0.8, clouds: 0.2, wind: 0.5, fireflies: 7, campfire: true },
+	'Sternennacht': { light: 1, time: 0.5, fog: 0.003, mist: 0.4, clouds: 0, wind: 0.35, fireflies: 3, campfire: false }
+};
+function setMood( name ) {
+	const m = MOODS[ name ];
+	fadeTo( () => {
+		Object.assign( params, { time: m.time, cycle: false, fogDensity: m.fog, mist: m.mist, clouds: m.clouds, fireflies: m.fireflies, campfire: m.campfire } );
+		settings.exposure = m.light;
+		scene.fog.density = m.fog;
+		U.windStrength.value = m.wind;
+		updateSun();
+		refreshMenus();
+	} );
+}
+
+// --- Einschlaf-Timer: im letzten Drittel (höchstens 10 Minuten) werden Bild und Ton langsam leiser
+const sleep = { minutes: 0, end: 0, k: 0, asleep: false, hidden: [] };
+let wokeAt = 0;
+const TIMES = [ 0, 15, 30, 60 ];
+function setTimer( min ) { sleep.minutes = min; sleep.end = performance.now() + min * 60000; keepAwake(); }
+function updateSleep( dt ) {
+	if ( sleep.minutes ) {
+		const len = Math.min( 10, sleep.minutes / 3 ) * 60000;
+		sleep.k = THREE.MathUtils.clamp( 1 - ( sleep.end - performance.now() ) / len, 0, 1 );
+		if ( sleep.k >= 1 && ! sleep.asleep ) {
+			sleep.asleep = true;
+			// alles ausblenden spart Strom; Lichter bleiben, sonst müssten beim Aufwachen alle Shader neu gebaut werden
+			sleep.hidden = scene.children.filter( c => c !== rig && c.visible && ! c.isLight && ! c.getObjectByProperty( 'isLight', true ) );
+			for ( const c of sleep.hidden ) c.visible = false;
+			keepAwake();
+		}
+	} else if ( sleep.k > 0 ) sleep.k = Math.max( 0, sleep.k - dt / 4 );
+}
+function wake() { // jede Taste, jeder Klick, jede Berührung
+	if ( ! sleep.minutes || sleep.k <= 0 ) return false;
+	sleep.minutes = 0; sleep.asleep = false; wokeAt = performance.now();
+	for ( const c of sleep.hidden ) c.visible = true;
+	sleep.hidden = [];
+	updateSun();
+	refreshMenus();
+	keepAwake();
+	return true;
+}
+for ( const ev of [ 'pointerdown', 'keydown', 'touchstart' ] ) window.addEventListener( ev, e => { if ( wake() && ev === 'keydown' ) e.stopImmediatePropagation(); }, { capture: true } );
+const vrAwake = src => src.gamepad.buttons.some( b => b.pressed ) && wake();
+
+// Handy: Bildschirm bleibt an, solange man ausruht oder der Timer läuft
+let wakeLock = null;
+async function keepAwake() {
+	const want = ( rest || sleep.minutes ) && ! sleep.asleep && ! document.hidden;
+	try {
+		if ( want && ! wakeLock && navigator.wakeLock ) {
+			wakeLock = await navigator.wakeLock.request( 'screen' );
+			wakeLock.addEventListener( 'release', () => { wakeLock = null; } );
+		} else if ( ! want && wakeLock ) await wakeLock.release();
+	} catch { /* nicht erlaubt, z. B. im Stromsparmodus */ }
+}
+document.addEventListener( 'visibilitychange', keepAwake );
+
+function updateHammock( dt, now ) { // schaukelt leise; in VR ruhig, sobald man darin liegt (sonst Schwindel)
+	const goal = rest?.spot === SPOTS.matte ? ( inVR ? 0 : 0.022 ) : 0.03;
+	hammock.userData.a = THREE.MathUtils.lerp( hammock.userData.a ?? 0.03, goal, Math.min( 1, dt * 2 ) );
+	hammock.rotation.z = Math.sin( now / 1000 * 1.05 ) * hammock.userData.a;
+}
+
+// ---------------------------------------------------------------------------
 // Bedienoberfläche
 // ---------------------------------------------------------------------------
+
+function refreshMenus() {
+	for ( const g of [ gui, vrGui, vrMain ] ) for ( const c of g.controllersRecursive() ) c.updateDisplay();
+	timerBtn.name( timerName() );
+}
+const timerName = () => `Einschlaf-Timer: ${ sleep.minutes ? sleep.minutes + ' Minuten' : 'aus' }`;
 
 const SHADOW_TYPES = { 'Basic (hart)': THREE.BasicShadowMap, 'PCF (weich)': THREE.PCFShadowMap, 'VSM (Varianz)': THREE.VSMShadowMap };
 function applyShadowType( v ) {
@@ -1649,12 +2081,23 @@ function applyShadowRes( v ) {
 	updateInfo();
 }
 
-const gui = new GUI( { title: 'Waldlichtung – Einstellungen' } );
+const gui = new GUI( { title: 'Waldlichtung' } );
 const exitVRBtn = gui.add( { exit: () => exitVR() }, 'exit' ).name( '⏏  VR beenden' );
 exitVRBtn.hide();
 
+const fMood = gui.addFolder( 'Stimmung' );
+for ( const name of Object.keys( MOODS ) ) fMood.add( { go: () => setMood( name ) }, 'go' ).name( name );
+fMood.add( params, 'cycle' ).name( 'Tag/Nacht läuft' );
+const fRest = gui.addFolder( 'Ausruhen' );
+fRest.add( { go: () => sitDown( 'decke', 'sitzen' ) }, 'go' ).name( 'Decke am Feuer: sitzen' );
+fRest.add( { go: () => sitDown( 'decke', 'liegen' ) }, 'go' ).name( 'Decke am Feuer: liegen' );
+fRest.add( { go: () => sitDown( 'stamm' ) }, 'go' ).name( 'Baumstamm' );
+fRest.add( { go: () => sitDown( 'matte' ) }, 'go' ).name( 'Hängematte' );
+fRest.add( sleep, 'minutes', { 'Aus': 0, '15 Minuten': 15, '30 Minuten': 30, '60 Minuten': 60 } ).name( 'Einschlaf-Timer' ).onChange( v => { setTimer( v ); timerBtn.name( timerName() ); } );
+const fMore = gui.addFolder( 'Mehr Einstellungen' );
+
 // Grafikstufe: Bäume und Gras werden beim Laden gebaut -> Seite lädt neu, Uhrzeit und Standort bleiben
-gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onChange( v => {
+fMore.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onChange( v => {
 	try {
 		localStorage.setItem( 'waldlichtung-grafik', v );
 		sessionStorage.setItem( 'waldlichtung-stand', JSON.stringify( { time: params.time, x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch } ) );
@@ -1667,12 +2110,12 @@ gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onCh
 } );
 function savedQualityBlocked() { try { return ! localStorage.getItem( 'waldlichtung-grafik' ); } catch { return true; } }
 
-const fAA = gui.addFolder( 'Kantenglättung' );
+const fAA = fMore.addFolder( 'Kantenglättung' ).close();
 fAA.add( settings, 'aa', [ 'Aus', 'MSAA 4x', 'FXAA', 'SMAA', 'TRAA (temporal)' ] ).name( 'Verfahren' ).onChange( () => { buildPipeline(); updateInfo(); } );
 fAA.add( settings, 'pixelRatio', 0.5, 2, 0.25 ).name( 'Auflösung (Pixel-Ratio)' ).listen().onChange( v => { settings.autoRes = false; renderer.setPixelRatio( v ); updateInfo(); } );
 fAA.add( settings, 'autoRes' ).name( 'Auflösung automatisch' ).listen();
 
-const fSh = gui.addFolder( 'Schatten' );
+const fSh = fMore.addFolder( 'Schatten' ).close();
 fSh.add( settings, 'shadows' ).name( 'Schatten an' ).onChange( v => { sun.castShadow = v; buildPipeline(); } );
 fSh.add( settings, 'shadowType', Object.keys( SHADOW_TYPES ) ).name( 'Filter' ).onChange( applyShadowType );
 fSh.add( settings, 'shadowRes', [ 512, 1024, 2048, 4096 ] ).name( 'Shadow-Map-Größe' ).onChange( applyShadowRes );
@@ -1683,9 +2126,8 @@ fSh.add( sun.shadow, 'normalBias', 0, 0.2, 0.005 ).name( 'Normal-Bias' );
 fSh.add( settings, 'grassShadows' ).name( 'Gras wirft Schatten' ).onChange( v => { grass.castShadow = v; } );
 fSh.add( settings, 'showShadowCam' ).name( 'Schatten-Kamera zeigen' ).onChange( v => { shadowHelper.visible = v; } );
 
-const fLi = gui.addFolder( 'Licht & Himmel' );
+const fLi = fMore.addFolder( 'Licht & Himmel' ).close();
 fLi.add( params, 'time', 0, 24, 0.05 ).name( 'Uhrzeit' ).listen().onChange( updateSun );
-fLi.add( params, 'cycle' ).name( 'Tag/Nacht läuft' );
 fLi.add( params, 'dayMinutes', 1, 30, 1 ).name( 'Minuten pro Tag' );
 fLi.add( params, 'sunAzimuth', 0, 360, 1 ).name( 'Sonnenbahn drehen °' ).onChange( updateSun );
 fLi.add( params, 'fogDensity', 0, 0.04, 0.001 ).name( 'Nebel' ).onChange( v => { scene.fog.density = v; } );
@@ -1696,13 +2138,13 @@ fLi.add( settings, 'toneMapping', [ 'AgX', 'ACES Filmic', 'Neutral', 'Keins' ] )
 } );
 fLi.add( settings, 'exposure', 0.2, 2.5, 0.05 ).name( 'Belichtung' ).onChange( updateSun );
 
-const fFx = gui.addFolder( 'Shader-Effekte' );
+const fFx = fMore.addFolder( 'Shader-Effekte' ).close();
 fFx.add( U.windStrength, 'value', 0, 3, 0.05 ).name( 'Windstärke' );
 fFx.add( U.windSpeed, 'value', 0, 3, 0.05 ).name( 'Windtempo' );
 fFx.add( U.translucency, 'value', 0, 1.5, 0.05 ).name( 'Blatt-Transluzenz' );
 fFx.add( params, 'fireflies', 0, 20, 0.5 ).name( 'Glühwürmchen' ).onChange( updateSun );
 
-const fLa = gui.addFolder( 'Licht in der Nacht' );
+const fLa = fMore.addFolder( 'Licht in der Nacht' ).close();
 fLa.add( params, 'campfire' ).name( 'Lagerfeuer' );
 fFx.add( settings, 'godrays' ).name( 'Lichtstrahlen' ).onChange( buildPipeline );
 fFx.add( settings, 'godraysPower', 0, 3, 0.05 ).name( 'Strahlen-Stärke' ).onChange( updateSun );
@@ -1710,7 +2152,7 @@ fFx.add( settings, 'bloom' ).name( 'Bloom' ).onChange( buildPipeline );
 fFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChange( applyBloom );
 fFx.add( settings, 'bloomThreshold', 0, 2, 0.05 ).name( 'Bloom-Schwelle' ).onChange( v => { if ( bloomPass ) bloomPass.threshold.value = v; if ( xrBloom ) xrBloom.threshold.value = v; } );
 
-const fSo = gui.addFolder( 'Geräusche' );
+const fSo = fMore.addFolder( 'Geräusche' ).close();
 fSo.add( sound, 'on' ).name( 'Ton an' );
 fSo.add( sound, 'master', 0, 1, 0.05 ).name( 'Gesamtlautstärke' );
 fSo.add( sound, 'wind', 0, 1.5, 0.05 ).name( 'Wind & Blätter' );
@@ -1721,6 +2163,7 @@ fSo.add( sound, 'fire', 0, 1.5, 0.05 ).name( 'Lagerfeuer-Knistern' );
 fSo.add( sound, 'musicOn' ).name( 'Musik' );
 fSo.add( sound, 'music', 0, 1, 0.05 ).name( 'Musik-Lautstärke' );
 
+fMore.close();
 if ( window.innerWidth < 900 ) gui.close();
 
 // ---------------------------------------------------------------------------
@@ -1752,7 +2195,29 @@ const vrActions = {
 	}
 };
 vrGui.add( vrActions, 'close' ).name( '✕  Menü schließen' );
-vrGui.add( vrActions, 'exit' ).name( '⏏  VR beenden' );
+vrGui.add( { back: () => setTimeout( () => showVRPage( vrMainMesh ), 0 ) }, 'back' ).name( '←  Zurück' );
+
+// Hauptseite in VR: nur das, was man zum Entspannen braucht
+const vrMainHost = vrMenuHost.cloneNode( false );
+document.body.appendChild( vrMainHost );
+const vrMain = new GUI( { title: 'Waldlichtung', container: vrMainHost, width: 360 } );
+vrMain.add( vrActions, 'close' ).name( '✕  Menü schließen' );
+const vmMood = vrMain.addFolder( 'Stimmung' );
+for ( const name of Object.keys( MOODS ) ) vmMood.add( { go: () => { setVRMenu( false ); setMood( name ); } }, 'go' ).name( name );
+vmMood.add( params, 'cycle' ).name( 'Tag/Nacht läuft' );
+const vmRest = vrMain.addFolder( 'Ausruhen' );
+for ( const [ label, key, pose ] of [ [ 'Decke am Feuer: sitzen', 'decke', 'sitzen' ], [ 'Decke am Feuer: liegen', 'decke', 'liegen' ], [ 'Baumstamm', 'stamm' ], [ 'Hängematte', 'matte' ] ] )
+	vmRest.add( { go: () => { setVRMenu( false ); sitDown( key, pose ); } }, 'go' ).name( label );
+vmRest.add( { go: () => { setVRMenu( false ); standUp(); } }, 'go' ).name( 'Aufstehen' );
+const timerBtn = vmRest.add( { next: () => {
+	setTimer( TIMES[ ( TIMES.indexOf( sleep.minutes ) + 1 ) % TIMES.length ] );
+	refreshMenus();
+} }, 'next' ).name( timerName() );
+const vmSound = vrMain.addFolder( 'Ton' );
+vmSound.add( sound, 'master', 0, 1, 0.05 ).name( 'Lautstärke' );
+vmSound.add( sound, 'musicOn' ).name( 'Musik' );
+vrMain.add( { more: () => setTimeout( () => showVRPage( vrMenuMesh ), 0 ) }, 'more' ).name( 'Mehr Einstellungen  →' );
+vrMain.add( vrActions, 'exit' ).name( '⏏  VR beenden' );
 
 const vLi = vrGui.addFolder( 'Licht & Himmel' );
 const vrTimeCtrl = vLi.add( params, 'time', 0, 24, 0.05 ).name( 'Uhrzeit' ).onChange( updateSun );
@@ -1794,7 +2259,7 @@ vSo.add( sound, 'music', 0, 1, 0.05 ).name( 'Musik-Lautstärke' );
 
 // Häkchen: lil-gui legt sie in ein <label>. HTMLMesh klickt Label UND Häkchen an -> doppelt umgeschaltet.
 // Label durch ein <div> ersetzen, dann kommt genau ein Klick an.
-for ( const c of vrGui.controllersRecursive() ) {
+for ( const c of [ ...vrMain.controllersRecursive(), ...vrGui.controllersRecursive() ] ) {
 	if ( c.$input?.type !== 'checkbox' ) continue;
 	const label = c.$input.closest( 'label' );
 	if ( ! label ) continue;
@@ -1805,14 +2270,15 @@ for ( const c of vrGui.controllersRecursive() ) {
 }
 
 // Ordner nicht einklappbar: die Fläche in VR hat eine feste Größe
-for ( const f of [ vrGui, ...vrGui.foldersRecursive() ] ) f.close = () => f;
+for ( const f of [ vrMain, ...vrMain.foldersRecursive(), vrGui, ...vrGui.foldersRecursive() ] ) f.close = () => f;
 
 const vrMenu = new InteractiveGroup();
 const vrMenuMesh = new HTMLMesh( vrGui.domElement );
-vrMenuMesh.scale.setScalar( 1.0 );
-vrMenuMesh.material.fog = false;
-vrMenuMesh.material.toneMapped = false;
-vrMenu.add( vrMenuMesh );
+const vrMainMesh = new HTMLMesh( vrMain.domElement );
+vrMainMesh.scale.setScalar( 1.3 );
+for ( const m of [ vrMenuMesh, vrMainMesh ] ) { m.material.fog = false; m.material.toneMapped = false; }
+function showVRPage( mesh ) { vrMenu.remove( vrMenuMesh, vrMainMesh ); vrMenu.add( mesh ); }
+showVRPage( vrMainMesh );
 
 // Laserstrahlen an beiden Controllern (nur sichtbar, solange das Menü offen ist)
 const rayGeo = new THREE.BufferGeometry().setFromPoints( [ new THREE.Vector3( 0, 0, 0 ), new THREE.Vector3( 0, 0, - 3 ) ] );
@@ -1834,7 +2300,8 @@ function setVRMenu( open ) {
 	for ( const r of rays ) r.visible = open;
 	if ( ! open ) { scene.remove( vrMenu ); return; }
 	// Regler auf aktuelle Werte bringen (falls am PC geändert)
-	for ( const c of vrGui.controllersRecursive() ) c.updateDisplay();
+	refreshMenus();
+	showVRPage( vrMainMesh );
 	// 0,9 m vor den Kopf, etwas unter Augenhöhe, zum Kopf gedreht
 	const xrCam = renderer.xr.getCamera();
 	const head = new THREE.Vector3().setFromMatrixPosition( xrCam.matrixWorld );
@@ -1844,7 +2311,12 @@ function setVRMenu( open ) {
 	dir.normalize();
 	vrMenu.position.copy( head ).addScaledVector( dir, 0.9 );
 	vrMenu.position.y -= 0.2;
-	vrMenu.lookAt( head.x, vrMenu.position.y, head.z );
+	vrMenu.up.copy( UP );
+	if ( rest ) { // im Liegen direkt vor den Blick, passend zur Kopfneigung
+		vrMenu.position.set( 0, 0, - 0.9 ).applyMatrix4( xrCam.matrixWorld );
+		vrMenu.up.set( 0, 1, 0 ).transformDirection( xrCam.matrixWorld );
+		vrMenu.lookAt( head );
+	} else vrMenu.lookAt( head.x, vrMenu.position.y, head.z );
 	scene.add( vrMenu );
 }
 
@@ -2473,8 +2945,8 @@ const music = ( () => {
 // --- Steuerung pro Bild ---------------------------------------------------------
 function updateSound( dt ) {
 	if ( actx.state !== 'running' ) return;
-	listener.setMasterVolume( sound.on ? sound.master : 0 );
-	if ( ! sound.on ) return;
+	listener.setMasterVolume( sound.on ? sound.master * Math.pow( 1 - sleep.k, 1.6 ) : 0 );
+	if ( ! sound.on || sleep.asleep ) return;
 	const now = actx.currentTime;
 	busWind.gain.value = sound.wind;
 	busSteps.gain.value = sound.steps;
@@ -2506,7 +2978,7 @@ function updateInfo() {
 	const xr = renderer.xr.isPresenting ? `VR aktiv (${ backend }) – AA: MSAA 4x${ settings.bloom ? ' + Bloom' : '' }` : `AA: ${ settings.aa }`;
 	info.innerHTML = `<b>${ backend }</b>  ·  ${ fps } FPS\n${ xr }\n` +
 		`Schatten: ${ settings.shadowType }, ${ settings.shadowRes }²\n` +
-		( renderer.xr.isPresenting ? `Linker Stick: laufen · Rechter Stick: drehen · A/B/X/Y: Menü` : MOBILE ? '' : `Esc: Maus frei für das Menü` );
+		( renderer.xr.isPresenting ? `Linker Stick: laufen · Rechter Stick: drehen · A/B/X/Y: Menü · Auf Decke, Stamm oder Hängematte zeigen + Trigger: hinsetzen` : MOBILE ? '' : `Esc: Maus frei für das Menü` );
 }
 
 window.addEventListener( 'resize', () => {
@@ -2541,7 +3013,11 @@ function animate() {
 	const dt = Math.min( ( now - prevT ) / 1000, 0.1 );
 	prevT = now;
 
-	if ( params.cycle ) {
+	updateSleep( dt );
+	updateVeil( dt );
+	updateHammock( dt, now );
+	updateRestUI();
+	if ( params.cycle && ! sleep.asleep ) {
 		params.time = ( params.time + dt * 24 / ( params.dayMinutes * 60 ) ) % 24;
 		updateSun();
 		// VR-Menü-Anzeige nur 1× pro Sekunde auffrischen (Neuzeichnen der Menüfläche kostet)
@@ -2584,7 +3060,7 @@ async function bench( n = 25 ) {
 	renderer.setAnimationLoop( animate );
 	return + ms.toFixed( 1 );
 }
-window.__demo = { sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, vrMain, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
