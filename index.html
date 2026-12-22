@@ -38,8 +38,8 @@
 	#tiles button:hover, #tiles button:focus-visible { filter: brightness(1.15); outline: none; transform: translateY(-4px) scale(1.02); }
 	#tiles button:active { transform: scale(.97); }
 	#tiles canvas { display: block; width: 100%; height: auto; touch-action: auto; pointer-events: none; }
-	#tiles button { margin: 0 clamp(4px, .8vw, 8px); } #tiles .big { grid-column: span 12; } #tiles .small { grid-column: span 10; } #tiles .first { grid-column: 21 / span 10; }
-	@media (max-width: 520px) and (orientation: portrait) { #tiles .grid { width: min(262px, calc(100vw - 28px)); row-gap: 7px; padding-top: 68px; } #tiles .big { grid-column: span 30; } #tiles .small, #tiles .first { grid-column: span 15; } }
+	#tiles button { margin: 0 clamp(4px, .8vw, 8px); } #tiles .big { grid-column: span 10; } #tiles .small { grid-column: span 10; } #tiles .first { grid-column: 16 / span 10; }
+	@media (max-width: 520px) and (orientation: portrait) { #tiles .grid { width: min(372px, calc(100vw - 18px)); row-gap: 8px; padding-top: 68px; } #tiles .big { grid-column: span 20; } #tiles .small, #tiles .first { grid-column: span 12; } }
 	#info { display: none; }
 	.tech #info { display: block; }
 	.tech .lil-gui.autoPlace { top: calc(72px + env(safe-area-inset-top)) !important; max-height: calc(100vh - 90px); }
@@ -184,6 +184,14 @@ const onDock = ( x, z, pad = 0 ) => {
 	return u > - pad && u < DOCK.len + pad && Math.abs( dx * DOCK.dz - dz * DOCK.dx ) < DOCK.half + pad;
 };
 
+// Unterstand am linken Rand der Lichtung: Blick über das Feuer zum Teich. u = nach vorn, v = nach links
+const SHELTER = { x: - 8.6, z: 1.2, fx: 0.9927, fz: - 0.1206, hw: 1.75, back: 1.2, front: 1.25, eaveY: 2.2, ridgeY: 2.86, eaveZ: 1.6, roofX: 2.05 };
+const shelterPoint = ( v, u ) => [ SHELTER.x + SHELTER.fx * u + SHELTER.fz * v, SHELTER.z + SHELTER.fz * u - SHELTER.fx * v ];
+const onShelter = ( x, z, pad = 0 ) => {
+	const dx = x - SHELTER.x, dz = z - SHELTER.z, u = dx * SHELTER.fx + dz * SHELTER.fz;
+	return u > - SHELTER.back - pad && u < SHELTER.front + pad && Math.abs( dx * SHELTER.fz - dz * SHELTER.fx ) < SHELTER.hw + pad;
+};
+
 // Gelände ohne Wasser: flache Lichtung, sanfte Hügel im Wald
 function naturalHeight( x, z ) {
 	const r = Math.hypot( x, z );
@@ -229,7 +237,12 @@ function terrainHeight( x, z ) {
 	const hb = s > 0.9 ? h : L( s < 0 ? y - 0.2 * ( 1 - Math.exp( s / 0.16 ) ) : y + 0.15 * s, h, S( s, 0.05, 0.9 ) );
 	return p > 1.3 ? hb : s > 0.9 ? hp : Math.min( hp, hb );
 }
-const walkHeight = ( x, z ) => onDock( x, z ) ? DOCK.y : terrainHeight( x, z ); // begehbare Höhe: der Steg zählt mit
+{ // Bretterboden knapp über der höchsten Stelle
+	let top = - 9;
+	for ( let u = - 1.2; u <= 1.3; u += 0.25 ) for ( let v = - 1.75; v <= 1.8; v += 0.35 ) top = Math.max( top, terrainHeight( ...shelterPoint( v, u ) ) );
+	SHELTER.y = top + 0.09; SHELTER.seat = SHELTER.y + 0.52;
+}
+const walkHeight = ( x, z ) => onDock( x, z ) ? DOCK.y : onShelter( x, z ) ? SHELTER.y : terrainHeight( x, z ); // begehbare Höhe: Steg und Hüttenboden zählen mit
 
 // ---------------------------------------------------------------------------
 // Renderer, Szene, Kamera
@@ -310,8 +323,17 @@ const U = {
 	sunDir: uniform( new THREE.Vector3( 0, 1, 0 ) ),
 	sunColor: uniform( new THREE.Color( 1, 1, 1 ) ),
 	translucency: uniform( 0.35 ),
-	fireflyGlow: uniform( 6.0 )
+	fireflyGlow: uniform( 6.0 ),
+	rain: uniform( 0 ), wet: uniform( 0 ), drip: uniform( 0 ), rainT: uniform( 0 ) // Regen 0–1, Nässe, Nachtropfen, eigene Uhr
 };
+const weather = { k: 0 }; // wie weit der Himmel zugezogen ist, 0–1
+
+// Nässe: Oberfläche wird dunkler und glänzt
+function wetted( mat, darken, gloss, where = float( 1 ) ) {
+	const w = U.wet.mul( where );
+	mat.colorNode = mat.colorNode.mul( w.mul( darken ).oneMinus() );
+	mat.roughnessNode = mix( mat.roughnessNode ?? float( mat.roughness ), float( gloss ), w );
+}
 
 // Wind als TSL-Funktion: großräumige Böen (Noise) + schnelles Flattern (Sinus)
 const windAt = Fn( ( [ p, freq ] ) => {
@@ -362,6 +384,7 @@ const params = {
 	sunAzimuth: 75,                                                   // dreht die Sonnenbahn
 	fogDensity: 0.005,
 	clouds: 0.35,
+	rain: Math.min( 1, Number( query.get( 'regen' ) ) || 0 ),           // 0–1 (?regen=0.8)
 	fireflies: 6,
 	frogs: 1,                                                         // 2 = Froschkonzert
 	campfire: true,
@@ -416,12 +439,25 @@ const sunDisc = new THREE.Mesh( new THREE.SphereGeometry( 8, 24, 12 ), new THREE
 sunDisc.material.colorNode = U.sunColor.mul( vec3( 1.0, 0.92, 0.75 ) ).mul( 40 );
 scene.add( sunDisc );
 
+// --- Regenwolken: graue Kuppel vor Himmel, Sonne, Mond und Sternen
+U.fogColor = uniform( scene.fog.color );
+const overcast = ( () => {
+	const mat = new THREE.MeshBasicNodeMaterial( { side: THREE.BackSide, transparent: true, depthWrite: false, fog: false } );
+	const dir = normalize( positionWorld.sub( cameraPosition ) ), up = max( dir.y, 0 ), p = dir.xz.div( up.add( 0.22 ) );
+	const n = mx_noise_float( vec3( p.mul( 1.1 ).add( time.mul( 0.012 ) ), time.mul( 0.01 ) ) ).add( LOW ? float( 0 ) : mx_noise_float( vec3( p.mul( 2.9 ).add( time.mul( 0.02 ) ), 4 ) ).mul( 0.45 ) );
+	mat.colorNode = U.fogColor.mul( mix( float( 1 ), n.mul( 0.3 ).add( 0.86 ), smoothstep( 0.03, 0.4, up ) ) );
+	mat.opacityNode = U.gloom = uniform( 0 );
+	const mesh = new THREE.Mesh( new THREE.SphereGeometry( 400, 32, 16 ), mat );
+	mesh.frustumCulled = false; mesh.renderOrder = - 0.5; mesh.visible = false;
+	scene.add( mesh );
+	return mesh;
+} )();
+
 // --- Nebel: Ferndunst + Bodennebel in den Senken (morgens/abends/nachts), Dunst leuchtet zur Sonne hin
 U.mist = uniform( 0.2 );
-U.fogColor = uniform( scene.fog.color );
 {
 	const d = positionView.z.negate();
-	const far = d.mul( reference( 'density', 'float', scene.fog ) );
+	const far = d.mul( reference( 'density', 'float', scene.fog ).add( U.rain.mul( 0.008 ) ) );
 	const f1 = far.mul( far ).negate().exp();
 	const low = max( positionWorld.y.add( 0.6 ), 0 ).mul( - 0.75 ).exp();
 	const drift = LOW || MID ? float( 1 ) : mx_noise_float( vec3( positionWorld.xz.mul( 0.06 ).add( time.mul( 0.04 ) ), 0 ) ).mul( 0.6 ).add( 0.8 );
@@ -463,6 +499,9 @@ function updateSun() {
 		sun.intensity = 0.42 * S( - elev, 3, 7 );
 		U.sunDir.value.copy( _moonDir );
 	}
+	const wk = weather.k; // Regenwolken nehmen das direkte Licht weg
+	sun.intensity *= 1 - 0.9 * wk;
+	sun.color.lerp( _c1.setRGB( 0.75, 0.82, 0.9 ), 0.8 * wk );
 	sun.target.position.set( 0, 0, 0 );
 	U.sunColor.value.copy( sun.color ).multiplyScalar( Math.min( 1, sun.intensity / 1.5 ) );
 
@@ -473,18 +512,22 @@ function updateSun() {
 	hemi.groundColor.setRGB( 0.04, 0.05, 0.04 ).lerp( _c2, dayK );
 	hemi.intensity = THREE.MathUtils.lerp( 0.32, 0.25 + 0.75 * e, dayK );
 
+	hemi.color.lerp( _c1.setRGB( 0.1, 0.13, 0.2 ).lerp( _c2.setRGB( 0.7, 0.78, 0.84 ), dayK ), wk );
+	hemi.intensity *= 1 + 0.6 * wk * dayK;
+
 	// Nebel: Tag bläulich, Dämmerung warm, Nacht tiefblau
 	_c1.setRGB( 0.85, 0.5, 0.38 ); _c2.setRGB( 0.62, 0.74, 0.84 );
 	_c3.copy( _c1 ).lerp( _c2, Math.pow( e, 0.6 ) ).multiplyScalar( 0.35 + 0.65 * e );
 	scene.fog.color.setRGB( 0.016, 0.026, 0.055 ).lerp( _c3, S( elev, - 10, 4 ) );
+	scene.fog.color.lerp( _c1.setRGB( 0.013, 0.019, 0.03 ).lerp( _c2.setRGB( 0.4, 0.46, 0.49 ).multiplyScalar( 0.42 + 0.58 * e ), S( elev, - 10, 4 ) ), wk );
 
 	// Himmel, wie ihn das Wasser spiegelt: oben und am Horizont; Umgebungslicht
-	U.skyUp.value.setRGB( 0.008, 0.014, 0.038 ).lerp( _c1.setRGB( 0.12, 0.25, 0.5 ).multiplyScalar( 0.6 + 0.4 * e ), dayK );
-	U.skyLow.value.copy( scene.fog.color ).multiplyScalar( 1 + 0.25 * dayK ).add( _c1.setRGB( 0.7, 0.4, 0.11 ).multiplyScalar( 0.8 * Math.exp( - ( ( ( elev - 4 ) / 8 ) ** 2 ) ) ) ); // Abendrot auf dem Wasser
+	U.skyUp.value.setRGB( 0.008, 0.014, 0.038 ).lerp( _c1.setRGB( 0.12, 0.25, 0.5 ).multiplyScalar( 0.6 + 0.4 * e ), dayK ).lerp( _c2.copy( scene.fog.color ).multiplyScalar( 0.75 ), wk );
+	U.skyLow.value.copy( scene.fog.color ).multiplyScalar( 1 + 0.25 * dayK ).add( _c1.setRGB( 0.7, 0.4, 0.11 ).multiplyScalar( ( 1 - wk ) * 0.8 * Math.exp( - ( ( ( elev - 4 ) / 8 ) ** 2 ) ) ) ); // Abendrot auf dem Wasser
 	U.ambient.value.copy( hemi.color ).multiplyScalar( hemi.intensity * 0.9 ).add( _c1.copy( sun.color ).multiplyScalar( sun.intensity * 0.3 ) );
 
 	// Bodennebel: stark um Sonnenauf-/-untergang, nachts dünn, mittags fast weg
-	U.mist.value = params.mist * ( 0.06 + 0.75 * Math.exp( - ( ( ( elev - 3 ) / 11 ) ** 2 ) ) + 0.3 * nightK );
+	U.mist.value = params.mist * ( 0.06 + 0.75 * Math.exp( - ( ( ( elev - 3 ) / 11 ) ** 2 ) ) + 0.3 * nightK + 0.2 * wk );
 
 	// nachts etwas heller belichten (wie das Auge, das sich anpasst)
 	renderer.toneMappingExposure = settings.exposure * ( 1 + 0.9 * nightK );
@@ -493,15 +536,17 @@ function updateSun() {
 	U.rays.value.copy( sun.color ).multiplyScalar( settings.godraysPower * ( elev > - 3 ? Math.min( 1, sun.intensity / 2 ) * ( 0.04 + 0.38 * low ) : 0.05 * sun.intensity / 0.42 ) );
 
 	moon.position.copy( _moonDir ).multiplyScalar( 420 );
-	moon.visible = nightK > 0.01;
+	U.gloom.value = wk; overcast.visible = wk > 0.001;
+	const open = wk < 0.995; // sonst ist alles hinter der Wolkendecke
+	moon.visible = nightK > 0.01 && open;
 	sunDisc.position.copy( _sunDir ).multiplyScalar( 430 );
-	sunDisc.visible = elev > - 3;
-	stars.visible = nightK > 0.01;
-	sky.visible = nightK < 0.995; // nachts völlig vom Sternenhimmel verdeckt
+	sunDisc.visible = elev > - 3 && open;
+	stars.visible = nightK > 0.01 && open;
+	sky.visible = nightK < 0.995 && open; // nachts völlig vom Sternenhimmel verdeckt
 
-	U.fireflyGlow.value = params.fireflies * 2.2 * nightK;
-	fireflies.visible = nightK > 0.02;
-	butterflies.visible = dayK > 0.3;
+	U.fireflyGlow.value = params.fireflies * 2.2 * nightK * ( 1 - wk );
+	fireflies.visible = nightK > 0.02 && open;
+	butterflies.visible = dayK > 0.3 && wk < 0.4;
 
 	if ( shadowHelper.visible ) shadowHelper.update();
 }
@@ -566,6 +611,13 @@ function updateSun() {
 		mat.roughnessNode = mix( float( 0.5 ), float( 0.95 ), smoothstep( 0.0, 0.3, s ) );
 	}
 	mat.colorNode = final;
+	wetted( mat, 0.38, 0.55 );
+	if ( ! wet ) { // Pfützen auf dem Pfad spiegeln den Himmel
+		const pud = smoothstep( 0.52, 0.62, mx_noise_float( p.mul( 0.8 ).add( 3 ) ).mul( 0.5 ).add( 0.5 ) ).mul( smoothstep( 0.6, 0.95, path ) ).mul( U.wet );
+		const fres = pow( normalize( cameraPosition.sub( positionWorld ) ).y.max( 0 ).oneMinus(), 3 ).mul( 0.85 ).add( 0.05 );
+		mat.colorNode = mat.colorNode.mul( pud.mul( 0.6 ).oneMinus() );
+		mat.emissiveNode = mix( U.skyLow, U.skyUp, 0.5 ).mul( fres ).mul( pud ).mul( 0.8 );
+	}
 
 	const ground = new THREE.Mesh( part, mat );
 	ground.receiveShadow = true;
@@ -717,7 +769,7 @@ const grass = ( () => {
 		const y0 = terrainHeight( x, z ) - 0.02;
 		// höhere und niedrigere Flecken statt gleichmäßigem Rasen
 		const tuft = 0.75 + 0.35 * Math.sin( x * 0.9 + 2 * Math.sin( z * 0.5 ) ) * Math.sin( z * 1.1 + 1.5 * Math.sin( x * 0.6 ) );
-		const h = q( 0.14, 0.46 ) * tuft * ( r > CLEARING ? 0.75 : 1 ) * ( nearFire( x, z, 1.1 + 0.25 * Math.sin( x * 9 ) ) || onBlanket( x, z, 0.04 ) || waterDist( x, z ) < 0.12 + 0.12 * Math.sin( x * 7 + z * 5 ) || onDock( x, z, 0.02 ) ? 0 : 1 );
+		const h = q( 0.14, 0.46 ) * tuft * ( r > CLEARING ? 0.75 : 1 ) * ( nearFire( x, z, 1.1 + 0.25 * Math.sin( x * 9 ) ) || onBlanket( x, z, 0.04 ) || waterDist( x, z ) < 0.12 + 0.12 * Math.sin( x * 7 + z * 5 ) || onDock( x, z, 0.02 ) || onShelter( x, z, 0.1 ) ? 0 : 1 );
 		const w = LOW ? q( 0.011, 0.019 ) : MID ? q( 0.008, 0.0155 ) : q( 0.0065, 0.0125 );
 		const rot = r0() * Math.PI * 2, lean = q( 0.1, SEG === 2 ? 0.4 : 0.7 ); // wenige Segmente: weniger Knick
 		const cx = Math.cos( rot ), sz = Math.sin( rot ), rnd = r0(), base = vi;
@@ -763,6 +815,7 @@ const grass = ( () => {
 	mat.colorNode = mix( mix( baseC, tipC, pow( h, 0.75 ) ), vec3( 0.42, 0.34, 0.16 ), dry.mul( h ) ).mul( aWind.z.mul( 0.5 ).add( 0.75 ) );
 	const viewDir = normalize( positionWorld.sub( cameraPosition ) );
 	const back = pow( max( dot( viewDir, U.sunDir ), 0 ), 5 );
+	wetted( mat, 0.16, 0.5 );
 	mat.emissiveNode = tipC.mul( U.sunColor ).mul( back.mul( h ).mul( U.translucency ) );
 
 	const mesh = new THREE.Mesh( geo, mat );
@@ -942,6 +995,7 @@ function barkMaterial( birch, sway, lying = false ) {
 	let moss = smoothstep( 0.62, 0.9, normalWorld.y.mul( 0.75 ).add( fine.mul( 0.5 ) ) );
 	if ( sway ) moss = max( moss, smoothstep( 1.0, 1.6, p.y.sub( attribute( 'aTree', 'vec4' ).y ).add( fine.mul( 1.6 ) ) ).oneMinus().mul( 0.7 ) );
 	mat.colorNode = mix( bark, vec3( 0.075, 0.13, 0.03 ), moss );
+	wetted( mat, 0.4, 0.55 );
 	return mat;
 }
 
@@ -1086,6 +1140,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 	const moss = smoothstep( 0.5, 0.85, normalWorld.y.add( n.mul( 0.7 ).sub( 0.32 ) ) );
 	rockMat.colorNode = mix( stone, mix( vec3( 0.06, 0.11, 0.02 ), vec3( 0.16, 0.24, 0.05 ), speck ), moss );
 	rockMat.roughnessNode = mix( float( 0.78 ), float( 1.0 ), moss );
+	wetted( rockMat, 0.42, 0.35 );
 
 	const spots = [ [ 5, 2, 1.2 ], [ 6.2, 3.4, 0.6 ], [ - 6, 5, 0.9 ], [ 2, - 8, 1.6 ], [ - 9, - 6, 0.7 ], [ 9, - 5, 1.0 ], [ - 2, 9, 0.5 ],
 		[ 4.3, 3.2, 0.26 ], [ 3.7, - 6.9, 0.35 ], [ - 5.2, 5.9, 0.3 ], [ 8.2, - 4, 0.3 ] ];
@@ -1118,7 +1173,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 		const kind = kinds[ Math.floor( q0() * kinds.length ) ], n = 3 + Math.floor( q0() * 7 );
 		for ( let i = 0; i < n; i ++ ) {
 			const x = cx + q( - 0.8, 0.8 ), z = cz + q( - 0.8, 0.8 ), y0 = terrainHeight( x, z );
-			if ( nearFire( x, z, 1.5 ) || onBlanket( x, z, 0.15 ) || waterDist( x, z ) < 0.25 || onDock( x, z, 0.1 ) ) continue;
+			if ( nearFire( x, z, 1.5 ) || onBlanket( x, z, 0.15 ) || waterDist( x, z ) < 0.25 || onDock( x, z, 0.1 ) || onShelter( x, z, 0.2 ) ) continue;
 			const [ petal, center, np, len, wid ] = kind, h = q( 0.24, 0.46 ), k = q( 0.9, 1.35 ), tint = q( 0.8, 1.1 );
 			const top = V3( x + q( - 0.05, 0.05 ), y0 + h, z + q( - 0.05, 0.05 ) );
 			const tilt = V3( q( - 0.5, 0.5 ), 1, q( - 0.5, 0.5 ) ).normalize();
@@ -1474,7 +1529,8 @@ const campfire = ( () => {
 		const on = params.campfire ? 1 : 0, t = performance.now() / 1000;
 		if ( t > nextGoal ) { goal = Math.random() < 0.12 ? 0.62 : 0.82 + Math.random() * 0.36; nextGoal = t + 0.06 + Math.random() * 0.22; }
 		level += ( goal - level ) * 0.16;
-		U.fireOn.value = on;
+		U.fireOn.value = on * ( 1 - 0.25 * U.rain.value );
+		level *= 1 - 0.012 * U.rain.value;
 		U.fireGlow.value = on * level * ( 0.25 + 0.75 * U.night.value );
 		flames.visible = smoke.visible = sparks.visible = on > 0;
 		light.intensity = 9 * on * level * ( 0.3 + 0.7 * U.night.value );
@@ -1559,6 +1615,13 @@ const pond = ( () => {
 				slope = slope.add( d.div( l ).mul( sin( x.mul( 42 ) ).mul( x.mul( x ).mul( - 38 ).exp() ).mul( age.mul( - 0.75 ).exp() ).mul( smoothstep( 0.0, 0.08, age ) ).mul( r.w ).mul( 0.17 ) ) );
 			}
 		}
+		if ( ! brook ) for ( const [ s, rate, off ] of [ [ 3.1, 1.15, 0 ], [ 4.6, 1.5, 7.3 ], [ 2.3, 0.9, 3.1 ] ].slice( 0, LOW ? 1 : 3 ) ) { // Regentropfen: je Zelle ein Ring nach dem anderen
+			const g = p.mul( s ).add( off ), cell = g.floor(), h = ( a, b ) => sin( dot( cell, vec2( a, b ) ) ).mul( 4375.55 ).fract();
+			const run = U.rainT.mul( rate ).add( h( 12.99, 78.23 ).mul( 10 ) ), age = run.fract(), n = run.floor();
+			const c = vec2( sin( n.mul( 5.1 ).add( h( 3.7, 9.1 ).mul( 6.28 ) ) ), cos( n.mul( 7.7 ).add( h( 6.1, 2.3 ).mul( 6.28 ) ) ) ).mul( 0.18 );
+			const d = g.fract().sub( 0.5 ).sub( c ), l = max( d.length(), 0.001 ), x = l.sub( age.mul( 0.3 ) );
+			slope = slope.add( d.div( l ).mul( sin( x.mul( 60 ) ).mul( x.mul( x ).mul( - 700 ).exp() ).mul( age.oneMinus().mul( age.oneMinus() ) ) ).mul( U.rain ).mul( 0.5 ).div( calm ) );
+		}
 		const N = normalize( vec3( slope.x.negate(), 1, slope.y.negate() ) );
 		const facing = max( dot( view.negate(), N ), 0 );
 		const R0 = view.sub( N.mul( dot( view, N ).mul( 2 ) ) ), R = normalize( vec3( R0.x, max( R0.y, 0.015 ), R0.z ) );
@@ -1566,7 +1629,7 @@ const pond = ( () => {
 
 		// gespiegelter Himmel
 		let refl = mix( U.skyLow, U.skyUp, pow( R.y, 0.55 ) );
-		if ( ! brook ) refl = refl.add( vec3( 0.75, 0.82, 1 ).mul( smoothstep( 0.9955, 1, mx_cell_noise_float( R.mul( 260 ) ) ).mul( smoothstep( 0.15, 0.4, R.y ) ).mul( U.night ).mul( 0.5 ) ) );
+		if ( ! brook ) refl = refl.add( vec3( 0.75, 0.82, 1 ).mul( smoothstep( 0.9955, 1, mx_cell_noise_float( R.mul( 260 ) ) ).mul( smoothstep( 0.15, 0.4, R.y ) ).mul( U.night ).mul( U.gloom.oneMinus() ).mul( 0.5 ) ) );
 		const lit = max( dot( R, U.sunDir ), 0 );
 		const glint = pow( lit, 900 ).mul( 9 ).add( pow( lit, 90 ).mul( 0.5 ) ).add( pow( lit, 14 ).mul( 0.07 ) );
 		// Bäume: Strahl trifft einen Zylinder um den Teich
@@ -1768,6 +1831,7 @@ const pond = ( () => {
 		const l = positionGeometry, grain = mx_noise_float( vec3( l.x.mul( 3 ), l.y.mul( 40 ), l.z.mul( 85 ) ) ).mul( 0.5 ).add( 0.5 ), blot = mx_noise_float( l.mul( 4 ) ).mul( 0.5 ).add( 0.5 );
 		const wet = smoothstep( WL - 0.02, WL + 0.12, positionWorld.y );
 		mat.colorNode = mix( vec3( 0.085, 0.066, 0.046 ), vec3( 0.27, 0.235, 0.185 ), grain.mul( 0.7 ).add( blot.mul( 0.3 ) ) ).mul( attribute( 'aTone', 'float' ) ).mul( wet.mul( 0.65 ).add( 0.35 ) );
+		wetted( mat, 0.42, 0.3 );
 		const m = new THREE.Mesh( mergeGeometries( parts ), mat );
 		m.position.set( DOCK.x, DOCK.y, DOCK.z );
 		m.rotation.y = Math.atan2( DOCK.dx, DOCK.dz ); // lokale z-Achse zeigt aufs Wasser
@@ -2034,6 +2098,123 @@ const hammock = ( () => {
 } )();
 
 // ---------------------------------------------------------------------------
+// Unterstand: Holzhütte ohne Vorderwand, Giebeldach mit Schindeln, breite Bank mit Polster
+//   Lokale Achsen: +z zeigt nach vorn (Feuer und Teich), +x nach links, y = 0 ist der Bretterboden
+// ---------------------------------------------------------------------------
+
+{
+	const q0 = mulberry32( 4242 ), q = ( a, b ) => a + ( b - a ) * q0();
+	const group = new THREE.Group();
+	group.position.set( SHELTER.x, SHELTER.y, SHELTER.z );
+	group.rotation.y = Math.atan2( SHELTER.fx, SHELTER.fz );
+	scene.add( group );
+
+	// aG = ( entlang der Faser, quer, quer, Helligkeit )
+	const wood = [], roof = [];
+	function put( list, g, along, tone, place ) {
+		const p = g.attributes.position, A = new Float32Array( p.count * 4 ), off = q( 0, 40 );
+		for ( let i = 0; i < p.count; i ++ ) {
+			const v = [ p.getX( i ), p.getY( i ), p.getZ( i ) ];
+			A.set( [ v[ along ] + off, v[ ( along + 1 ) % 3 ] + off, v[ ( along + 2 ) % 3 ], tone ], i * 4 );
+		}
+		g.setAttribute( 'aG', new THREE.BufferAttribute( A, 4 ) );
+		list.push( place( g ) );
+	}
+	const board = ( w, h, l, x, y, z, along = 0, tone = q( 0.8, 1.15 ), rot = [ 0, 0, 0 ] ) => put( wood, new THREE.BoxGeometry( w, h, l ), along, tone, g => g.rotateZ( rot[ 2 ] ).rotateX( rot[ 0 ] ).rotateY( rot[ 1 ] ).translate( x, y, z ) );
+	const pole = ( a, b, r, tone = 0.9 ) => {
+		const d = b.clone().sub( a ), g = new THREE.CylinderGeometry( r * 0.93, r, d.length(), LOW ? 8 : 14, LOW ? 1 : 6 ), p = g.attributes.position, id = q( 0, 9 );
+		for ( let i = 0; i < p.count; i ++ ) { const y = p.getY( i ), k = 1 + 0.05 * Math.sin( y * 5 + id ) + 0.03 * Math.sin( Math.atan2( p.getZ( i ), p.getX( i ) ) * 3 + y * 2 + id ); p.setX( i, p.getX( i ) * k ); p.setZ( i, p.getZ( i ) * k ); }
+		g.computeVertexNormals();
+		put( wood, g, 1, tone, h => h.applyQuaternion( new THREE.Quaternion().setFromUnitVectors( V3( 0, 1, 0 ), d.clone().normalize() ) ).translate( ( a.x + b.x ) / 2, ( a.y + b.y ) / 2, ( a.z + b.z ) / 2 ) );
+	};
+	const { hw, back, front, eaveY, ridgeY, eaveZ, roofX } = SHELTER, slope = ( ridgeY - eaveY ) / eaveZ, roofAt = z => ridgeY - slope * Math.abs( z );
+
+	// Boden, Schwelle, Rahmen
+	const nb = 16, bw = ( front + back ) / nb;
+	for ( let i = 0; i < nb; i ++ ) board( hw * 2 + q( - 0.03, 0.03 ), 0.04, bw - 0.01, q( - 0.01, 0.01 ), - 0.02 + q( - 0.002, 0.002 ), - back + ( i + 0.5 ) * bw );
+	board( hw * 2 - 0.06, 0.2, 0.06, 0, - 0.14, front - 0.06, 0, 0.7 );
+	for ( const s of [ - 1, 1 ] ) board( 0.06, 0.2, front + back - 0.1, s * ( hw - 0.05 ), - 0.14, 0, 2, 0.7 );
+	const px = hw - 0.1, pz = 1.12;
+	for ( const s of [ - 1, 1 ] ) {
+		for ( const z of [ - pz, pz ] ) pole( V3( s * px, - 0.3, z ), V3( s * px, roofAt( pz ) - 0.1, z ), 0.075 );
+		pole( V3( s * px, roofAt( pz ) - 0.16, - pz - 0.2 ), V3( s * px, roofAt( pz ) - 0.16, pz + 0.2 ), 0.06 );   // Zangen am Giebel
+		pole( V3( s * px, roofAt( pz ) - 0.12, 0 ), V3( s * px, ridgeY - 0.12, 0 ), 0.055 );
+		for ( const z of [ - 1, 1 ] ) pole( V3( s * px, 1.75, z * pz ), V3( s * ( px - 0.42 ), roofAt( pz ) - 0.12, z * pz ), 0.038 ); // Kopfbänder
+	}
+	for ( const z of [ - pz, pz ] ) pole( V3( - roofX + 0.08, roofAt( pz ) - 0.09, z ), V3( roofX - 0.08, roofAt( pz ) - 0.09, z ), 0.065 );
+	pole( V3( - roofX + 0.08, ridgeY - 0.1, 0 ), V3( roofX - 0.08, ridgeY - 0.1, 0 ), 0.065 );
+
+	// Rückwand bis unters Dach, halbhohe Seitenwände mit Geländer
+	const wallTop = roofAt( pz ) - 0.14, nw = 14;
+	for ( let i = 0; i < nw; i ++ ) board( hw * 2 - 0.1, wallTop / nw - 0.006, 0.028, 0, ( i + 0.5 ) * wallTop / nw, - pz - 0.07 + q( - 0.004, 0.004 ), 0 );
+	for ( const s of [ - 1, 1 ] ) {
+		for ( let i = 0; i < 6; i ++ ) board( 0.028, 0.142, pz * 2, s * ( px + 0.07 ), 0.08 + i * 0.148, 0, 2 );
+		board( 0.13, 0.04, pz * 2 - 0.1, s * px, 0.98, 0, 2, 0.95 );
+	}
+
+	// Bank
+	const seat = SHELTER.seat - SHELTER.y - 0.07;
+	for ( let i = 0; i < 4; i ++ ) board( 3.06, 0.038, 0.134, 0, seat - 0.019, - 1.0 + i * 0.142 );
+	board( 3.06, 0.09, 0.03, 0, seat - 0.08, - 0.53, 0, 0.8 );
+	for ( const x of [ - 1.42, - 0.48, 0.48, 1.42 ] ) for ( const z of [ - 0.98, - 0.58 ] ) board( 0.075, seat - 0.03, 0.075, x, ( seat - 0.03 ) / 2, z, 1, 0.8 );
+
+	// Dach: Sparren, Schalung, Schindeln in versetzten Reihen
+	const L = Math.hypot( eaveZ, ridgeY - eaveY ), ang = Math.atan( slope );
+	for ( const s of [ - 1, 1 ] ) {
+		const tilt = s * ang, on = ( d, lift ) => [ ridgeY - d * Math.sin( ang ) + lift * Math.cos( ang ), s * ( d * Math.cos( ang ) + lift * Math.sin( ang ) ) ]; // d = Weg vom First hinab
+		for ( let i = 0; i < 6; i ++ ) { const [ y, z ] = on( L / 2, - 0.055 ); board( 0.06, 0.085, L - 0.04, - 1.85 + i * 0.74, y, z, 2, 0.75, [ tilt, 0, 0 ] ); }
+		const rows = 9;
+		for ( let i = 0; i < rows; i ++ ) { const [ y, z ] = on( ( i + 0.5 ) * L / rows, 0 ); board( roofX * 2 - 0.02, 0.02, L / rows - 0.006, 0, y, z, 0, q( 0.75, 1 ), [ tilt, 0, 0 ] ); }
+		const R = LOW ? 7 : 10, n = LOW ? 11 : 22, lap = L / R;
+		for ( let r = 0; r < R; r ++ ) for ( let i = 0; i <= n; i ++ ) {
+			const w = roofX * 2 / n, x = - roofX + ( i + ( r % 2 ? 0 : 0.5 ) ) * w;
+			if ( Math.abs( x ) > roofX - w * 0.2 ) continue;
+			const [ y, z ] = on( ( r + 0.5 ) * lap + 0.05 + q( - 0.012, 0.012 ), 0.036 );
+			put( roof, new THREE.BoxGeometry( w - q( 0.006, 0.016 ), 0.018, lap * 1.35 ), 2, q( 0.65, 1.2 ), g => g.rotateX( tilt + s * - 0.055 ).translate( x, y, z ) );
+		}
+		put( roof, new THREE.BoxGeometry( roofX * 2 + 0.04, 0.024, 0.17 ), 0, 0.8, g => g.rotateX( tilt ).translate( 0, ...on( 0.075, 0.068 ) ) ); // Firstbrett
+	}
+
+	const G = attribute( 'aG', 'vec4' );
+	const grain = mx_noise_float( vec3( G.x.mul( 1.7 ), G.y.mul( 34 ), G.z.mul( 34 ) ) ).mul( 0.5 ).add( 0.5 ), blot = mx_noise_float( G.xyz.mul( vec3( 1.2, 5, 5 ) ) ).mul( 0.5 ).add( 0.5 );
+	const woodMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.85 } );
+	woodMat.colorNode = mix( vec3( 0.1, 0.064, 0.038 ), vec3( 0.36, 0.255, 0.155 ), grain.mul( 0.6 ).add( blot.mul( 0.4 ) ) ).mul( G.w );
+	wetted( woodMat, 0.5, 0.35, smoothstep( 0.8, 1.2, positionLocal.z.add( blot.mul( 0.25 ).sub( 0.12 ) ) ) ); // vorn an der Kante spritzt es herein
+	const roofMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } );
+	const moss = smoothstep( 0.5, 0.72, mx_noise_float( positionLocal.mul( 2.3 ) ).mul( 0.5 ).add( 0.5 ).add( grain.mul( 0.2 ).sub( 0.08 ) ) );
+	roofMat.colorNode = mix( mix( vec3( 0.075, 0.063, 0.052 ), vec3( 0.24, 0.215, 0.18 ), grain.mul( 0.7 ).add( blot.mul( 0.3 ) ) ).mul( G.w ), vec3( 0.075, 0.12, 0.03 ), moss.mul( 0.85 ) );
+	wetted( roofMat, 0.42, 0.32 );
+	for ( const [ list, mat ] of [ [ wood, woodMat ], [ roof, roofMat ] ] ) {
+		const m = new THREE.Mesh( mergeGeometries( list ), mat );
+		m.castShadow = m.receiveShadow = true;
+		group.add( m );
+	}
+
+	// Polster und Kissen
+	const cloth = c => { const m = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } ); m.colorNode = c; return m; };
+	const pad = new THREE.BoxGeometry( 2.8, 0.07, 0.53, 40, 2, 8 ), pp = pad.attributes.position;
+	for ( let i = 0; i < pp.count; i ++ ) {
+		const x = pp.getX( i ), z = pp.getZ( i ), e = Math.min( 1, ( 1.4 - Math.abs( x ) ) / 0.06 ), f = Math.min( 1, ( 0.265 - Math.abs( z ) ) / 0.06 );
+		if ( pp.getY( i ) > 0.03 ) pp.setY( i, 0.012 + 0.026 * Math.sqrt( Math.max( 0, Math.min( e, f ) ) ) + 0.005 * Math.sin( x * 9 ) * Math.sin( z * 14 + x ) );
+	}
+	pad.computeVertexNormals();
+	pad.translate( 0, seat + 0.035, - 0.785 );
+	const u = positionLocal.x, st = ( n, w ) => smoothstep( w, w + 0.03, u.mul( n ).fract().sub( 0.5 ).abs() ).oneMinus();
+	const weave = mx_noise_float( positionLocal.mul( 150 ) ).mul( 0.22 ).add( 0.92 );
+	const add = ( g, m ) => { const o = new THREE.Mesh( g, m ); o.castShadow = o.receiveShadow = true; group.add( o ); };
+	add( pad, cloth( mix( mix( vec3( 0.36, 0.2, 0.055 ), vec3( 0.5, 0.43, 0.3 ), st( 2.6, 0.16 ) ), vec3( 0.16, 0.055, 0.03 ), st( 2.6, 0.035 ) ).mul( weave ) ) );
+	const pil = new THREE.SphereGeometry( 1, 24, 16 ), pq = pil.attributes.position, sq = ( t, e ) => Math.sign( t ) * Math.pow( Math.abs( t ), e );
+	for ( let i = 0; i < pq.count; i ++ ) pq.setXYZ( i, sq( pq.getX( i ), 0.55 ) * 0.17, pq.getY( i ) * 0.075 * ( 1 - 0.25 * Math.exp( - ( pq.getX( i ) ** 2 + pq.getZ( i ) ** 2 ) * 6 ) ), sq( pq.getZ( i ), 0.55 ) * 0.25 );
+	pil.computeVertexNormals();
+	add( pil.rotateY( 0.08 ).translate( - 1.2, seat + 0.135, - 0.8 ), cloth( vec3( 0.52, 0.46, 0.35 ).mul( weave ) ) );
+
+	// Wände und Bank halten auf, vorn ist offen
+	const wall = ( v0, u0, v1, u1, r ) => { const [ ax, az ] = shelterPoint( v0, u0 ), [ bx, bz ] = shelterPoint( v1, u1 ); obstacles.push( { ax, az, bx, bz, r } ); };
+	wall( - 1.65, - 0.85, 1.65, - 0.85, 0.55 );
+	for ( const s of [ - 1, 1 ] ) wall( s * 1.68, - 1.1, s * 1.68, 1.12, 0.3 );
+}
+
+// ---------------------------------------------------------------------------
 // Post-Processing-Pipeline: Kantenglättung + Bloom
 // ---------------------------------------------------------------------------
 
@@ -2055,7 +2236,7 @@ const settings = {
 	grassShadows: false,
 	showShadowCam: false
 };
-const sound = { on: ! query.has( 'stumm' ), master: 0.8, wind: 0.5, birds: 0.8, crickets: 0.7, steps: 0.5, fire: 0.8, water: 0.7, frogs: 0.7, musicOn: ! query.has( 'ohnemusik' ), music: 0.5 };
+const sound = { on: ! query.has( 'stumm' ), master: 0.8, wind: 0.5, birds: 0.8, crickets: 0.7, steps: 0.5, fire: 0.8, water: 0.7, rain: 0.7, frogs: 0.7, musicOn: ! query.has( 'ohnemusik' ), music: 0.5 };
 
 let pipeline, bloomPass;
 
@@ -2577,7 +2758,7 @@ try { // Stand nach einem Wechsel der Grafikstufe wiederherstellen
 	const st = JSON.parse( sessionStorage.getItem( 'waldlichtung-stand' ) );
 	sessionStorage.removeItem( 'waldlichtung-stand' );
 	if ( st ) {
-		params.time = st.time;
+		params.time = st.time; params.rain = st.rain || 0;
 		player.pos.set( st.x, 0, st.z ); player.y = walkHeight( st.x, st.z );
 		player.yaw = st.yaw; player.pitch = st.pitch;
 	}
@@ -2606,6 +2787,13 @@ const SPOTS = ( () => {
 			return { name: 'Steg am Teich', aim: p( DOCK.len * 0.6, 0.1 ), exit: p( 0.5, 0 ), poses: {
 				sitzen: { eye: p( DOCK.len - 0.22, 0.78 ), yaw, pitch: - 0.16 },
 				liegen: { eye: p( 0.62, 0.27 ), yaw, pitch: 0.55, lie: true } } };
+		} )(),
+		huette: ( () => {
+			const p = ( v, u, y ) => { const [ x, z ] = shelterPoint( v, u ); return new THREE.Vector3( x, SHELTER.y + y, z ); };
+			const yawOf = ( v, u ) => { const [ x, z ] = shelterPoint( v, u ); return Math.atan2( SHELTER.x - x, SHELTER.z - z ); };
+			return { name: 'Unterstand', aim: p( 0, - 0.5, 0.6 ), exit: p( 0, 0.55, 0 ), poses: {
+				sitzen: { eye: p( 0, - 0.68, 1.24 ), yaw: yawOf( 0, 1 ), pitch: - 0.06 },
+				liegen: { eye: p( - 1.08, - 0.8, 0.83 ), yaw: yawOf( 0.72, 0.7 ), body: yawOf( 1, 0 ), pitch: 0.12, lie: true } } };
 		} )(),
 		matte: { name: 'Hängematte', aim: at( HAMMOCK.x, HAMMOCK.z, 0.8 ), exit: at( HAMMOCK.x - 1.1 * hc, HAMMOCK.z + 1.1 * hs, 0 ), poses: {
 			liegen: { eye: at( HAMMOCK.x + 0.75 * hs, HAMMOCK.z + 0.75 * hc, 1.04 ), yaw: HAMMOCK.yaw + 0.35, pitch: 0.5, lie: true } } }
@@ -2853,14 +3041,16 @@ const MOODS = {
 	'Goldener Abend': { light: 1.45, time: 18.1, fog: 0.005, mist: 0.45, clouds: 0.4, wind: 0.8, fireflies: 6, campfire: true },
 	'Lagerfeuer': { light: 1, time: 19.1, fog: 0.006, mist: 0.8, clouds: 0.2, wind: 0.5, fireflies: 7, campfire: true },
 	'Sternennacht': { light: 1, time: 0.5, fog: 0.003, mist: 0.4, clouds: 0, wind: 0.35, fireflies: 3, campfire: false },
-	'Froschkonzert': { light: 1.1, time: 4.8, fog: 0.004, mist: 0.5, clouds: 0, wind: 0.25, fireflies: 5, campfire: false, frogs: 2 } // Mond steht überm Teich
+	'Froschkonzert': { light: 1.1, time: 4.8, fog: 0.004, mist: 0.5, clouds: 0, wind: 0.25, fireflies: 5, campfire: false, frogs: 2 }, // Mond steht überm Teich
+	'Sommerregen': { light: 1.35, time: 17.4, fog: 0.005, mist: 0.6, clouds: 0.8, wind: 0.45, fireflies: 0, campfire: true, rain: 0.8 }
 };
 let moodNow = null;
 function setMood( name ) {
 	const m = MOODS[ name ];
 	moodNow = name;
 	fadeTo( () => {
-		Object.assign( params, { time: m.time, cycle: false, fogDensity: m.fog, mist: m.mist, clouds: m.clouds, fireflies: m.fireflies, campfire: m.campfire, frogs: m.frogs || 1 } );
+		Object.assign( params, { time: m.time, cycle: false, fogDensity: m.fog, mist: m.mist, clouds: m.clouds, fireflies: m.fireflies, campfire: m.campfire, frogs: m.frogs || 1, rain: m.rain || 0 } );
+		rain.jump();
 		if ( m.frogs ) frogs.startChorus();
 		settings.exposure = m.light;
 		scene.fog.density = m.fog;
@@ -2913,6 +3103,135 @@ async function keepAwake() {
 	} catch { /* nicht erlaubt, z. B. im Stromsparmodus */ }
 }
 document.addEventListener( 'visibilitychange', keepAwake );
+
+// ---------------------------------------------------------------------------
+// Regen: fallende Tropfen rund um den Betrachter, Spritzer, Dachrinnsal am Unterstand
+//   Unter dem Dach bleibt es trocken: der Shader prüft für jeden Tropfen, ob er vorher aufs Dach traf.
+//   Danach tropft es nach, und der Boden trocknet langsam.
+// ---------------------------------------------------------------------------
+
+const rain = ( () => {
+	const q0 = mulberry32( 909 ), q = ( a, b ) => a + ( b - a ) * q0();
+	const T = U.rainT, light = U.skyLow.mul( 0.75 ).add( U.ambient.mul( 0.3 ) );
+	const glowAt = p => vec3( 1, 0.42, 0.12 ).mul( U.fireGlow ).mul( p.sub( vec3( FIRE.x, FIRE.y + 0.5, FIRE.z ) ).length().mul( - 0.55 ).exp() ).mul( 0.9 ); // Tropfen leuchten am Feuer auf
+	const quads = ( n, attrs ) => { // n Vierecke; attrs: Name -> [ Breite, Funktion( i ) ]
+		const g = new THREE.BufferGeometry(), P = new Float32Array( n * 12 ), I = new Uint32Array( n * 6 );
+		for ( let i = 0; i < n; i ++ ) {
+			P.set( [ - 0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, - 0.5, 1, 0 ], i * 12 );
+			I.set( [ 0, 1, 2, 0, 2, 3 ].map( k => k + i * 4 ), i * 6 );
+		}
+		g.setAttribute( 'position', new THREE.BufferAttribute( P, 3 ) );
+		g.setIndex( new THREE.BufferAttribute( I, 1 ) );
+		for ( const [ name, [ size, fn ] ] of Object.entries( attrs ) ) {
+			const A = new Float32Array( n * 4 * size );
+			for ( let i = 0; i < n; i ++ ) { const v = fn( i ); for ( let k = 0; k < 4; k ++ ) A.set( v, ( i * 4 + k ) * size ); }
+			g.setAttribute( name, new THREE.BufferAttribute( A, size ) );
+		}
+		return g;
+	};
+	const mesh = ( g, m, order ) => { const o = new THREE.Mesh( g, m ); o.frustumCulled = false; o.renderOrder = order; o.visible = false; scene.add( o ); return o; };
+	const material = () => new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide } );
+	const sideAt = c => { const e = U.eye.sub( c ); return normalize( vec3( e.z, 0, e.x.negate() ) ); };
+
+	// --- Tropfen im Flug: ein Kasten, der mit dem Betrachter wandert
+	const B = 17, H = 10, N = LOW ? 4200 : MID ? 8500 : 13000;
+	const dropMat = material();
+	{
+		const a = attribute( 'aR', 'vec4' ), wrap = ( v, m ) => v.sub( v.div( m ).floor().mul( m ) );
+		const base = U.eye.y.sub( 3.5 ), y = wrap( a.y.mul( H ).sub( T.mul( a.w.mul( 2 ).add( 8 ) ) ).sub( base ), H ).add( base );
+		const lean = U.windDir.mul( U.windStrength.mul( 0.11 ) );
+		const xz = wrap( a.xz.mul( B ).sub( lean.mul( y ) ).sub( U.eye.xz ).add( B / 2 ), B ).sub( B / 2 );
+		const c = vec3( xz.x.add( U.eye.x ), y, xz.y.add( U.eye.z ) ), d = xz.length();
+		// Weg zurück bis zur Dachhöhe: lag dort das Dach, ist der Tropfen nie hier angekommen
+		const rise = max( float( SHELTER.y + SHELTER.eaveY + 0.25 ).sub( y ), 0 ), o = c.xz.sub( lean.mul( rise ) ).sub( vec2( SHELTER.x, SHELTER.z ) );
+		const fwd = o.x.mul( SHELTER.fx ).add( o.y.mul( SHELTER.fz ) ).abs(), across = o.x.mul( SHELTER.fz ).sub( o.y.mul( SHELTER.fx ) ).abs();
+		const below = smoothstep( 0, 0.02, float( SHELTER.y + SHELTER.ridgeY + 0.05 ).sub( fwd.mul( ( SHELTER.ridgeY - SHELTER.eaveY ) / SHELTER.eaveZ ) ).sub( y ) );
+		const dry = smoothstep( SHELTER.eaveZ, SHELTER.eaveZ + 0.02, fwd ).oneMinus().mul( smoothstep( SHELTER.roofX, SHELTER.roofX + 0.02, across ).oneMinus() ).mul( below );
+		const keep = smoothstep( 0, 0.02, U.rain.sub( a.w.mul( 0.97 ) ) ).mul( dry.oneMinus() );
+		const up = normalize( vec3( lean.x.negate(), 1, lean.y.negate() ) );
+		dropMat.positionNode = c.add( up.mul( positionGeometry.y.mul( a.w.mul( 0.12 ).add( 0.2 ) ).mul( keep ) ) ).add( sideAt( c ).mul( positionGeometry.x.mul( max( d.mul( 0.0012 ), 0.0022 ) ).mul( keep ) ) );
+		dropMat.opacityNode = varying( smoothstep( 0.45, 1.5, d ).mul( smoothstep( B * 0.3, B * 0.5, d ).oneMinus() ) ).mul( sin( uv2().y.mul( 3.1416 ) ) ).mul( 0.36 );
+		dropMat.colorNode = light.add( varying( glowAt( c ) ) );
+	}
+	function uv2() { return varying( positionGeometry.xy ); }
+	const drops = mesh( quads( N, { aR: [ 4, () => [ q0(), q0(), q0(), q0() ] ] } ), dropMat, 13 );
+
+	// --- Spritzer: feste Stellen, an denen es immer wieder aufschlägt. aP = ( Ort, Phase ), aT = ( Periode, Verzögerung, Größe, Traufe? )
+	const spots = [], eaves = [];
+	const spot = ( x, y, z, size, period = q( 0.5, 1.5 ), delay = 0, kind = 0, ph = q0() ) => spots.push( [ x, y, z, ph, period, delay, size, kind ] );
+	for ( let i = 0, n = LOW ? 260 : 750; i < n; i ++ ) { // Wiese
+		const a = q0() * 6.283, r = Math.sqrt( q0() ) * 12, x = Math.cos( a ) * r, z = Math.sin( a ) * r;
+		if ( onShelter( x, z, 0.5 ) || waterDist( x, z ) < 0 || onDock( x, z ) ) continue;
+		spot( x, terrainHeight( x, z ) + q( 0, 0.12 ), z, q( 0.6, 1.1 ) );
+	}
+	for ( let i = 0; i < ( LOW ? 90 : 260 ); i ++ ) { const a = q0() * 6.283, r = pondRadius( a ) * Math.sqrt( q0() ) * 0.97, x = POND.x + Math.cos( a ) * r, z = POND.z + Math.sin( a ) * r; if ( ! onDock( x, z ) ) spot( x, POND.level, z, q( 0.7, 1.2 ) ); }
+	for ( let i = 0; i < ( LOW ? 30 : 80 ); i ++ ) { const u = q0() * DOCK.len, v = q( - 1, 1 ) * DOCK.half; spot( DOCK.x + DOCK.dx * u - DOCK.dz * v, DOCK.y, DOCK.z + DOCK.dz * u + DOCK.dx * v, q( 0.7, 1.2 ) ); }
+	for ( let i = 0; i < ( LOW ? 60 : 180 ); i ++ ) { const v = q( - 1, 1 ) * SHELTER.roofX, u = q( - 1, 1 ) * SHELTER.eaveZ, [ x, z ] = shelterPoint( v, u ); spot( x, SHELTER.y + SHELTER.ridgeY + 0.08 - Math.abs( u ) * ( SHELTER.ridgeY - SHELTER.eaveY ) / SHELTER.eaveZ, z, q( 0.6, 1.1 ) ); }
+	for ( const [ side, n ] of [ [ 1, LOW ? 40 : 70 ], [ - 1, LOW ? 8 : 24 ] ] ) for ( let i = 0; i < n; i ++ ) { // Traufe: an den Schindelkanten
+		const [ x, z ] = shelterPoint( - SHELTER.roofX + ( i + q( 0.2, 0.8 ) ) / n * 2 * SHELTER.roofX, side * ( SHELTER.eaveZ + 0.06 ) );
+		const y1 = SHELTER.y + SHELTER.eaveY - 0.01, y0 = terrainHeight( x, z ), fall = Math.sqrt( 2 * ( y1 - y0 ) / 9.81 ), period = q( 0.85, 2.3 ), ph = q0();
+		eaves.push( [ x, y1, z, ph, period, fall ] );
+		spot( x, y0 + 0.03, z, 1.7, period, fall, 1, ph );
+	}
+	const aP = attribute( 'aP', 'vec4' ), aT = attribute( 'aT', 'vec4' );
+	const clock = T.div( aT.x ).add( aP.w ).fract().mul( aT.x );
+	const splashMat = material();
+	{
+		const age = clock.sub( aT.y ).div( 0.2 ), live = smoothstep( 0, 0.01, age ).mul( smoothstep( 0.98, 1, age ).oneMinus() );
+		const keep = live.mul( smoothstep( 0, 0.02, mix( U.rain, U.drip, aT.w ).sub( aP.w.mul( 7.7 ).fract().mul( 0.97 ) ) ) );
+		splashMat.positionNode = aP.xyz.add( sideAt( aP.xyz ).mul( positionGeometry.x.mul( 0.075 ).mul( aT.z ).mul( keep ) ) ).add( vec3( 0, positionGeometry.y.mul( 0.05 ).mul( aT.z ).mul( keep ), 0 ) );
+		const k = varying( age ), p = uv2().mul( vec2( 1.5, 1 ) );
+		let a = float( 0 );
+		for ( const [ dx, high ] of [ [ - 0.62, 2.1 ], [ - 0.24, 3.1 ], [ 0.2, 2.7 ], [ 0.6, 2.3 ] ] ) { // Tröpfchen fliegen im Bogen auseinander
+			const at = vec2( k.mul( dx ), k.mul( k.oneMinus() ).mul( high ).add( 0.05 ) );
+			a = a.add( smoothstep( 0.03, 0.1, p.sub( at ).length() ).oneMinus() );
+		}
+		splashMat.opacityNode = a.clamp( 0, 1 ).mul( 0.6 );
+		splashMat.colorNode = light.mul( 1.1 ).add( varying( glowAt( aP.xyz ) ) );
+	}
+	const table = ( list, k ) => quads( list.length, { aP: [ 4, i => list[ i ].slice( 0, 4 ) ], aT: [ 4, i => [ ...list[ i ].slice( 4 ), ...( k ? [ 0, 0 ] : [] ) ] ] } );
+	const splashes = mesh( table( spots, 0 ), splashMat, 13 );
+
+	// --- Tropfen von der Dachkante: werden im Fallen schneller und länger
+	const dripMat = material();
+	{
+		const v = clock.mul( 9.81 ), keep = smoothstep( aT.y.sub( 0.005 ), aT.y, clock ).oneMinus().mul( smoothstep( 0, 0.02, U.drip.sub( aP.w.mul( 7.7 ).fract().mul( 0.97 ) ) ) );
+		const c = aP.xyz.sub( vec3( 0, clock.mul( clock ).mul( 4.905 ), 0 ) );
+		dripMat.positionNode = c.add( vec3( 0, positionGeometry.y.mul( v.mul( 0.02 ).add( 0.014 ) ).mul( keep ), 0 ) ).add( sideAt( c ).mul( positionGeometry.x.mul( 0.008 ).mul( keep ) ) );
+		dripMat.opacityNode = sin( uv2().y.mul( 3.1416 ) ).mul( 0.75 );
+		dripMat.colorNode = light.mul( 1.5 ).add( varying( glowAt( c ) ) );
+	}
+	const drips = mesh( table( eaves, 2 ), dripMat, 13 );
+
+	const toward = ( v, goal, step ) => v < goal ? Math.min( goal, v + step ) : Math.max( goal, v - step );
+	function apply() {
+		drops.visible = U.rain.value > 0.005;
+		splashes.visible = drops.visible || U.drip.value > 0.01;
+		drips.visible = U.drip.value > 0.01;
+	}
+	return {
+		drops, splashes, drips,
+		jump() { // sofort (während der Schwarzblende)
+			const r = params.rain;
+			weather.k = THREE.MathUtils.smoothstep( r, 0, 0.45 );
+			U.rain.value = U.drip.value = r; U.wet.value = r > 0 ? 1 : 0;
+			apply();
+		},
+		update( dt ) {
+			if ( sleep.asleep ) return;
+			U.rainT.value = ( U.rainT.value + dt ) % 3600;
+			const r = params.rain, k = toward( weather.k, THREE.MathUtils.smoothstep( r, 0, 0.45 ), dt / 7 );
+			// erst zieht es zu, dann fällt der Regen; am Ende hört er auf, bevor es aufreißt
+			U.rain.value = toward( U.rain.value, k > 0.5 || r === 0 ? r : 0, dt / 7 );
+			U.wet.value = toward( U.wet.value, U.rain.value > 0.02 ? 1 : 0, dt / ( U.rain.value > 0.02 ? 14 : 80 ) );
+			U.drip.value = Math.max( U.rain.value, toward( U.drip.value, 0, dt / 45 ) );
+			if ( k !== weather.k ) { weather.k = k; updateSun(); }
+			apply();
+		}
+	};
+} )();
+rain.jump();
+updateSun();
 
 // ---------------------------------------------------------------------------
 // Eigener Körper: Beine, Schuhe und Pullover, sichtbar beim Blick nach unten
@@ -3092,8 +3411,8 @@ const body = ( () => {
 	function restPose( t ) {
 		const { pose } = rest, key = Object.keys( SPOTS ).find( k => SPOTS[ k ] === rest.spot ), eye = pose.eye, lie = !! pose.lie;
 		if ( still === pose ) return; // hier bewegt sich nichts: einmal legen genügt
-		still = key === 'decke' || key === 'stamm' || lie && key === 'steg' ? pose : null;
-		const yaw = key === 'matte' ? HAMMOCK.yaw : pose.yaw, swing = i => Math.sin( t * 0.9 + i * 1.9 ) * 0.045;
+		still = key === 'decke' || key === 'stamm' || key === 'huette' || lie && key === 'steg' ? pose : null;
+		const yaw = key === 'matte' ? HAMMOCK.yaw : pose.body ?? pose.yaw, swing = i => Math.sin( t * 0.9 + i * 1.9 ) * 0.045;
 		dirOf( yaw, F ); RT.set( - F.z, 0, F.x );
 		let bare = false;
 		for ( const [ i, l ] of legs.entries() ) {
@@ -3105,16 +3424,16 @@ const body = ( () => {
 				put( s * 0.085, 0.12, - 0.04, l.hip ); put( s * 0.075, 0.37 + i * 0.012, - 0.86 - i * 0.02, l.ankle );
 				l.pitch = 1.2; l.roll = 0;
 			} else if ( key === 'decke' || lie ) {
-				const g = key === 'steg' ? DOCK.y : terrainHeight( eye.x, eye.z ) + 0.05;
+				const g = key === 'steg' ? DOCK.y : key === 'huette' ? SHELTER.seat - 0.01 : terrainHeight( eye.x, eye.z ) + 0.05;
 				if ( ! i ) { spot( eye, lie ? 0.7 : - 0.12, 0, g + 0.115, hipC ); spot( eye, lie ? - 0.2 : - 0.13, 0, lie ? g + 0.1 : eye.y - 0.27, topC ); }
 				spot( hipC, 0, s * 0.088, g + 0.1, l.hip );
 				const drawn = ! lie && i === 0; // ein Bein angestellt, das andere ausgestreckt
 				spot( hipC, drawn ? 0.5 : 0.862, s * ( drawn ? 0.13 : 0.12 ), g + ( drawn ? ANKLE : 0.074 ), l.ankle );
 				l.pitch = drawn ? 0 : 1.18 + 0.05 * swing( i );
 				l.roll = 0;
-			} else if ( key === 'stamm' ) {
-				const g = o => terrainHeight( o.x, o.z );
-				if ( ! i ) { spot( eye, 0.04, 0, LOG_SEAT.y + 0.565, hipC ); spot( eye, - 0.09, 0, eye.y - 0.27, topC ); }
+			} else if ( key === 'stamm' || key === 'huette' ) {
+				const g = o => walkHeight( o.x, o.z );
+				if ( ! i ) { spot( eye, 0.04, 0, key === 'huette' ? SHELTER.seat + 0.1 : LOG_SEAT.y + 0.565, hipC ); spot( eye, - 0.09, 0, eye.y - 0.27, topC ); }
 				spot( hipC, 0.02, s * 0.09, hipC.y - 0.02, l.hip );
 				spot( hipC, i ? 0.43 : 0.39, s * 0.135, 0, l.ankle ); l.ankle.y = g( l.ankle ) + ANKLE;
 				l.pole.copy( F ).multiplyScalar( 2 ).add( UP ).addScaledVector( RT, s * 0.3 ); l.pitch = 0;
@@ -3233,7 +3552,7 @@ exitVRBtn.hide();
 gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onChange( v => {
 	try {
 		localStorage.setItem( 'waldlichtung-grafik', v );
-		sessionStorage.setItem( 'waldlichtung-stand', JSON.stringify( { time: params.time, x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch } ) );
+		sessionStorage.setItem( 'waldlichtung-stand', JSON.stringify( { time: params.time, x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch, rain: params.rain } ) );
 	} catch { /* Speicher gesperrt: Auswahl gilt dann nur über die Adresse */ }
 	const url = new URL( location.href );
 	for ( const k of [ 'hoch', 'mittel', 'low' ] ) url.searchParams.delete( k );
@@ -3264,6 +3583,7 @@ const fLi = gui.addFolder( 'Licht & Himmel' ).close();
 fLi.add( params, 'time', 0, 24, 0.05 ).name( 'Uhrzeit' ).listen().onChange( updateSun );
 fLi.add( params, 'dayMinutes', 1, 30, 1 ).name( 'Minuten pro Tag' );
 fLi.add( params, 'sunAzimuth', 0, 360, 1 ).name( 'Sonnenbahn drehen °' ).onChange( updateSun );
+fLi.add( params, 'rain', 0, 1, 0.05 ).name( 'Regen' ).onChange( () => { moodNow = null; } );
 fLi.add( params, 'fogDensity', 0, 0.04, 0.001 ).name( 'Nebel' ).onChange( v => { scene.fog.density = v; } );
 fLi.add( params, 'clouds', 0, 1, 0.01 ).name( 'Wolken' ).onChange( updateSun );
 fLi.add( settings, 'toneMapping', [ 'AgX', 'ACES Filmic', 'Neutral', 'Keins' ] ).name( 'Tone-Mapping' ).onChange( v => {
@@ -3294,6 +3614,7 @@ fSo.add( sound, 'birds', 0, 1.5, 0.05 ).name( 'Vögel & Insekten' );
 fSo.add( sound, 'crickets', 0, 1.5, 0.05 ).name( 'Grillen (abends)' );
 fSo.add( sound, 'steps', 0, 1.5, 0.05 ).name( 'Schritte' );
 fSo.add( sound, 'fire', 0, 1.5, 0.05 ).name( 'Lagerfeuer-Knistern' );
+fSo.add( sound, 'rain', 0, 1.5, 0.05 ).name( 'Regen' );
 fSo.add( sound, 'water', 0, 1.5, 0.05 ).name( 'Bach' );
 fSo.add( sound, 'frogs', 0, 1.5, 0.05 ).name( 'Frösche' );
 fSo.add( sound, 'musicOn' ).name( 'Musik' );
@@ -3336,6 +3657,7 @@ const vLi = vrGui.addFolder( 'Licht & Himmel' );
 const vrTimeCtrl = vLi.add( params, 'time', 0, 24, 0.05 ).name( 'Uhrzeit' ).onChange( updateSun );
 vLi.add( params, 'cycle' ).name( 'Tag/Nacht läuft' );
 vLi.add( params, 'dayMinutes', 1, 30, 1 ).name( 'Minuten pro Tag' );
+vLi.add( params, 'rain', 0, 1, 0.05 ).name( 'Regen' ).onChange( () => { moodNow = null; } );
 vLi.add( params, 'fogDensity', 0, 0.04, 0.001 ).name( 'Nebel' ).onChange( v => { scene.fog.density = v; } );
 vLi.add( params, 'clouds', 0, 1, 0.01 ).name( 'Wolken (kostet Leistung)' ).onChange( updateSun );
 vLi.add( settings, 'exposure', 0.2, 2.5, 0.05 ).name( 'Belichtung' ).onChange( updateSun );
@@ -3369,6 +3691,7 @@ vSo.add( sound, 'on' ).name( 'Ton an' );
 vSo.add( sound, 'master', 0, 1, 0.05 ).name( 'Gesamtlautstärke' );
 vSo.add( sound, 'birds', 0, 1.5, 0.05 ).name( 'Vögel & Insekten' );
 vSo.add( sound, 'wind', 0, 1.5, 0.05 ).name( 'Wind & Blätter' );
+vSo.add( sound, 'rain', 0, 1.5, 0.05 ).name( 'Regen' );
 vSo.add( sound, 'water', 0, 1.5, 0.05 ).name( 'Bach' );
 vSo.add( sound, 'frogs', 0, 1.5, 0.05 ).name( 'Frösche' );
 vSo.add( sound, 'musicOn' ).name( 'Musik' );
@@ -3440,6 +3763,8 @@ const ART = { // g, Breite 300, Höhe 210
 	'Lagerfeuer': g => { skyFill( g, 300, 210, NIGHT ); dots( g, 300, 100, 26, 4, '#dfe8ff', 1.5 ); firs( g, 300, 165, 70, 125, '#0e1d22', 9, 7 ); glow( g, 150, 175, 150, '#ff8a3a', 0.45 ); flame( g, 150, 178, 40 ); stroke( g, '#3a2216', 11, () => { g.moveTo( 116, 188 ); g.lineTo( 184, 178 ); g.moveTo( 116, 178 ); g.lineTo( 184, 188 ); } ); },
 	'Sternennacht': g => { skyFill( g, 300, 210, [ '#050b20', '#0d1d44', '#223a66' ] ); g.save(); g.translate( 150, 90 ); g.rotate( - 0.5 ); g.scale( 3, 0.6 ); glow( g, 0, 0, 80, '#8f9ad0', 0.5 ); g.restore(); dots( g, 300, 170, 95, 7, '#eef2ff', 1.7 ); g.fillStyle = '#fbf1d2'; g.beginPath(); g.arc( 228, 50, 17, 0, 7 ); g.fill(); glow( g, 228, 50, 50, '#fbf1d2', 0.4 ); firs( g, 300, 200, 40, 85, '#050d14', 15, 8 ); },
 	'Froschkonzert': g => { skyFill( g, 300, 210, [ '#0a1734', '#16345a', '#23506a' ] ); g.fillStyle = '#fbf1d2'; g.beginPath(); g.arc( 236, 42, 17, 0, 7 ); g.fill(); glow( g, 236, 42, 60, '#fbf1d2', 0.35 ); dots( g, 300, 80, 22, 61, '#eef2ff', 1.4 ); firs( g, 300, 100, 30, 60, '#0e2229', 62, 10 ); g.fillStyle = '#173a4c'; g.fillRect( 0, 98, 300, 112 ); glow( g, 236, 130, 46, '#fbf1d2', 0.35 ); g.fillStyle = '#3d7045'; g.beginPath(); g.ellipse( 142, 178, 104, 22, 0, 0, 7 ); g.fill(); g.fillStyle = '#7fb14e'; g.beginPath(); g.ellipse( 142, 146, 52, 34, 0, 0, 7 ); g.fill(); for ( const s of [ - 1, 1 ] ) { g.beginPath(); g.ellipse( 142 + s * 50, 160, 22, 15, s * 0.5, 0, 7 ); g.fill(); g.beginPath(); g.arc( 142 + s * 27, 114, 15, 0, 7 ); g.fill(); } for ( const s of [ - 1, 1 ] ) { g.fillStyle = '#f6e3a0'; g.beginPath(); g.arc( 142 + s * 27, 112, 9.5, 0, 7 ); g.fill(); g.fillStyle = '#16211a'; g.beginPath(); g.ellipse( 142 + s * 27, 112, 7, 3.6, 0, 0, 7 ); g.fill(); g.fillStyle = 'rgba(240,240,220,.85)'; g.beginPath(); g.arc( 142 + s * 60, 142, 13, 0, 7 ); g.fill(); } stroke( g, '#3f6b2c', 4, () => { g.moveTo( 108, 140 ); g.quadraticCurveTo( 142, 156, 176, 140 ); } ); },
+	'Sommerregen': g => { skyFill( g, 300, 210, [ '#5c6d75', '#8b9a9b', '#a9b3ab' ] ); firs( g, 300, 150, 55, 100, '#6f8480', 71, 9 ); firs( g, 300, 185, 70, 125, '#3a4f49', 72, 6 ); glow( g, 70, 176, 60, '#ff9d4a', 0.5 ); flame( g, 70, 184, 14 ); const r = mulberry32( 73 ); stroke( g, 'rgba(225,236,238,.5)', 2, () => { for ( let i = 0; i < 70; i ++ ) { const x = r() * 320, y = r() * 210, l = 14 + r() * 14; g.moveTo( x, y ); g.lineTo( x - l * 0.16, y + l ); } } ); },
+	huette: g => { skyFill( g, 300, 210, [ '#4c5d66', '#7f8f90', '#98a49c' ] ); firs( g, 300, 150, 60, 110, '#4f655e', 81, 8 ); g.fillStyle = '#33432f'; g.fillRect( 0, 158, 300, 60 ); g.fillStyle = '#4d331f'; g.fillRect( 66, 92, 168, 78 ); glow( g, 150, 140, 80, '#ffb868', 0.4 ); g.fillStyle = '#c08a3c'; g.fillRect( 84, 138, 132, 9 ); g.fillStyle = '#7a5434'; g.fillRect( 84, 147, 132, 7 ); for ( const x of [ 62, 228 ] ) g.fillRect( x, 88, 10, 86 ); g.fillRect( 56, 168, 188, 9 ); g.fillStyle = '#5d5348'; g.beginPath(); g.moveTo( 40, 98 ); g.lineTo( 78, 52 ); g.lineTo( 222, 52 ); g.lineTo( 260, 98 ); g.fill(); stroke( g, 'rgba(25,20,16,.5)', 3, () => { for ( const [ y, i ] of [ [ 67, 14 ], [ 82, 27 ] ] ) { g.moveTo( 78 - i, y ); g.lineTo( 222 + i, y ); } } ); const r = mulberry32( 83 ); stroke( g, 'rgba(225,236,238,.45)', 2, () => { for ( let i = 0; i < 60; i ++ ) { const x = r() * 320, y = r() * 200, l = 12 + r() * 12; if ( x > 58 && x < 246 && y > 74 && y < 176 ) continue; g.moveTo( x, y ); g.lineTo( x - l * 0.16, y + l ); } } ); },
 	sitzen: g => { skyFill( g, 300, 210, EVENING ); firs( g, 300, 120, 50, 90, '#22332f', 21, 8 ); g.fillStyle = '#2c3a26'; g.fillRect( 0, 118, 300, 92 ); flame( g, 150, 128, 26 ); rug( g, 150, 146, 105, 58, 0.72 ); },
 	liegen: g => { skyFill( g, 300, 210, NIGHT ); dots( g, 300, 130, 55, 22, '#eef2ff', 1.6 ); firs( g, 300, 140, 25, 60, '#0c1a1d', 25, 9 ); rug( g, 150, 146, 120, 60, 0.75 ); g.fillStyle = '#d9caa6'; g.beginPath(); g.roundRect( 112, 172, 76, 25, 12 ); g.fill(); },
 	stamm: g => { skyFill( g, 300, 210, EVENING ); firs( g, 300, 125, 60, 105, '#22332f', 31, 7 ); g.fillStyle = '#2c3a26'; g.fillRect( 0, 122, 300, 90 ); g.fillStyle = '#5a3d28'; g.beginPath(); g.roundRect( 28, 112, 232, 56, 28 ); g.fill(); stroke( g, 'rgba(30,18,10,.55)', 4, () => { for ( const y of [ 127, 140, 153 ] ) { g.moveTo( 52, y ); g.bezierCurveTo( 110, y - 7, 160, y + 7, 222, y - 2 ); } } ); g.fillStyle = '#b98f5e'; g.beginPath(); g.ellipse( 250, 140, 19, 28, 0, 0, 7 ); g.fill(); stroke( g, '#7a5836', 3, () => { g.ellipse( 250, 140, 11, 17, 0, 0, 7 ); g.moveTo( 255, 140 ); g.ellipse( 250, 140, 5, 8, 0, 0, 7 ); } ); g.fillStyle = '#56705f'; g.beginPath(); g.roundRect( 92, 104, 70, 38, 8 ); g.fill(); },
@@ -3447,6 +3772,7 @@ const ART = { // g, Breite 300, Höhe 210
 	matte: g => { skyFill( g, 300, 210, [ '#6f8ba0', '#e2b07a', '#f3cd8a' ] ); firs( g, 300, 160, 40, 85, '#7d7a55', 41, 9 ); g.fillStyle = '#3a4a2c'; g.fillRect( 0, 160, 300, 50 ); g.fillStyle = '#e9e2d0'; g.fillRect( 30, 0, 21, 178 ); g.fillStyle = '#4a3423'; g.fillRect( 247, 0, 25, 178 ); g.fillStyle = '#3a3a34'; for ( const y of [ 20, 58, 101, 140 ] ) g.fillRect( 30 + y % 3 * 4, y, 11, 5 ); stroke( g, '#d8c49a', 4, () => { g.moveTo( 48, 66 ); g.lineTo( 88, 104 ); g.moveTo( 250, 66 ); g.lineTo( 212, 104 ); } ); g.fillStyle = '#f0e3c4'; g.beginPath(); g.moveTo( 84, 100 ); g.quadraticCurveTo( 150, 190, 216, 100 ); g.quadraticCurveTo( 150, 146, 84, 100 ); g.fill(); stroke( g, '#2f7472', 7, () => { g.moveTo( 92, 108 ); g.quadraticCurveTo( 150, 176, 208, 108 ); } ); }
 };
 const ICON = { // um den Nullpunkt, Größe etwa ±40
+	regen: g => { g.moveTo( - 20, 8 ); g.bezierCurveTo( - 42, 6, - 36, - 20, - 18, - 16 ); g.bezierCurveTo( - 12, - 38, 18, - 36, 20, - 14 ); g.bezierCurveTo( 40, - 14, 38, 8, 22, 8 ); g.closePath(); for ( const x of [ - 16, 2, 20 ] ) { g.moveTo( x, 20 ); g.lineTo( x - 6, 34 ); } },
 	timer: g => { g.moveTo( 14, - 32 ); g.bezierCurveTo( - 40, - 30, - 40, 34, 14, 32 ); g.bezierCurveTo( - 12, 18, - 12, - 18, 14, - 32 ); g.moveTo( 16, - 12 ); g.lineTo( 34, - 12 ); g.lineTo( 16, 8 ); g.lineTo( 34, 8 ); },
 	tag: g => { g.arc( 0, 0, 14, 0, 7 ); for ( let i = 0; i < 8; i ++ ) { const a = i * Math.PI / 4; g.moveTo( Math.cos( a ) * 25, Math.sin( a ) * 25 ); g.lineTo( Math.cos( a ) * 35, Math.sin( a ) * 35 ); } },
 	musik: g => { g.moveTo( - 14, 22 ); g.lineTo( - 14, - 24 ); g.lineTo( 26, - 32 ); g.lineTo( 26, 14 ); g.moveTo( - 14, 22 ); g.arc( - 23, 22, 9, 0, 7 ); g.moveTo( 26, 14 ); g.arc( 17, 14, 9, 0, 7 ); },
@@ -3465,13 +3791,15 @@ const TILES = [
 	{ row: 1, art: ART.liegen, label: () => 'Am Feuer liegen', on: () => isAt( 'decke', true ), act: () => sitDown( 'decke', 'liegen' ), close: true },
 	{ row: 1, art: ART.stamm, label: () => 'Baumstamm', on: () => isAt( 'stamm' ), act: () => sitDown( 'stamm' ), close: true },
 	{ row: 1, art: ART.steg, label: () => 'Am Teich', on: () => isAt( 'steg' ), act: () => sitDown( 'steg', 'sitzen' ), close: true },
+	{ row: 1, art: ART.huette, label: () => 'Unterstand', on: () => isAt( 'huette' ), act: () => sitDown( 'huette', 'sitzen' ), close: true },
 	{ row: 1, art: ART.matte, label: () => 'Hängematte', on: () => isAt( 'matte' ), act: () => sitDown( 'matte' ), close: true },
 	{ row: 2, icon: ICON.timer, label: () => sleep.minutes ? `Schlaf ${ sleep.minutes } min` : 'Schlaf-Timer', on: () => sleep.minutes > 0, act: () => setTimer( TIMES[ ( TIMES.indexOf( sleep.minutes ) + 1 ) % TIMES.length ] ) },
 	{ row: 2, icon: ICON.tag, label: () => params.cycle ? 'Zeit läuft' : 'Zeit steht', on: () => params.cycle, act: () => { params.cycle = ! params.cycle; } },
 	{ row: 2, icon: ICON.musik, label: () => sound.musicOn ? 'Musik an' : 'Musik aus', on: () => sound.musicOn, act: () => { sound.musicOn = ! sound.musicOn; } },
 	{ row: 2, icon: ICON.leiser, label: () => 'Leiser', act: () => { sound.master = Math.max( 0, Math.round( sound.master * 10 - 1 ) / 10 ); } },
 	{ row: 2, icon: ICON.lauter, label: () => `Lauter (${ Math.round( sound.master * 10 ) })`, act: () => { sound.master = Math.min( 1, Math.round( sound.master * 10 + 1 ) / 10 ); sound.on = true; } },
-	{ row: 2, icon: ICON.auf, label: () => 'Aufstehen', off: () => ! rest, act: standUp, close: true },
+	{ row: 2, icon: ICON.regen, label: () => params.rain > 0 ? 'Regen an' : 'Regen aus', on: () => params.rain > 0, act: () => { params.rain = params.rain > 0 ? 0 : 0.8; } },
+	{ row: 3, icon: ICON.auf, label: () => 'Aufstehen', off: () => ! rest, act: standUp, close: true },
 	{ row: 3, icon: ICON.richten, label: () => 'Ausrichten', vr: true, off: () => ! rest, act: () => fadeTo( () => { if ( rest && inVR ) alignVR(); } ), close: true },
 	{ row: 3, icon: ICON.mehr, label: () => 'Mehr', act: () => { if ( inVR ) showVRPage( vrMenuMesh ); else { closeScreenMenu(); showTech( ! document.body.classList.contains( 'tech' ) ); } } },
 	{ row: 3, icon: ICON.raus, label: () => 'VR beenden', vr: true, act: exitVR },
@@ -3523,7 +3851,7 @@ const tiles3D = new THREE.Group(), screenMenu = document.getElementById( 'tiles'
 			tiles3D.add( t.mesh );
 			if ( t.vr ) return;
 			const b = document.createElement( 'button' );
-			b.className = big ? 'big' : r === 3 && i === 1 ? 'first' : 'small';
+			b.className = big ? 'big' : r === 3 && i === 0 ? 'first' : 'small';
 			b.style.transitionDelay = `${ ( r * 3 + i ) * 18 }ms`;
 			b.addEventListener( 'click', () => { b.blur(); runTile( t ); } );
 			t.button = b;
@@ -3985,6 +4313,27 @@ const RECIPES = {
 	wiese( v ) { return step( v, true ); },
 	waldboden( v ) { return step( v, false ); },
 	ast() { const a = secs( 0.35 ); knock( a, 0.002, [ 1100, 2300, 3900 ], 0.006, 1, 1.4 ); knock( a, 0.03, [ 800, 1900 ], 0.005, 0.5, 1 ); return a; },
+	// Regen auf Laub und Wiese: Tausende einzelner Tropfen, dahinter ein leises Rauschen aus der Ferne
+	regen( v ) {
+		const a = pinkLoop( 6 );
+		for ( let i = 0, lp = 0; i < a.length; i ++ ) { lp += ( a[ i ] - lp ) * 0.35; a[ i ] = ( a[ i ] - lp * 0.6 ) * 0.22; }
+		rustle( a, () => 900, [ 0.0005, 0.0022 ], v ? [ 0.18, 0.5 ] : [ 0.25, 0.7 ], 0.5, true );
+		return a;
+	},
+	// Tropfen auf dem Holzdach, von innen gehört: weiches Prasseln, ab und zu ein dicker Tropfen
+	dach() {
+		const n = 7, long = secs( n + 0.5 ), a = secs( n );
+		for ( let i = 0; i < n * 46; i ++ ) { const big = Math.random() < 0.12, f = big ? rnd( 260, 480 ) : rnd( 520, 1500 ); knock( long, Math.random() * n, [ f, f * 1.72 ], big ? 0.016 : rnd( 0.004, 0.009 ), ( big ? 0.8 : 0.55 ) * Math.pow( Math.random(), 1.8 ), 0.35 ); }
+		for ( let i = 0; i < long.length; i ++ ) a[ i % a.length ] += long[ i ];
+		return rustle( a, () => 420, [ 0.0008, 0.003 ], [ 0.08, 0.25 ], 0.28, true );
+	},
+	// einzelner Tropfen von der Dachkante auf nassen Boden
+	tropfen( v ) {
+		const a = secs( 0.25 ), f = [ 620, 840, 1050, 740 ][ v ];
+		syl( a, 0.004, 0.07, [ [ 0, f ], [ 0.4, f * 1.15 ], [ 1, f * 1.9 ] ], 0.6, { att: 0.002, rel: 0.05, env: x => Math.exp( - x * 4 ) } );
+		knock( a, 0.001, [ f * 0.55 ], 0.007, 0.6, 0.9 );
+		return a;
+	},
 	// gedämpftes Klavier/Kalimba: v = MIDI-Note
 	note( v ) {
 		const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ), a = secs( 4.5 ), H = 7;
@@ -4056,7 +4405,7 @@ function play( buf, dest, { t = 0, gain = 1, rate = 1, pan = null, loop = false 
 	s.start( t, loop ? Math.random() * buf.duration : 0 );
 	return { src: s, gain: g };
 }
-const VARIANTS = { meise: 4, zilpzalp: 4, fink: 3, rotkehlchen: 5, amsel: 6, taube: 3, kuckuck: 3, specht: 3, kauz: 2, grille: 4, knacks: 9, wiese: 7, waldboden: 7, ast: 2, frosch: FROG_CALLS.length, bach: 2, platsch: 3, plitsch: 4, steg: 4 };
+const VARIANTS = { meise: 4, zilpzalp: 4, fink: 3, rotkehlchen: 5, amsel: 6, taube: 3, kuckuck: 3, specht: 3, kauz: 2, grille: 4, knacks: 9, wiese: 7, waldboden: 7, ast: 2, frosch: FROG_CALLS.length, bach: 2, platsch: 3, plitsch: 4, steg: 4, regen: 2, dach: 1, tropfen: 4 };
 if ( lab ) setTimeout( () => { // Vorrat anlegen, Wichtiges zuerst
 	for ( const [ n, v ] of [ [ 'rosa', 0 ], [ 'rosa', 1 ], [ 'blaetter', 0 ], [ 'blaetter', 1 ], [ 'glut', 0 ], [ 'bach', 0 ], [ 'bach', 1 ] ] ) sfx( n, v );
 	for ( const n of [ 'wiese', 'waldboden', 'knacks', 'frosch', 'platsch', 'steg', 'plitsch' ] ) for ( let v = 0; v < VARIANTS[ n ]; v ++ ) sfx( n, v );
@@ -4191,7 +4540,7 @@ function updateBirds( now ) {
 		const S = SPECIES[ b.kind ];
 		if ( now + 0.3 < b.next ) continue;
 		// nicht alle durcheinander: höchstens drei gleichzeitig, sonst kurz warten
-		if ( singing >= 3 || Math.random() > S.act( params.sunElevation ) ) { b.next = now + rnd( 2, 7 ); continue; }
+		if ( singing >= 3 || Math.random() > S.act( params.sunElevation ) * ( 1 - 0.8 * weather.k ) ) { b.next = now + rnd( 2, 7 ); continue; }
 		const buf = sfx( b.kind, pick( b.songs ) ), t = Math.max( b.next, now + 0.05 );
 		if ( ! buf ) { b.next = now + 1.5; continue; }
 		play( buf, b.input, { t, rate: b.voice * rnd( 0.99, 1.01 ), gain: rnd( 0.75, 1 ) } );
@@ -4201,10 +4550,10 @@ function updateBirds( now ) {
 }
 
 // --- Grillen im Gras (abends/nachts) und eine Hummel (tagsüber) ------------------
-const crickets = [ [ 6, 9 ], [ - 9, 3 ], [ 10, - 7 ], [ - 5, - 11 ] ].slice( 0, LOW ? 3 : 4 ).map( ( [ x, z ], i ) => ( {
+const crickets = [ [ 6, 9 ], [ - 7.5, 8 ], [ 10, - 7 ], [ - 5, - 11 ] ].slice( 0, LOW ? 3 : 4 ).map( ( [ x, z ], i ) => ( {
 	...spatial( new THREE.Vector3( x, terrainHeight( x, z ) + 0.1, z ), 4, 0.9 ), v: i, next: rnd( 0, 3 ) } ) );
 function updateCrickets( now ) {
-	const night = 1 - THREE.MathUtils.smoothstep( params.sunElevation, 2, 14 );
+	const night = ( 1 - THREE.MathUtils.smoothstep( params.sunElevation, 2, 14 ) ) * ( 1 - weather.k );
 	for ( const c of crickets ) {
 		if ( now + 0.3 < c.next ) continue;
 		c.setVolume( sound.crickets * night * 0.09, 0.18 );
@@ -4219,7 +4568,7 @@ function updateCrickets( now ) {
 }
 let bee = null;
 function updateBee( now ) {
-	const day = params.sunElevation > 12;
+	const day = params.sunElevation > 12 && weather.k < 0.3;
 	if ( ! bee ) {
 		if ( ! day || ! sfx( 'hummel' ) ) return;
 		bee = { ...spatial( new THREE.Vector3(), 1.1, 1.6 ), ph: rnd( 0, 9 ) };
@@ -4239,7 +4588,7 @@ function updateBee( now ) {
 let lastStepPhase = 0, wasOnGround = true, vrStepDist = 0, foot = 1, lastStepV = - 1;
 const lastRigPos = new THREE.Vector3();
 function footstep( vol, x, z ) {
-	const grass = Math.hypot( x, z ) < CLEARING + 1, name = onDock( x, z ) ? 'steg' : waterDist( x, z ) < 0 ? 'plitsch' : grass ? 'wiese' : 'waldboden';
+	const grass = Math.hypot( x, z ) < CLEARING + 1, name = onDock( x, z ) || onShelter( x, z ) ? 'steg' : waterDist( x, z ) < 0 ? 'plitsch' : grass ? 'wiese' : 'waldboden';
 	let v;
 	do v = Math.floor( Math.random() * VARIANTS[ name ] ); while ( v === lastStepV ); // nie zweimal derselbe
 	lastStepV = v; foot = - foot;
@@ -4290,6 +4639,34 @@ frogs.audio.splash = ( f, power ) => {
 	src.setVolume( sound.water * 0.55 * power, 0.2 );
 	if ( sound.on ) play( sfx( 'platsch', Math.floor( Math.random() * 3 ) ), src.input, { rate: rnd( 0.9, 1.25 ) } );
 };
+
+// --- Regen: rundum in Stereo; unterm Dach draußen gedämpft, dafür prasselt es über einem -----------
+const busRain = bus( 0 );
+let rainSound = null;
+function updateRainSound( now ) {
+	const r = U.rain.value, d = U.drip.value;
+	if ( ! rainSound ) {
+		if ( d < 0.01 || [ sfx( 'regen', 0 ), sfx( 'regen', 1 ), sfx( 'dach' ) ].includes( null ) ) return;
+		const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.3; lp.connect( busRain );
+		for ( const i of [ 0, 1 ] ) play( sfx( 'regen', i ), lp, { loop: true, pan: i ? 0.8 : - 0.8, rate: 1 - i * 0.05 } );
+		const roof = spatial( new THREE.Vector3( SHELTER.x, SHELTER.y + 2.6, SHELTER.z ), 1.9, 1.7 ), drip = spatial( new THREE.Vector3(), 1.5, 1.4 );
+		play( sfx( 'dach' ), roof.input, { loop: true } );
+		rainSound = { lp, roof, drip, next: 0 };
+	}
+	const { lp, roof, drip } = rainSound;
+	camera.getWorldPosition( _head );
+	const inside = onShelter( _head.x, _head.z, 0.15 );
+	busRain.gain.setTargetAtTime( sound.rain * 0.6 * Math.pow( r, 0.8 ) * ( inside ? 0.72 : 1 ), now, 0.5 );
+	lp.frequency.setTargetAtTime( ( inside ? 3600 : 8500 ) * ( 0.6 + 0.4 * r ), now, 0.35 );
+	roof.setVolume( sound.rain * 0.75 * Math.pow( r, 0.8 ), 0.05 );
+	if ( now < rainSound.next || d < 0.02 ) return;
+	rainSound.next = now + rnd( 0.05, 0.3 ) / Math.max( 0.12, d );
+	const [ x, z ] = shelterPoint( rnd( - 2, 2 ), 1.66 );
+	if ( Math.hypot( _head.x - x, _head.z - z ) > 9 ) return;
+	drip.pa.position.set( x, SHELTER.y - 0.05, z );
+	drip.setVolume( sound.rain * 0.5, 0.08 );
+	play( sfx( 'tropfen', Math.floor( Math.random() * 4 ) ), drip.input, { gain: rnd( 0.2, 0.8 ), rate: rnd( 0.8, 1.25 ) } );
+}
 
 // --- Lagerfeuer: Fauchen der Flammen, feines Knistern, einzelne Knackser ---------
 let fire = null;
@@ -4394,6 +4771,7 @@ function updateSound( dt ) {
 	updateBirds( now );
 	updateCrickets( now );
 	updateBrook();
+	updateRainSound( now );
 	updateBee( now );
 	music.update( now );
 }
@@ -4417,7 +4795,7 @@ function updateInfo() {
 	const xr = renderer.xr.isPresenting ? `VR aktiv (${ backend }) – AA: MSAA 4x${ settings.bloom ? ' + Bloom' : '' }` : `AA: ${ settings.aa }`;
 	info.innerHTML = `<b>${ backend }</b>  ·  ${ fps } FPS\n${ xr }\n` +
 		`Schatten: ${ settings.shadowType }, ${ settings.shadowRes }²\n` +
-		( renderer.xr.isPresenting ? `Linker Stick: laufen · Rechter Stick: drehen · A/B/X/Y: Menü · Auf Decke, Stamm, Steg oder Hängematte zeigen + Trigger: hinsetzen` : MOBILE ? '' : `Esc: Maus frei für das Menü` );
+		( renderer.xr.isPresenting ? `Linker Stick: laufen · Rechter Stick: drehen · A/B/X/Y: Menü · Auf Decke, Stamm, Steg, Hütte oder Hängematte zeigen + Trigger: hinsetzen` : MOBILE ? '' : `Esc: Maus frei für das Menü` );
 }
 
 window.addEventListener( 'resize', () => {
@@ -4464,6 +4842,7 @@ function animate() {
 		if ( vrMenuOpen && vrTimeRefresh > 1 ) { vrTimeRefresh = 0; vrTimeCtrl.updateDisplay(); }
 	}
 	campfire.update();
+	rain.update( dt );
 	if ( ! sleep.asleep ) frogs.update( dt );
 	applyBloom();
 	// Schattenkarte auf schwächeren Geräten nur jedes 2. (VR: 3.) Bild neu zeichnen
@@ -4502,7 +4881,7 @@ async function bench( n = 25 ) {
 	renderer.setAnimationLoop( animate );
 	return + ms.toFixed( 1 );
 }
-window.__demo = { body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
