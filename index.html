@@ -68,15 +68,18 @@ import * as THREE from 'three/webgpu';
 import {
 	Fn, uniform, attribute, uv, time, vec2, vec3, vec4, float, sin, cos, mix, smoothstep, pow, max, dot, normalize,
 	positionLocal, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
-	pass, mrt, output, velocity, renderOutput, texture, screenUV
+	pass, mrt, output, velocity, renderOutput, texture, screenUV,
+	normalViewGeometry, transformNormalToView, varying, select, positionView, fog, reference
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
+import { bilateralBlur } from 'three/addons/tsl/display/BilateralBlurNode.js';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { HTMLMesh } from 'three/addons/interactive/HTMLMesh.js';
 import { InteractiveGroup } from 'three/addons/interactive/InteractiveGroup.js';
@@ -141,6 +144,9 @@ let renderer = new THREE.WebGPURenderer( { antialias: true, forceWebGL, multivie
 configureRenderer( renderer );
 document.body.appendChild( renderer.domElement );
 await renderer.init();
+// Mittlere Stufe für integrierte Grafik (Intel) oder ?mittel; ?hoch erzwingt volle Details
+const gpuVendor = renderer.backend.device?.adapterInfo?.vendor || '';
+const MID = ! LOW && ! query.has( 'hoch' ) && ( query.has( 'mittel' ) || /intel/i.test( gpuVendor ) );
 // Nur Emulator: IWER liefert framebuffer = null, three erwartet ein Objekt als WeakMap-Schlüssel
 if ( query.has( 'emu' ) && renderer.backend.state ) renderer.backend.state.currentDrawbuffers = new Map();
 
@@ -200,6 +206,7 @@ sky.turbidity.value = 4;
 sky.rayleigh.value = 1.2;
 sky.mieCoefficient.value = 0.004;
 sky.mieDirectionalG.value = 0.85;
+sky.renderOrder = 10; // zuletzt: nur dort rechnen, wo der Himmel wirklich zu sehen ist
 scene.add( sky );
 
 const hemi = new THREE.HemisphereLight( 0xbfd8ff, 0x3a4a22, 0.9 );
@@ -208,10 +215,10 @@ scene.add( hemi );
 const sun = new THREE.DirectionalLight( 0xffffff, 3.2 );
 sun.castShadow = true;
 sun.shadow.mapSize.set( LOW ? 1024 : 2048, LOW ? 1024 : 2048 );
-sun.shadow.camera.left = - 45;
-sun.shadow.camera.right = 45;
-sun.shadow.camera.top = 45;
-sun.shadow.camera.bottom = - 45;
+sun.shadow.camera.left = - 40;
+sun.shadow.camera.right = 40;
+sun.shadow.camera.top = 40;
+sun.shadow.camera.bottom = - 40;
 sun.shadow.camera.near = 1;
 sun.shadow.camera.far = 260;
 sun.shadow.bias = - 0.0004;
@@ -244,15 +251,25 @@ const dirFrom = ( elevDeg, azDeg ) => new THREE.Vector3().setFromSphericalCoords
 
 // --- Sterne: Kugel um die Szene, Sterne per Zellen-Rauschen im Shader, funkeln leicht
 const stars = ( () => {
-	const mat = new THREE.MeshBasicNodeMaterial( { side: THREE.BackSide, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending } );
+	const mat = new THREE.MeshBasicNodeMaterial( { side: THREE.BackSide, transparent: true, depthWrite: false, fog: false } );
 	const dir = normalize( positionWorld.sub( cameraPosition ) );
 	const cell = dir.mul( 650 );
 	const h = mx_cell_noise_float( cell );
 	const h2 = mx_cell_noise_float( cell.add( 31.7 ) );
-	const star = smoothstep( 0.9988, 1.0, h ).mul( h2.mul( 1.6 ).add( 0.4 ) );
+	const inBand = dot( dir, vec3( 0.62, 0.35, 0.7 ).normalize() ).abs();
+	const star = smoothstep( mix( float( 0.9965 ), float( 0.9988 ), smoothstep( 0.05, 0.4, inBand ) ), 1.0, h ) // im Band der Milchstraße dichter
+		.mul( h2.mul( 1.6 ).add( 0.4 ) );
 	const twinkle = sin( time.mul( h2.mul( 3 ).add( 1 ) ).add( h2.mul( 60 ) ) ).mul( 0.3 ).add( 0.7 );
 	const horizon = smoothstep( 0.02, 0.2, dir.y );
-	mat.colorNode = vec3( 0.85, 0.9, 1.0 ).mul( star ).mul( twinkle ).mul( horizon ).mul( U.night ).mul( 2.5 );
+	// Nachtblau (zum Horizont heller) + Milchstraße als weiches Band
+	const up = max( dir.y, 0 );
+	const night = mix( vec3( 0.022, 0.036, 0.075 ), vec3( 0.004, 0.008, 0.026 ), smoothstep( 0.0, 0.7, up ) );
+	const band = smoothstep( 0.0, 0.38, dot( dir, vec3( 0.62, 0.35, 0.7 ).normalize() ).abs() ).oneMinus();
+	const cloud = LOW ? float( 0.55 ) : mx_fractal_noise_float( dir.mul( 9 ), MID ? 2 : 4 ).mul( 0.5 ).add( 0.5 );
+	const milky = band.mul( band ).mul( cloud.mul( cloud ) ).mul( horizon );
+	const starC = mix( vec3( 1.0, 0.86, 0.7 ), vec3( 0.75, 0.86, 1.0 ), h2 ).mul( star ).mul( twinkle ).mul( horizon ).mul( milky.mul( 3 ).add( 2.2 ) );
+	mat.colorNode = night.add( vec3( 0.03, 0.033, 0.052 ).mul( milky ) ).add( starC );
+	mat.opacityNode = U.night;
 	const mesh = new THREE.Mesh( new THREE.SphereGeometry( 450, 32, 16 ), mat );
 	mesh.frustumCulled = false;
 	mesh.renderOrder = - 1;
@@ -264,6 +281,26 @@ const stars = ( () => {
 const moon = new THREE.Mesh( new THREE.SphereGeometry( 7, 24, 12 ), new THREE.MeshBasicNodeMaterial( { fog: false } ) );
 moon.material.colorNode = vec3( 1.0, 0.96, 0.86 ).mul( U.night.mul( 2.2 ) );
 scene.add( moon );
+
+// --- Sonne: eigene Scheibe mit maßvoller Helligkeit (die des Himmels-Shaders überstrahlt per Bloom alles)
+sky.showSunDisc.value = 0;
+const sunDisc = new THREE.Mesh( new THREE.SphereGeometry( 8, 24, 12 ), new THREE.MeshBasicNodeMaterial( { fog: false } ) );
+sunDisc.material.colorNode = U.sunColor.mul( vec3( 1.0, 0.92, 0.75 ) ).mul( 40 );
+scene.add( sunDisc );
+
+// --- Nebel: Ferndunst + Bodennebel in den Senken (morgens/abends/nachts), Dunst leuchtet zur Sonne hin
+U.mist = uniform( 0.2 );
+U.fogColor = uniform( scene.fog.color );
+{
+	const d = positionView.z.negate();
+	const far = d.mul( reference( 'density', 'float', scene.fog ) );
+	const f1 = far.mul( far ).negate().exp();
+	const low = max( positionWorld.y.add( 0.6 ), 0 ).mul( - 0.75 ).exp();
+	const drift = LOW || MID ? float( 1 ) : mx_noise_float( vec3( positionWorld.xz.mul( 0.06 ).add( time.mul( 0.04 ) ), 0 ) ).mul( 0.6 ).add( 0.8 );
+	const f2 = d.mul( - 0.045 ).exp().oneMinus().mul( low ).mul( drift ).mul( U.mist ).clamp( 0, 0.9 ).oneMinus();
+	const glow = pow( max( dot( normalize( positionWorld.sub( cameraPosition ) ), U.sunDir ), 0 ), 8 ).mul( U.night.oneMinus() ).mul( 0.28 );
+	scene.fogNode = fog( mix( U.fogColor, U.sunColor.mul( 0.95 ), glow ), f1.mul( f2 ).oneMinus() );
+}
 
 const _c1 = new THREE.Color(), _c2 = new THREE.Color(), _c3 = new THREE.Color();
 const _sunDir = new THREE.Vector3(), _moonDir = new THREE.Vector3();
@@ -288,7 +325,8 @@ function updateSun() {
 		const lightDir = dirFrom( Math.max( elev, 3 ), az ); // Schatten nicht flacher als 3°
 		sun.position.copy( lightDir ).multiplyScalar( 120 );
 		_c1.setRGB( 1.0, 0.5, 0.25 ); _c2.setRGB( 1.0, 0.97, 0.9 );
-		sun.color.copy( _c1 ).lerp( _c2, Math.sqrt( e ) );
+		const warm = Math.pow( e, 0.85 ); // tiefe Sonne golden
+		sun.color.copy( _c1 ).lerp( _c2, warm );
 		sun.intensity = ( 0.6 + 2.8 * Math.sqrt( e ) ) * S( elev, - 3, 3 );
 		U.sunDir.value.copy( lightDir );
 	} else {
@@ -309,17 +347,28 @@ function updateSun() {
 
 	// Nebel: Tag bläulich, Dämmerung warm, Nacht tiefblau
 	_c1.setRGB( 0.85, 0.5, 0.38 ); _c2.setRGB( 0.62, 0.74, 0.84 );
-	_c3.copy( _c1 ).lerp( _c2, Math.sqrt( e ) ).multiplyScalar( 0.35 + 0.65 * e );
-	scene.fog.color.setRGB( 0.012, 0.018, 0.04 ).lerp( _c3, S( elev, - 10, 4 ) );
+	_c3.copy( _c1 ).lerp( _c2, Math.pow( e, 0.6 ) ).multiplyScalar( 0.35 + 0.65 * e );
+	scene.fog.color.setRGB( 0.016, 0.026, 0.055 ).lerp( _c3, S( elev, - 10, 4 ) );
+
+	// Bodennebel: stark um Sonnenauf-/-untergang, nachts dünn, mittags fast weg
+	U.mist.value = 0.06 + 0.75 * Math.exp( - ( ( ( elev - 3 ) / 11 ) ** 2 ) ) + 0.3 * nightK;
 
 	// nachts etwas heller belichten (wie das Auge, das sich anpasst)
 	renderer.toneMappingExposure = settings.exposure * ( 1 + 0.9 * nightK );
 
+	const low = Math.exp( - ( ( ( elev - 8 ) / 16 ) ** 2 ) ); // flache Sonne -> kräftigere Strahlen
+	U.rays.value.copy( sun.color ).multiplyScalar( settings.godraysPower * ( elev > - 3 ? Math.min( 1, sun.intensity / 2 ) * ( 0.04 + 0.38 * low ) : 0.05 * sun.intensity / 0.42 ) );
+
 	moon.position.copy( _moonDir ).multiplyScalar( 420 );
 	moon.visible = nightK > 0.01;
+	sunDisc.position.copy( _sunDir ).multiplyScalar( 430 );
+	sunDisc.visible = elev > - 3;
 	stars.visible = nightK > 0.01;
+	sky.visible = nightK < 0.995; // nachts völlig vom Sternenhimmel verdeckt
 
-	U.fireflyGlow.value = params.fireflies * ( 0.25 + 1.1 * nightK );
+	U.fireflyGlow.value = params.fireflies * 2.2 * nightK;
+	fireflies.visible = nightK > 0.02;
+	butterflies.visible = dayK > 0.3;
 
 	if ( shadowHelper.visible ) shadowHelper.update();
 }
@@ -349,119 +398,220 @@ function updateSun() {
 	// kleiner Trampelpfad
 	const path = float( 1 ).sub( smoothstep( 0.4, 1.4, p.y.sub( sin( p.x.mul( 0.15 ) ).mul( 3 ) ).abs().add( n2.mul( 0.6 ) ) ) );
 	col = mix( col, vec3( 0.25, 0.19, 0.12 ), path.mul( 0.8 ) );
-	mat.colorNode = col.mul( n2.mul( 0.25 ).add( 0.85 ) );
+	// Streu: feine helle/dunkle Sprenkel, im Wald stärker
+	const litter = mx_noise_float( p.mul( 7 ) ).mul( 0.55 ).add( mx_noise_float( p.mul( 19 ) ).mul( 0.45 ) );
+	mat.colorNode = col.mul( n2.mul( 0.2 ).add( mix( float( 0.36 ), float( 0.6 ), inForest ) ) ).mul( litter.mul( inForest.mul( 0.7 ).add( 0.45 ) ).add( 1 ) );
 	mat.roughnessNode = mix( float( 0.95 ), float( 0.8 ), path );
 
 	const ground = new THREE.Mesh( geo, mat );
 	ground.receiveShadow = true;
+	ground.renderOrder = 5;
 	scene.add( ground );
 }
 
 // ---------------------------------------------------------------------------
-// Gras – zehntausende Halme, im Vertex-Shader vom Wind gebogen
+// Laub-, Nadel- und Farntexturen: beim Laden auf Canvas gezeichnet (keine Bilddateien)
+//   R = Helligkeit, G = Maske (Alpha), B = Farbvariation
+// ---------------------------------------------------------------------------
+
+function maskTexture( size, draw ) {
+	const c = document.createElement( 'canvas' );
+	c.width = c.height = size;
+	const g = c.getContext( '2d' );
+	g.fillStyle = 'rgb(120,0,120)';
+	g.fillRect( 0, 0, size, size );
+	draw( g, size, mulberry32( 99 ) );
+	const t = new THREE.CanvasTexture( c );
+	t.wrapS = t.wrapT = THREE.RepeatWrapping;
+	t.anisotropy = LOW ? 2 : 8;
+	return t;
+}
+
+function drawLeaf( g, x, y, len, wid, ang, shade, hue ) {
+	g.save();
+	g.translate( x, y ); g.rotate( ang );
+	const grad = g.createLinearGradient( 0, - wid, 0, wid ); // eine Blatthälfte heller als die andere
+	grad.addColorStop( 0, `rgb(${ shade * 1.12 | 0 },255,${ hue })` );
+	grad.addColorStop( 0.49, `rgb(${ shade * 1.05 | 0 },255,${ hue })` );
+	grad.addColorStop( 0.51, `rgb(${ shade * 0.82 | 0 },255,${ hue })` );
+	grad.addColorStop( 1, `rgb(${ shade * 0.88 | 0 },255,${ hue })` );
+	g.fillStyle = grad;
+	g.beginPath();
+	g.moveTo( 0, 0 );
+	g.bezierCurveTo( len * 0.25, - wid * 1.1, len * 0.7, - wid * 0.9, len, 0 );
+	g.bezierCurveTo( len * 0.7, wid * 0.9, len * 0.25, wid * 1.1, 0, 0 );
+	g.fill();
+	g.restore();
+}
+
+const leafTex = maskTexture( 512, ( g, S, r ) => {
+	const q = ( a, b ) => a + ( b - a ) * r();
+	for ( let i = 0; i < 95; i ++ ) {
+		const a = r() * Math.PI * 2, d = Math.sqrt( r() ) * S * 0.36;
+		const len = S * q( 0.1, 0.155 );
+		drawLeaf( g, S / 2 + Math.cos( a ) * d, S / 2 + Math.sin( a ) * d, Math.min( len, S * 0.49 - d ), len * 0.3, a + q( - 1.1, 1.1 ), q( 90, 215 ), q( 40, 220 ) | 0 );
+	}
+} );
+
+// Nadelzweig: v = 0 am Stamm, v = 1 an der Spitze
+const needleTex = maskTexture( LOW ? 512 : 1024, ( g, S, r ) => {
+	const q = ( a, b ) => a + ( b - a ) * r();
+	g.lineCap = 'round';
+	const px = S / 512; // Strichmaße gelten für 512 px
+	const twig = ( x0, y0, x1, y1, w, nl ) => {
+		const dx = x1 - x0, dy = y1 - y0, L = Math.hypot( dx, dy ), ux = dx / L, uy = dy / L;
+		for ( let t = 0; t < L; t += 4.4 * px ) {
+			for ( const s of [ - 1, 1 ] ) {
+				const l = nl * q( 0.75, 1.1 ) * ( 1 - 0.45 * t / L ), k = q( 0.55, 0.85 );
+				const nx = ux * k - uy * s, ny = uy * k + ux * s, n = Math.hypot( nx, ny );
+				g.strokeStyle = `rgb(${ q( 85, 215 ) | 0 },255,${ q( 60, 200 ) | 0 })`;
+				g.lineWidth = 2.5 * px;
+				g.beginPath(); g.moveTo( x0 + ux * t, y0 + uy * t ); g.lineTo( x0 + ux * t + nx / n * l, y0 + uy * t + ny / n * l ); g.stroke();
+			}
+		}
+		g.strokeStyle = 'rgb(70,255,120)'; g.lineWidth = w;
+		g.beginPath(); g.moveTo( x0, y0 ); g.lineTo( x1, y1 ); g.stroke();
+	};
+	for ( let i = 0; i < 12; i ++ ) {
+		const t = 0.03 + i / 12 * 0.9, y = S * ( 1 - t );
+		for ( const s of [ - 1, 1 ] ) {
+			const l = S * 0.46 * Math.pow( 1 - t, 0.75 ) * q( 0.72, 1.05 );
+			 twig( S / 2, y, S / 2 + s * l * 0.86, y - l * 0.5, 3.2 * px, 17 * px );
+		}
+	}
+	twig( S / 2, S, S / 2, S * 0.03, 6 * px, 20 * px );
+} );
+
+const fernTex = maskTexture( 512, ( g, S, r ) => {
+	for ( let i = 0; i < 26; i ++ ) {
+		const t = i / 26, y = S * ( 1 - 0.06 - t * 0.92 );
+		const l = S * 0.46 * Math.sin( Math.PI * Math.pow( 1 - t, 0.75 ) * 0.93 + 0.12 );
+		for ( const s of [ - 1, 1 ] ) {
+			const a = s > 0 ? - 0.3 : Math.PI + 0.3;
+			drawLeaf( g, S / 2, y, Math.max( l, 8 ), S * 0.021, a, 110 + r() * 90, 60 + r() * 120 | 0 );
+		}
+	}
+	g.strokeStyle = 'rgb(120,255,150)'; g.lineWidth = 5;
+	g.beginPath(); g.moveTo( S / 2, S ); g.lineTo( S / 2, S * 0.03 ); g.stroke();
+} );
+
+// Kleiner Baukasten für Geometrien aus Einzelflächen
+function builder() {
+	const P = [], N = [], T = [], A = [], I = [];
+	return {
+		vert( p, n, u, v, shade ) { P.push( p.x, p.y, p.z ); N.push( n.x, n.y, n.z ); T.push( u, v ); A.push( shade ); return P.length / 3 - 1; },
+		tri( a, b, c ) { I.push( a, b, c ); },
+		// vorhandene Geometrie als geschlossene (nicht ausgestanzte) Fläche übernehmen: uv.x um 10 verschoben als Kennzeichen
+		solid( g, shade, center ) {
+			const o = P.length / 3, p = g.attributes.position, v = new THREE.Vector3();
+			for ( let i = 0; i < p.count; i ++ ) {
+				v.fromBufferAttribute( p, i ); P.push( v.x, v.y, v.z );
+				T.push( 10 + ( v.x + v.z ) * 0.42, v.y * 0.42 + ( v.x - v.z ) * 0.2 ); // Laubmuster läuft über die Fläche
+				v.sub( center ).normalize(); N.push( v.x, v.y, v.z ); A.push( typeof shade === 'function' ? shade( p.getX( i ), p.getY( i ), p.getZ( i ) ) : shade );
+			}
+			if ( g.index ) for ( const i of g.index.array ) I.push( o + i );
+			else for ( let i = 0; i < p.count; i ++ ) I.push( o + i );
+		},
+		build() {
+			const g = new THREE.BufferGeometry();
+			g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) );
+			g.setAttribute( 'normal', new THREE.Float32BufferAttribute( N, 3 ) );
+			g.setAttribute( 'uv', new THREE.Float32BufferAttribute( T, 2 ) );
+			g.setAttribute( 'aShade', new THREE.Float32BufferAttribute( A, 1 ) );
+			g.setIndex( I );
+			return g;
+		}
+	};
+}
+const V3 = ( x, y, z ) => new THREE.Vector3( x, y, z );
+
+// ---------------------------------------------------------------------------
+// Gras – schmale Halme in Büscheln, im Vertex-Shader vom Wind gebogen
 // ---------------------------------------------------------------------------
 
 const grass = ( () => {
-	const COUNT = Number( query.get( 'gras' ) ) || ( LOW ? 30000 : 70000 ); // ?gras=20000 für schwache Geräte
-	const SEG = 3; // Segmente pro Halm -> 2*SEG+1 Vertices
+	const r0 = mulberry32( 4711 ), q = ( a, b ) => a + ( b - a ) * r0();
+	const COUNT = Number( query.get( 'gras' ) ) || ( LOW ? 34000 : MID ? 100000 : 130000 ); // ?gras=20000 für schwache Geräte
+	const SEG = LOW || MID ? 2 : 3;
 	const vpb = SEG * 2 + 1;
 	const positions = new Float32Array( COUNT * vpb * 3 );
-	const normals = new Float32Array( COUNT * vpb * 3 );
 	const uvs = new Float32Array( COUNT * vpb * 2 );
 	const winds = new Float32Array( COUNT * vpb * 3 );
-	const indices = new Uint32Array( COUNT * ( SEG * 2 - 1 + 1 ) * 3 );
+	const indices = new Uint32Array( COUNT * ( SEG * 2 - 1 ) * 3 );
+	const R = CLEARING * 1.9;
 
 	let vi = 0, ii = 0;
 	for ( let b = 0; b < COUNT; b ++ ) {
-		// Dichte nimmt zum Waldrand hin ab
-		let x, z, r;
+		let x, z, r; // Dichte nimmt zum Waldrand hin ab
 		do {
-			const a = rand() * Math.PI * 2;
-			r = Math.sqrt( rand() ) * CLEARING * 1.75;
+			const a = r0() * Math.PI * 2;
+			r = Math.sqrt( r0() ) * R;
 			x = Math.cos( a ) * r; z = Math.sin( a ) * r;
-		} while ( r > CLEARING && rand() < ( r - CLEARING ) / ( CLEARING * 0.75 ) );
+		} while ( r > CLEARING && r0() < ( r - CLEARING ) / ( R - CLEARING ) );
 
-		const y0 = terrainHeight( x, z );
-		const h = rr( 0.15, 0.42 ) * ( r > CLEARING ? 0.7 : 1 ) * ( nearFire( x, z, 1.15 ) ? 0 : 1 ); // Feuerstelle frei
-		const w = rr( 0.025, 0.045 );
-		const rot = rand() * Math.PI * 2;
-		const lean = rr( 0.0, 0.25 );
-		const cx = Math.cos( rot ), sz = Math.sin( rot );
-		const rnd = rand();
-		const base = vi;
+		const y0 = terrainHeight( x, z ) - 0.02;
+		// höhere und niedrigere Flecken statt gleichmäßigem Rasen
+		const tuft = 0.75 + 0.35 * Math.sin( x * 0.9 + 2 * Math.sin( z * 0.5 ) ) * Math.sin( z * 1.1 + 1.5 * Math.sin( x * 0.6 ) );
+		const h = q( 0.14, 0.46 ) * tuft * ( r > CLEARING ? 0.75 : 1 ) * ( nearFire( x, z, 1.1 + 0.25 * Math.sin( x * 9 ) ) ? 0 : 1 );
+		const w = LOW ? q( 0.011, 0.019 ) : MID ? q( 0.008, 0.0155 ) : q( 0.0065, 0.0125 );
+		const rot = r0() * Math.PI * 2, lean = q( 0.1, SEG === 2 ? 0.4 : 0.7 ); // wenige Segmente: weniger Knick
+		const cx = Math.cos( rot ), sz = Math.sin( rot ), rnd = r0(), base = vi;
 
 		for ( let s = 0; s <= SEG; s ++ ) {
-			const t = s / SEG;
-			const ww = w * ( 1 - t * 0.85 );
-			const off = lean * t * t * h;
-			const sides = s === SEG ? [ 0.5 ] : [ 0, 1 ];
-			for ( const side of sides ) {
-				const lx = ( side - 0.5 ) * 2 * ( s === SEG ? 0 : ww );
-				positions[ vi * 3 ] = x + lx * cx + off * - sz;
-				positions[ vi * 3 + 1 ] = y0 + t * h;
+			const t = s / SEG, ww = w * ( 1 - t * t * 0.7 ), off = lean * t * t * h;
+			for ( const side of s === SEG ? [ 0.5 ] : [ 0, 1 ] ) {
+				const lx = ( side - 0.5 ) * 2 * ww;
+				positions[ vi * 3 ] = x + lx * cx - off * sz;
+				positions[ vi * 3 + 1 ] = y0 + t * h * ( 1 - lean * 0.25 * t );
 				positions[ vi * 3 + 2 ] = z + lx * sz + off * cx;
-				// Normalen nach oben gekippt -> weicheres, „flauschiges“ Licht
-				const nx = - sz * 0.35, nz = cx * 0.35;
-				const nl = Math.hypot( nx, 1, nz );
-				normals[ vi * 3 ] = nx / nl; normals[ vi * 3 + 1 ] = 1 / nl; normals[ vi * 3 + 2 ] = nz / nl;
 				uvs[ vi * 2 ] = side; uvs[ vi * 2 + 1 ] = t;
 				winds[ vi * 3 ] = x; winds[ vi * 3 + 1 ] = z; winds[ vi * 3 + 2 ] = rnd;
 				vi ++;
 			}
 		}
-		for ( let s = 0; s < SEG - 1; s ++ ) {
+		for ( let s = 0; s < SEG; s ++ ) {
 			const a = base + s * 2;
 			indices[ ii ++ ] = a; indices[ ii ++ ] = a + 1; indices[ ii ++ ] = a + 2;
-			indices[ ii ++ ] = a + 1; indices[ ii ++ ] = a + 3; indices[ ii ++ ] = a + 2;
+			if ( s < SEG - 1 ) { indices[ ii ++ ] = a + 1; indices[ ii ++ ] = a + 3; indices[ ii ++ ] = a + 2; }
 		}
-		const a = base + ( SEG - 1 ) * 2;
-		indices[ ii ++ ] = a; indices[ ii ++ ] = a + 1; indices[ ii ++ ] = a + 2;
 	}
 
 	const geo = new THREE.BufferGeometry();
 	geo.setAttribute( 'position', new THREE.BufferAttribute( positions, 3 ) );
-	geo.setAttribute( 'normal', new THREE.BufferAttribute( normals, 3 ) );
 	geo.setAttribute( 'uv', new THREE.BufferAttribute( uvs, 2 ) );
 	geo.setAttribute( 'aWind', new THREE.BufferAttribute( winds, 3 ) );
-	geo.setIndex( new THREE.BufferAttribute( indices.subarray( 0, ii ), 1 ) );
-	geo.computeBoundingSphere();
+	geo.setIndex( new THREE.BufferAttribute( indices, 1 ) );
 
-	const mat = new THREE.MeshStandardNodeMaterial( { side: THREE.DoubleSide, roughness: 0.75 } );
+	const mat = new THREE.MeshStandardNodeMaterial( { side: THREE.DoubleSide, roughness: 0.7 } );
 	const aWind = attribute( 'aWind', 'vec3' );
 	const h = uv().y;
-	const bend = h.mul( h ).mul( windAt( aWind.xy, 3.1 ) ).mul( 0.35 );
+	const bend = h.mul( h ).mul( windAt( aWind.xy, 3.1 ) ).mul( 0.26 );
 	mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ), bend.mul( bend ).mul( - 0.5 ), U.windDir.y.mul( bend ) ) );
+	// Normale nach oben (beide Seiten gleich): weiches Licht, keine schwarzen Halmrückseiten mehr.
+	// Leicht zur Halmseite gekippt, damit Halme rund wirken.
+	mat.normalNode = transformNormalToView( normalize( vec3( sin( aWind.z.mul( 40 ) ).mul( 0.35 ), 1, cos( aWind.z.mul( 40 ) ).mul( 0.35 ) ) ) );
 
-	const patch = mx_noise_float( aWind.xy.mul( 0.15 ) ).mul( 0.5 ).add( 0.5 );
-	const baseC = vec3( 0.03, 0.08, 0.01 );
-	const tipC = mix( vec3( 0.25, 0.42, 0.07 ), vec3( 0.48, 0.48, 0.12 ), patch.mul( patch ) );
-	mat.colorNode = mix( baseC, tipC, pow( h, 0.8 ) ).mul( aWind.z.mul( 0.4 ).add( 0.8 ) );
-	// Durchscheinen: Gegenlicht lässt die Spitzen leuchten
+	const patch = varying( mx_noise_float( aWind.xy.mul( 0.15 ) ).mul( 0.5 ).add( 0.5 ) );
+	const baseC = vec3( 0.045, 0.085, 0.016 );
+	const tipC = mix( vec3( 0.16, 0.30, 0.045 ), vec3( 0.36, 0.38, 0.10 ), patch.mul( patch ) );
+	const dry = smoothstep( 0.9, 0.97, aWind.z ); // vereinzelt trockene Halme
+	mat.colorNode = mix( mix( baseC, tipC, pow( h, 0.75 ) ), vec3( 0.42, 0.34, 0.16 ), dry.mul( h ) ).mul( aWind.z.mul( 0.5 ).add( 0.75 ) );
 	const viewDir = normalize( positionWorld.sub( cameraPosition ) );
-	const back = pow( max( dot( viewDir, U.sunDir ), 0 ), 6 );
+	const back = pow( max( dot( viewDir, U.sunDir ), 0 ), 5 );
 	mat.emissiveNode = tipC.mul( U.sunColor ).mul( back.mul( h ).mul( U.translucency ) );
 
 	const mesh = new THREE.Mesh( geo, mat );
 	mesh.receiveShadow = true;
-	mesh.castShadow = false;
 	mesh.frustumCulled = false;
 	scene.add( mesh );
 	return mesh;
 } )();
 
 // ---------------------------------------------------------------------------
-// Bäume – Fichten & Laubbäume, Kronen schwanken im Wind (auch im Schatten!)
+// Bäume – Fichten, Laubbäume und Birken. Wenige Vorlagen, hundertfach instanziert.
+// Nadelzweige und Laub sind ausgestanzte Flächen; der Wind bewegt Krone und Blätter
+// (auch im Schatten). Auf schwachen Geräten bestehen ferne Bäume aus einfachen Körpern.
 // ---------------------------------------------------------------------------
-
-function tagTree( geo, base, height, rnd ) {
-	const n = geo.attributes.position.count;
-	const arr = new Float32Array( n * 4 );
-	for ( let i = 0; i < n; i ++ ) {
-		arr[ i * 4 ] = base.x; arr[ i * 4 + 1 ] = base.y; arr[ i * 4 + 2 ] = base.z; arr[ i * 4 + 3 ] = height + rnd;
-	}
-	geo.setAttribute( 'aTree', new THREE.BufferAttribute( arr, 4 ) );
-	return geo;
-}
 
 function lumpy( geo, amount, seed ) {
 	const p = geo.attributes.position;
@@ -476,175 +626,429 @@ function lumpy( geo, amount, seed ) {
 	return geo;
 }
 
-const trunks = [], needles = [], leaves = [];
-const treeSpots = [];
-function spotFree( x, z, d ) {
-	for ( const s of treeSpots ) if ( ( s.x - x ) ** 2 + ( s.z - z ) ** 2 < d * d ) return false;
-	return true;
+const tr = mulberry32( 2024 ), tq = ( a, b ) => a + ( b - a ) * tr();
+
+// Stamm mit Wurzelanlauf, leicht gebogen
+function trunkGeo( H, r0, r1, seg, bendAmt ) {
+	const g = new THREE.CylinderGeometry( 1, 1, H, seg, LOW ? 4 : 8, true ).translate( 0, H / 2, 0 );
+	const p = g.attributes.position, ph = tr() * 6;
+	for ( let i = 0; i < p.count; i ++ ) {
+		const y = p.getY( i ), t = y / H, a = Math.atan2( p.getZ( i ), p.getX( i ) );
+		const flare = 1 + Math.exp( - y * 2.6 ) * ( 0.65 + 0.35 * Math.sin( a * 4 + ph ) );
+		const r = ( r0 + ( r1 - r0 ) * t ) * flare;
+		p.setXYZ( i, Math.cos( a ) * r + Math.sin( t * 2.5 + ph ) * bendAmt * t, y, Math.sin( a ) * r + Math.cos( t * 2.1 + ph ) * bendAmt * t );
+	}
+	g.computeVertexNormals();
+	return g;
+}
+function limbGeo( a, b, ra, rb ) {
+	const d = b.clone().sub( a ), g = new THREE.CylinderGeometry( rb, ra, d.length(), 5, 1, true ).translate( 0, d.length() / 2, 0 );
+	g.applyQuaternion( new THREE.Quaternion().setFromUnitVectors( V3( 0, 1, 0 ), d.normalize() ) );
+	return g.translate( a.x, a.y, a.z );
 }
 
-for ( let tries = 0; treeSpots.length < ( LOW ? 340 : 520 ) && tries < 20000; tries ++ ) {
-	const a = rand() * Math.PI * 2;
-	const r = CLEARING + 1.5 + Math.pow( rand(), 1.3 ) * 110;
-	const x = Math.cos( a ) * r, z = Math.sin( a ) * r;
-	if ( ! spotFree( x, z, r < 40 ? 3.2 : 4.2 ) ) continue;
-	treeSpots.push( { x, z } );
+const CONIFER_H = 12, LEAF_H = 10;
 
-	const y = terrainHeight( x, z ) - 0.2;
-	const base = new THREE.Vector3( x, y, z );
-	const conifer = rand() < 0.62;
-	const s = rr( 0.75, 1.35 );
-	const rot = rand() * Math.PI * 2;
-	const rnd = rand() * 0.99;
-
-	if ( conifer ) {
-		const H = Math.round( 11 * s );
-		const tr = new THREE.CylinderGeometry( 0.12 * s, 0.3 * s, H * 0.55, 7 );
-		tr.translate( 0, H * 0.275, 0 );
-		trunks.push( tagTree( tr.rotateY( rot ).translate( x, y, z ), base, H, rnd ) );
-		const layers = 5;
-		for ( let l = 0; l < layers; l ++ ) {
-			const t = l / ( layers - 1 );
-			const rad = ( 2.6 - t * 1.9 ) * s;
-			const ch = ( 4.2 - t * 1.6 ) * s;
-			const cone = new THREE.ConeGeometry( rad, ch, LOW ? 8 : 11, LOW ? 1 : 2 );
-			lumpy( cone, 0.08, l + x );
-			cone.translate( 0, H * ( 0.22 + t * 0.62 ) + ch * 0.5, 0 );
-			needles.push( tagTree( cone.rotateY( rot + l ).translate( x, y, z ), base, H, rnd ) );
+function coniferTemplate( whorls, simple ) {
+	const b = builder();
+	if ( simple ) {
+		for ( let l = 0; l < 6; l ++ ) {
+			const t = l / 5, g = lumpy( new THREE.ConeGeometry( 2.5 - t * 1.9, 3.6 - t * 1.3, 8, 1, true ), 0.12, l * 2.3 );
+			g.translate( 0, CONIFER_H * ( 0.14 + t * 0.66 ) + ( 3.6 - t * 1.3 ) / 2, 0 );
+			b.solid( g, ( x, y, z ) => 0.45 + 0.5 * Math.min( 1, Math.hypot( x, z ) / ( 2.5 - t * 1.9 ) ), V3( 0, CONIFER_H * ( 0.14 + t * 0.66 ) - 1, 0 ) );
 		}
+		return b.build();
+	}
+	for ( let w = 0; w < whorls; w ++ ) {
+		const t = w / ( whorls - 1 );
+		const y = 2.3 + ( CONIFER_H - 2.9 ) * Math.pow( t, 0.92 );
+		const len = ( 3.0 * Math.pow( 1 - t, 0.85 ) + 0.4 ) * tq( 0.9, 1.1 );
+		const n = Math.round( 8 - 4 * t ), a0 = tr() * 6.28;
+		for ( let i = 0; i < n; i ++ ) {
+			const a = a0 + i / n * Math.PI * 2 + tq( - 0.2, 0.2 ), L = len * tq( 0.8, 1.12 );
+			const out = V3( Math.cos( a ), 0, Math.sin( a ) ), side = V3( - Math.sin( a ), 0, Math.cos( a ) );
+			const slope = - 0.38 + t * 0.95 + tq( - 0.12, 0.12 ), W = L * 0.42 + 0.12, yy = y + tq( - 0.15, 0.15 );
+			const rows = [];
+			for ( let k = 0; k <= 2; k ++ ) {
+				const d = k / 2, row = [];
+				for ( let c = - 1; c <= 1; c ++ ) { // Dachform: Zweigränder hängen herab
+					const p = out.clone().multiplyScalar( L * d ).addScaledVector( side, c * W );
+					p.y = yy + slope * L * d - 0.22 * L * d * d + ( k === 2 ? 0.1 * L : 0 ) - Math.abs( c ) * W * 0.55;
+					const nn = out.clone().multiplyScalar( 0.55 ).addScaledVector( side, c * 0.35 ); nn.y = 0.75;
+					row.push( b.vert( p, nn.normalize(), c * 0.5 + 0.5, d, 0.32 + 0.68 * d ) );
+				}
+				rows.push( row );
+			}
+			for ( let k = 0; k < 2; k ++ ) for ( let c = 0; c < 2; c ++ ) {
+				b.tri( rows[ k ][ c ], rows[ k + 1 ][ c ], rows[ k ][ c + 1 ] );
+				b.tri( rows[ k ][ c + 1 ], rows[ k + 1 ][ c ], rows[ k + 1 ][ c + 1 ] );
+			}
+		}
+	}
+	return b.build();
+}
+
+// Laubkrone: Blattbüschel auf den Schalen mehrerer Kugeln, dunkler Kern gegen Durchsicht
+function crownTemplate( blobs, cards, size, simple ) {
+	const b = builder(), mid = V3( 0, 7, 0 );
+	for ( const { c, r } of blobs ) {
+		b.solid( lumpy( new THREE.IcosahedronGeometry( r * ( simple ? 1.05 : 0.7 ), 1 ), 0.2, c.x * 3 + c.y ).translate( c.x, c.y, c.z ),
+			simple ? ( x, y ) => 0.45 + 0.5 * THREE.MathUtils.clamp( ( y - c.y ) / r * 0.5 + 0.5, 0, 1 ) : ( x, y ) => 0.44 + 0.2 * THREE.MathUtils.clamp( ( y - c.y ) / r + 0.4, 0, 1 ), c );
+		for ( let i = 0; i < cards; i ++ ) {
+			const dir = V3( tq( - 1, 1 ), tq( - 0.75, 1 ), tq( - 1, 1 ) ).normalize();
+			const p = c.clone().addScaledVector( dir, r * tq( 0.72, 1.04 ) );
+			const face = dir.clone().add( V3( tq( - 0.7, 0.7 ), tq( - 0.3, 0.8 ), tq( - 0.7, 0.7 ) ) ).normalize();
+			const u = V3( tq( - 1, 1 ), tq( - 1, 1 ), tq( - 1, 1 ) ).cross( face ).normalize(), v = face.clone().cross( u );
+			const s = size * tq( 0.8, 1.2 ), nn = dir.clone().multiplyScalar( 0.6 ).add( p.clone().sub( mid ).normalize().multiplyScalar( 0.5 ) ).add( V3( 0, 0.25, 0 ) ).normalize();
+			const shade = THREE.MathUtils.clamp( 0.62 + 0.38 * dir.y + 0.05 * ( p.y - 7 ), 0.35, 1 );
+			const id = [ [ - 1, - 1 ], [ 1, - 1 ], [ 1, 1 ], [ - 1, 1 ] ].map( ( [ x, y ] ) =>
+				b.vert( p.clone().addScaledVector( u, x * s ).addScaledVector( v, y * s ).addScaledVector( dir, - 0.12 * s ), nn, x / 2 + 0.5, y / 2 + 0.5, shade ) );
+			b.tri( id[ 0 ], id[ 1 ], id[ 2 ] ); b.tri( id[ 0 ], id[ 2 ], id[ 3 ] );
+		}
+	}
+	return b.build();
+}
+
+function leafTree( birch ) {
+	const blobs = [];
+	const n = birch ? 7 : 6;
+	for ( let i = 0; i < n; i ++ ) {
+		const a = i * 2.4 + tr(), t = i / ( n - 1 );
+		const rad = birch ? tq( 0.5, 1.1 ) * ( 1.1 - t * 0.7 ) : tq( 1.2, 2.0 ) * ( 1.1 - t * 0.8 );
+		blobs.push( { c: V3( Math.cos( a ) * rad, birch ? 4.4 + t * 4.8 : 5.4 + t * 3.4, Math.sin( a ) * rad ), r: birch ? tq( 1.0, 1.35 ) : tq( 1.55, 2.1 ) } );
+	}
+	const wood = [ birch ? trunkGeo( 8.6, 0.15, 0.04, LOW ? 6 : 9, 0.25 ) : trunkGeo( 7.2, 0.27, 0.1, LOW ? 6 : 10, 0.3 ) ];
+	for ( const { c } of blobs ) wood.push( limbGeo( V3( 0, c.y - ( birch ? 1.3 : 2.2 ), 0 ), c, birch ? 0.04 : 0.1, 0.02 ) );
+	return { blobs, wood: mergeGeometries( wood ) };
+}
+
+const swayAt = amount => {
+	const aTree = attribute( 'aTree', 'vec4' ), H = aTree.w;
+	const rel = positionLocal.y.sub( aTree.y ).div( H ).clamp( 0, 1 );
+	const w = windAt( aTree.xz, float( 1.3 ).add( attribute( 'aRnd', 'float' ) ) ).mul( amount ).mul( rel.mul( rel ) ).mul( H.mul( 0.035 ) );
+	return positionLocal.add( vec3( U.windDir.x.mul( w ), 0, U.windDir.y.mul( w ) ) );
+};
+
+// Gemeinsames Material für Nadeln, Laub (Baum) und Farn
+function foliageMaterial( tex, dark, light, warm, flutter, tree = true, farBoost = 0.9 ) {
+	const mat = new THREE.MeshStandardNodeMaterial( { side: THREE.DoubleSide, roughness: 0.75 } );
+	const solid = uv().x.greaterThan( 5 );
+	const tx = texture( tex, uv() );
+	const aShade = attribute( 'aShade', 'float' ), aRnd = attribute( 'aRnd', 'float' );
+
+	const p0 = tree ? swayAt( 1 ) : positionLocal;
+	const ft = time.mul( U.windSpeed ).mul( 4.5 );
+	const fl = vec3( sin( ft.add( positionLocal.x.mul( 3.1 ) ).add( positionLocal.y.mul( 2.3 ) ) ), sin( ft.mul( 1.3 ).add( positionLocal.z.mul( 3.7 ) ) ), 0 );
+	mat.positionNode = p0.add( fl.mul( aShade.mul( aShade ).mul( U.windStrength ).mul( flutter ) ) );
+	mat.normalNode = normalViewGeometry; // beidseitig gleich beleuchtet
+
+	// Maske; in der Ferne etwas großzügiger, sonst dünnen die Kronen durch Mip-Mapping aus
+	const dist = positionView.z.negate();
+	const alpha = select( solid, float( 1 ), tx.g.mul( smoothstep( 6, 60, dist ).mul( farBoost ).add( 1 ) ) );
+	mat.opacityNode = alpha.clamp( 0, 1 );
+	mat.alphaTest = 0.45;
+
+	const shadeTex = select( solid, tx.r.mul( tx.g.mul( 0.75 ).add( 0.25 ) ), tx.r );
+	const base = mix( vec3( ...dark ), vec3( ...light ), shadeTex );
+	const c = mix( base, vec3( ...warm ).mul( shadeTex.add( 0.4 ) ), tx.b.mul( aRnd ).mul( 0.75 ) ).mul( aRnd.mul( 0.35 ).add( 0.82 ) );
+	mat.colorNode = c.mul( aShade );
+	const viewDir = normalize( positionWorld.sub( cameraPosition ) );
+	const back = pow( max( dot( viewDir, U.sunDir ), 0 ), 3 );
+	mat.emissiveNode = c.mul( U.sunColor ).mul( back.mul( U.translucency ).mul( aShade.mul( aShade ) ).mul( 1.3 ) );
+	return mat;
+}
+
+function barkMaterial( birch, sway, lying = false ) {
+	const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } );
+	if ( sway ) mat.positionNode = swayAt( 1 );
+	const p = positionWorld;
+	const fine = mx_noise_float( p.mul( 16 ) ).mul( 0.5 ).add( 0.5 );
+	let bark;
+	if ( birch ) {
+		const bands = mx_noise_float( vec3( p.x.mul( 5 ), p.y.mul( 11 ), p.z.mul( 5 ) ) );
+		bark = mix( vec3( 0.62, 0.6, 0.55 ), vec3( 0.05, 0.045, 0.04 ), smoothstep( 0.28, 0.42, bands ) ).mul( fine.mul( 0.25 ).add( 0.8 ) );
 	} else {
-		const H = Math.round( 10 * s );
-		const tr = new THREE.CylinderGeometry( 0.18 * s, 0.38 * s, H * 0.7, 8 );
-		tr.translate( 0, H * 0.35, 0 );
-		trunks.push( tagTree( tr.rotateY( rot ).translate( x, y, z ), base, H, rnd ) );
-		const blobs = 4 + Math.floor( rand() * 3 );
-		for ( let k = 0; k < blobs; k ++ ) {
-			const br = rr( 1.8, 2.8 ) * s;
-			const ico = lumpy( new THREE.IcosahedronGeometry( br, LOW ? 1 : 2 ), 0.18, k * 7 + x );
-			ico.translate( rr( - 1.6, 1.6 ) * s, H * rr( 0.62, 0.92 ), rr( - 1.6, 1.6 ) * s );
-			leaves.push( tagTree( ico.rotateY( rot ).translate( x, y, z ), base, H, rnd ) );
+		// Borkenrisse laufen entlang des Stamms (liegend: Achse des umgestürzten Stamms)
+		const ca = Math.cos( 0.5 ), sa = - Math.sin( 0.5 );
+		const q = lying ? vec3( p.x.mul( - sa ).add( p.z.mul( ca ) ).mul( 11 ), p.x.mul( ca ).add( p.z.mul( sa ) ).mul( 1.6 ), p.y.mul( 11 ) ) : vec3( p.x.mul( 11 ), p.y.mul( 1.3 ), p.z.mul( 11 ) );
+		const ridges = mx_noise_float( q ).abs();
+		bark = mix( vec3( 0.035, 0.024, 0.017 ), vec3( 0.21, 0.155, 0.11 ), smoothstep( 0.02, 0.38, ridges ) ).mul( fine.mul( 0.5 ).add( 0.7 ) );
+	}
+	let moss = smoothstep( 0.62, 0.9, normalWorld.y.mul( 0.75 ).add( fine.mul( 0.5 ) ) );
+	if ( sway ) moss = max( moss, smoothstep( 1.0, 1.6, p.y.sub( attribute( 'aTree', 'vec4' ).y ).add( fine.mul( 1.6 ) ) ).oneMinus().mul( 0.7 ) );
+	mat.colorNode = mix( bark, vec3( 0.075, 0.13, 0.03 ), moss );
+	return mat;
+}
+
+const treeSpots = [];
+{
+	const kinds = {}; // Schlüssel -> Liste von Instanzen
+	const spotFree = ( x, z, d ) => treeSpots.every( s => ( s.x - x ) ** 2 + ( s.z - z ) ** 2 >= d * d );
+	const NEAR = LOW ? 34 : MID ? 40 : 56;
+	for ( let tries = 0; treeSpots.length < ( LOW ? 330 : 560 ) && tries < 20000; tries ++ ) {
+		const a = tr() * Math.PI * 2, r = CLEARING + 1.5 + Math.pow( tr(), 1.3 ) * 105;
+		const x = Math.cos( a ) * r, z = Math.sin( a ) * r;
+		if ( ! spotFree( x, z, r < 40 ? 3.1 : 4 ) ) continue;
+		treeSpots.push( { x, z } );
+		const k = tr(), type = k < 0.55 ? 'fichte' : k < 0.86 ? 'laub' : 'birke';
+		const key = `${ type }${ Math.floor( tr() * ( type === 'fichte' ? 3 : 2 ) ) }${ r < NEAR ? 'nah' : 'fern' }`;
+		( kinds[ key ] ??= [] ).push( { x, y: terrainHeight( x, z ) - 0.12, z, s: tq( 0.72, 1.3 ), rot: tr() * 6.283, rnd: tr() } );
+	}
+
+	const needleMat = foliageMaterial( needleTex, [ 0.016, 0.042, 0.02 ], [ 0.11, 0.21, 0.075 ], [ 0.11, 0.15, 0.045 ], 0.02, true, 0.15 );
+	const leafMat = foliageMaterial( leafTex, [ 0.035, 0.085, 0.015 ], [ 0.21, 0.36, 0.06 ], [ 0.33, 0.29, 0.06 ], 0.045 );
+	const birchLeafMat = foliageMaterial( leafTex, [ 0.055, 0.11, 0.02 ], [ 0.27, 0.38, 0.08 ], [ 0.48, 0.38, 0.08 ], 0.06 );
+	const barkMat = barkMaterial( false, true ), birchMat = barkMaterial( true, true );
+
+	const tpl = {};
+	for ( let v = 0; v < 3; v ++ ) {
+		const wood = trunkGeo( CONIFER_H * 0.93, 0.24, 0.03, LOW ? 6 : 9, 0.12 );
+		tpl[ `fichte${ v }nah` ] = [ coniferTemplate( LOW ? 13 : MID ? 17 : 21, false ), wood, needleMat, barkMat, CONIFER_H ];
+		tpl[ `fichte${ v }fern` ] = [ coniferTemplate( MID ? 8 : 10, LOW ), wood, needleMat, barkMat, CONIFER_H ];
+	}
+	for ( let v = 0; v < 2; v ++ ) {
+		const L = leafTree( false ), B = leafTree( true );
+		tpl[ `laub${ v }nah` ] = [ crownTemplate( L.blobs, LOW ? 22 : MID ? 42 : 58, LOW ? 0.95 : MID ? 0.8 : 0.72, false ), L.wood, leafMat, barkMat, LEAF_H ];
+		tpl[ `laub${ v }fern` ] = [ crownTemplate( L.blobs, LOW ? 0 : MID ? 12 : 18, MID ? 1.25 : 1.1, LOW ), L.wood, leafMat, barkMat, LEAF_H ];
+		tpl[ `birke${ v }nah` ] = [ crownTemplate( B.blobs, LOW ? 16 : MID ? 30 : 40, LOW ? 0.72 : MID ? 0.6 : 0.55, false ), B.wood, birchLeafMat, birchMat, LEAF_H ];
+		tpl[ `birke${ v }fern` ] = [ crownTemplate( B.blobs, LOW ? 0 : MID ? 9 : 13, MID ? 0.98 : 0.85, LOW ), B.wood, birchLeafMat, birchMat, LEAF_H ];
+	}
+
+	// von der Lichtung aus nah -> fern: verdeckte Pixel werden früh verworfen
+	for ( const list of Object.values( kinds ) ) list.sort( ( a, b ) => a.x * a.x + a.z * a.z - b.x * b.x - b.z * b.z );
+	const m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), up = V3( 0, 1, 0 );
+	for ( const [ key, list ] of Object.entries( kinds ) ) {
+		const [ crown, wood, cMat, wMat, H ] = tpl[ key ];
+		const aTree = new Float32Array( list.length * 4 ), aRnd = new Float32Array( list.length );
+		list.forEach( ( t, i ) => { aTree.set( [ t.x, t.y, t.z, H * t.s ], i * 4 ); aRnd[ i ] = t.rnd; } );
+		for ( const [ geo, mat ] of [ [ crown, cMat ], [ wood, wMat ] ] ) {
+			const g = geo.clone();
+			g.setAttribute( 'aTree', new THREE.InstancedBufferAttribute( aTree, 4 ) );
+			g.setAttribute( 'aRnd', new THREE.InstancedBufferAttribute( aRnd, 1 ) );
+			const mesh = new THREE.InstancedMesh( g, mat, list.length );
+			list.forEach( ( t, i ) => mesh.setMatrixAt( i, m4.compose( V3( t.x, t.y, t.z ), quat.setFromAxisAngle( up, t.rot ), V3( t.s, t.s, t.s ) ) ) );
+			mesh.renderOrder = key.endsWith( 'nah' ) ? 0 : 2;
+			mesh.castShadow = key.endsWith( 'nah' ); // Schattenkarte deckt ohnehin nur die Umgebung der Lichtung ab
+			mesh.receiveShadow = true;
+			mesh.frustumCulled = false;
+			scene.add( mesh );
 		}
 	}
 }
 
-// Umgestürzter Baumstamm auf der Lichtung (schöner Schattenwerfer)
+// ---------------------------------------------------------------------------
+// Umgestürzter Baumstamm mit Jahresringen
+// ---------------------------------------------------------------------------
 {
-	const log = new THREE.CylinderGeometry( 0.35, 0.42, 7, 12 );
-	log.rotateZ( Math.PI / 2 ).rotateY( 0.5 ).translate( - 3.5, terrainHeight( - 3.5, - 3 ) + 0.3, - 3 );
+	const g = new THREE.CylinderGeometry( 0.36, 0.43, 7, LOW ? 14 : 28, LOW ? 8 : 24, true );
+	const p = g.attributes.position;
+	for ( let i = 0; i < p.count; i ++ ) {
+		const y = p.getY( i ), a = Math.atan2( p.getZ( i ), p.getX( i ) );
+		const f = 1 + 0.035 * Math.sin( a * 9 + y * 0.6 ) + 0.05 * Math.sin( y * 1.7 + a * 2 ) + 0.03 * Math.sin( a * 3 );
+		p.setX( i, p.getX( i ) * f ); p.setZ( i, p.getZ( i ) * f );
+	}
+	g.computeVertexNormals();
+	const parts = [ g, limbGeo( V3( 0.2, 1.4, 0 ), V3( 0.62, 1.75, 0.35 ), 0.09, 0.06 ), limbGeo( V3( 0, - 1.2, 0.2 ), V3( 0.25, - 0.9, 0.7 ), 0.07, 0.045 ) ];
+	const y = terrainHeight( - 3.5, - 3 ) + 0.3;
+	const place = o => o.rotateZ( Math.PI / 2 ).rotateY( 0.5 ).translate( - 3.5, y, - 3 );
+	const log = new THREE.Mesh( place( mergeGeometries( parts ) ), barkMaterial( false, false, true ) );
+	const ringMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
+	const rr0 = uv().sub( 0.5 ).length().mul( 2 ).add( mx_noise_float( uv().mul( 5 ) ).mul( 0.05 ) );
+	ringMat.colorNode = mix( vec3( 0.34, 0.23, 0.12 ), vec3( 0.2, 0.125, 0.065 ), sin( rr0.mul( 75 ) ).mul( 0.5 ).add( 0.5 ) ).mul( smoothstep( 0.86, 1.0, rr0 ).oneMinus().mul( 0.75 ).add( 0.25 ) );
+	const ends = new THREE.Mesh( place( mergeGeometries( [
+		new THREE.CircleGeometry( 0.385, 28 ).rotateX( - Math.PI / 2 ).translate( 0, 3.47, 0 ),
+		new THREE.CircleGeometry( 0.455, 28 ).rotateX( Math.PI / 2 ).translate( 0, - 3.47, 0 ) ] ) ), ringMat );
+	for ( const m of [ log, ends ] ) { m.castShadow = m.receiveShadow = true; scene.add( m ); }
 	const lx = Math.cos( 0.5 ) * 3.5, lz = - Math.sin( 0.5 ) * 3.5;
 	obstacles.push( { ax: - 3.5 - lx, az: - 3 - lz, bx: - 3.5 + lx, bz: - 3 + lz, r: 0.75 } );
-	trunks.push( tagTree( log, new THREE.Vector3( 0, 50, 0 ), 1, 0 ) ); // aTree.y hoch -> kein Schwanken
-}
-
-function swayNode( amount ) {
-	const aTree = attribute( 'aTree', 'vec4' );
-	const H = aTree.w.floor();
-	const rnd = aTree.w.fract();
-	const rel = positionLocal.y.sub( aTree.y ).div( H ).clamp( 0, 1 );
-	const w = windAt( aTree.xz, float( 1.3 ).add( rnd ) ).mul( amount ).mul( rel.mul( rel ) ).mul( H.mul( 0.035 ) );
-	return positionLocal.add( vec3( U.windDir.x.mul( w ), 0, U.windDir.y.mul( w ) ) );
-}
-
-function foliageMaterial( dark, light, scale ) {
-	const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.85, flatShading: false } );
-	mat.positionNode = swayNode( 1.0 );
-	const n = mx_fractal_noise_float( positionWorld.mul( scale ), 3 ).mul( 0.5 ).add( 0.5 );
-	const aTree = attribute( 'aTree', 'vec4' );
-	const tint = aTree.w.fract().mul( 0.35 ).add( 0.8 );
-	const c = mix( vec3( ...dark ), vec3( ...light ), n ).mul( tint );
-	// Selbstverschattung: unten/innen dunkler
-	const heightAO = positionWorld.y.sub( aTree.y ).div( aTree.w.floor() ).clamp( 0, 1 ).mul( 0.6 ).add( 0.4 );
-	mat.colorNode = c.mul( heightAO );
-	// Gegenlicht-Transluzenz
-	const viewDir = normalize( positionWorld.sub( cameraPosition ) );
-	const back = pow( max( dot( viewDir, U.sunDir ), 0 ), 4 );
-	mat.emissiveNode = c.mul( U.sunColor ).mul( back.mul( U.translucency ).mul( 0.6 ) );
-	return mat;
-}
-
-const barkMat = new THREE.MeshStandardNodeMaterial( { roughness: 1 } );
-{
-	barkMat.positionNode = swayNode( 0.4 );
-	const p = positionWorld;
-	const stripes = mx_noise_float( vec3( p.x.mul( 6 ), p.y.mul( 0.6 ), p.z.mul( 6 ) ) ).mul( 0.5 ).add( 0.5 );
-	const fine = mx_noise_float( p.mul( 14 ) ).mul( 0.5 ).add( 0.5 );
-	const moss = smoothstep( 0.55, 0.85, normalWorld.y.mul( 0.5 ).add( fine.mul( 0.4 ) ).add( float( 1 ).sub( smoothstep( 0.0, 1.5, p.y.sub( attribute( 'aTree', 'vec4' ).y ) ) ).mul( 0.4 ) ) );
-	const bark = mix( vec3( 0.12, 0.08, 0.05 ), vec3( 0.28, 0.21, 0.15 ), stripes.mul( fine ) );
-	barkMat.colorNode = mix( bark, vec3( 0.12, 0.2, 0.05 ), moss );
-}
-
-const needleMat = foliageMaterial( [ 0.02, 0.07, 0.03 ], [ 0.06, 0.16, 0.06 ], 1.6 );
-const leafMat = foliageMaterial( [ 0.06, 0.16, 0.03 ], [ 0.22, 0.38, 0.07 ], 1.1 );
-
-for ( const [ list, mat ] of [ [ trunks, barkMat ], [ needles, needleMat ], [ leaves, leafMat ] ] ) {
-	const geo = mergeGeometries( list.map( g => ( g.index ? g.toNonIndexed() : g ) ) );
-	const mesh = new THREE.Mesh( geo, mat );
-	mesh.castShadow = true;
-	mesh.receiveShadow = true;
-	mesh.frustumCulled = false;
-	scene.add( mesh );
 }
 
 // ---------------------------------------------------------------------------
 // Felsen mit Moos (Moos wächst im Shader auf nach oben zeigenden Flächen)
 // ---------------------------------------------------------------------------
 
+function rockGeo( seed, detail ) {
+	let g = new THREE.IcosahedronGeometry( 1, detail );
+	g.deleteAttribute( 'uv' ); g.deleteAttribute( 'normal' );
+	g = mergeVertices( g, 1e-4 );
+	const p = g.attributes.position, v = V3( 0, 0, 0 );
+	const q = mulberry32( seed * 977 + 5 | 0 );
+	const cuts = Array.from( { length: 9 }, () => [ V3( q() * 2 - 1, q() * 1.6 - 0.7, q() * 2 - 1 ).normalize(), 0.62 + q() * 0.3 ] );
+	for ( let i = 0; i < p.count; i ++ ) {
+		v.fromBufferAttribute( p, i );
+		// Bruchflächen: alles jenseits einer Ebene wird flach abgeschnitten (weiche Kante)
+		for ( const [ n, d ] of cuts ) { const o = v.dot( n ) - d; if ( o > 0 ) v.addScaledVector( n, - o * 0.88 ); }
+		const f = 1 + 0.045 * Math.sin( v.x * 5 + seed ) * Math.sin( v.y * 6 ) * Math.sin( v.z * 5.5 + seed ) + 0.012 * Math.sin( v.x * 17 + v.y * 13 ) * Math.sin( v.z * 19 );
+		v.multiplyScalar( f );
+		p.setXYZ( i, v.x, v.y, v.z );
+	}
+	g.computeVertexNormals();
+	return g;
+}
 {
-	const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9, flatShading: true } );
+	const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 	const p = positionWorld;
 	const n = mx_fractal_noise_float( p.mul( 2.5 ), 3 ).mul( 0.5 ).add( 0.5 );
-	const stone = mix( vec3( 0.22, 0.22, 0.21 ), vec3( 0.45, 0.44, 0.41 ), n );
-	const moss = smoothstep( 0.35, 0.75, normalWorld.y.add( n.mul( 0.5 ).sub( 0.2 ) ) );
-	rockMat.colorNode = mix( stone, vec3( 0.13, 0.24, 0.05 ), moss );
-	rockMat.roughnessNode = mix( float( 0.75 ), float( 1.0 ), moss );
+	const speck = mx_noise_float( p.mul( 28 ) ).mul( 0.5 ).add( 0.5 );
+	const cracks = mx_noise_float( vec3( p.x.mul( 2 ), p.y.mul( 9 ).add( p.x.mul( 2.5 ) ), p.z.mul( 2 ) ) ).mul( 0.3 ).add( 0.95 ); // Schichtung
+	const lichen = smoothstep( 0.62, 0.72, mx_noise_float( p.mul( 5.5 ).add( 7 ) ).mul( 0.5 ).add( 0.5 ) );
+	const stone = mix( mix( vec3( 0.13, 0.125, 0.115 ), vec3( 0.36, 0.345, 0.315 ), n ).mul( speck.mul( 0.45 ).add( 0.72 ) ).mul( cracks ), vec3( 0.36, 0.37, 0.24 ), lichen.mul( 0.3 ) );
+	const moss = smoothstep( 0.5, 0.85, normalWorld.y.add( n.mul( 0.7 ).sub( 0.32 ) ) );
+	rockMat.colorNode = mix( stone, mix( vec3( 0.06, 0.11, 0.02 ), vec3( 0.16, 0.24, 0.05 ), speck ), moss );
+	rockMat.roughnessNode = mix( float( 0.78 ), float( 1.0 ), moss );
 
-	const spots = [ [ 5, 2, 1.2 ], [ 6.2, 3.4, 0.6 ], [ - 6, 5, 0.9 ], [ 2, - 8, 1.6 ], [ - 9, - 6, 0.7 ], [ 9, - 5, 1.0 ], [ - 2, 9, 0.5 ] ];
+	const spots = [ [ 5, 2, 1.2 ], [ 6.2, 3.4, 0.6 ], [ - 6, 5, 0.9 ], [ 2, - 8, 1.6 ], [ - 9, - 6, 0.7 ], [ 9, - 5, 1.0 ], [ - 2, 9, 0.5 ],
+		[ 4.3, 3.2, 0.26 ], [ 3.7, - 6.9, 0.35 ], [ - 5.2, 5.9, 0.3 ], [ 8.2, - 4, 0.3 ] ];
 	for ( const [ x, z, s ] of spots ) {
-		const g = lumpy( new THREE.DodecahedronGeometry( 1, 1 ), 0.22, x * z );
-		g.scale( s * 1.3, s * 0.8, s );
+		const g = rockGeo( Math.abs( x * z ) + s, LOW ? 5 : 14 ).scale( s * 1.35, s * 0.9, s * 1.05 );
 		const m = new THREE.Mesh( g, rockMat );
-		m.position.set( x, terrainHeight( x, z ) + s * 0.25, z );
-		m.rotation.y = rand() * 6;
+		m.position.set( x, terrainHeight( x, z ) + s * 0.22, z );
+		m.rotation.y = x * 2.1 + z;
 		m.castShadow = m.receiveShadow = true;
 		scene.add( m );
-		obstacles.push( { ax: x, az: z, bx: x, bz: z, r: s * 1.3 + 0.3 } );
+		if ( s > 0.4 ) obstacles.push( { ax: x, az: z, bx: x, bz: z, r: s * 1.3 + 0.3 } );
 	}
 }
 
 // ---------------------------------------------------------------------------
-// Blumen & schwebende Glühwürmchen (HDR-Emission -> Bloom)
+// Blumen, Farne und Pilze
 // ---------------------------------------------------------------------------
-
 {
-	const parts = [];
-	const colors = [ [ 1, 1, 1 ], [ 1, 0.85, 0.2 ], [ 0.6, 0.4, 1 ], [ 1, 0.4, 0.5 ] ];
-	for ( let i = 0; i < 900; i ++ ) {
-		const a = rand() * Math.PI * 2, r = Math.sqrt( rand() ) * CLEARING * 0.95;
-		const x = Math.cos( a ) * r, z = Math.sin( a ) * r;
-		const y = terrainHeight( x, z ) + rr( 0.2, 0.5 ) - ( nearFire( x, z, 1.3 ) ? 5 : 0 ); // an der Feuerstelle im Boden versteckt
-		const g = new THREE.IcosahedronGeometry( rr( 0.03, 0.06 ), 0 );
-		g.scale( 1, 0.5, 1 ).translate( x, y, z );
-		const c = colors[ Math.floor( rand() * colors.length ) ];
-		const n = g.attributes.position.count;
-		const col = new Float32Array( n * 3 ), wnd = new Float32Array( n * 3 );
-		for ( let k = 0; k < n; k ++ ) {
-			col.set( c, k * 3 );
-			wnd.set( [ x, z, ( y - terrainHeight( x, z ) ) / 0.65 ], k * 3 );
+	const q0 = mulberry32( 555 ), q = ( a, b ) => a + ( b - a ) * q0();
+	const P = [], C = [], W = [];
+	const tri = ( pts, col, x, z, y0 ) => { for ( const p of pts ) { P.push( p.x, p.y, p.z ); C.push( ...col ); W.push( x, z, ( p.y - y0 ) / 0.65 ); } };
+	const kinds = [ // Blütenfarbe, Mitte, Blätterzahl, Länge, Breite
+		[ [ 0.85, 0.85, 0.8 ], [ 0.75, 0.5, 0.04 ], 12, 0.034, 0.0085 ],   // Margerite
+		[ [ 0.85, 0.62, 0.03 ], [ 0.55, 0.36, 0.02 ], 5, 0.021, 0.015 ],    // Hahnenfuß
+		[ [ 0.26, 0.2, 0.72 ], [ 0.12, 0.08, 0.35 ], 9, 0.026, 0.0085 ],    // Kornblume
+		[ [ 0.7, 0.22, 0.42 ], [ 0.7, 0.55, 0.1 ], 5, 0.024, 0.014 ]        // Lichtnelke
+	];
+	for ( let c = 0; c < ( LOW ? 42 : 95 ); c ++ ) {
+		const a = q0() * 6.283, r = Math.sqrt( q0() ) * CLEARING * 0.98, cx = Math.cos( a ) * r, cz = Math.sin( a ) * r;
+		const kind = kinds[ Math.floor( q0() * kinds.length ) ], n = 3 + Math.floor( q0() * 7 );
+		for ( let i = 0; i < n; i ++ ) {
+			const x = cx + q( - 0.8, 0.8 ), z = cz + q( - 0.8, 0.8 ), y0 = terrainHeight( x, z );
+			if ( nearFire( x, z, 1.5 ) ) continue;
+			const [ petal, center, np, len, wid ] = kind, h = q( 0.24, 0.46 ), k = q( 0.9, 1.35 ), tint = q( 0.8, 1.1 );
+			const top = V3( x + q( - 0.05, 0.05 ), y0 + h, z + q( - 0.05, 0.05 ) );
+			const tilt = V3( q( - 0.5, 0.5 ), 1, q( - 0.5, 0.5 ) ).normalize();
+			const ux = V3( 1, 0, 0 ).cross( tilt ).normalize(), uz = tilt.clone().cross( ux );
+			const pt = ( ang, rad, lift ) => top.clone().addScaledVector( ux, Math.cos( ang ) * rad ).addScaledVector( uz, Math.sin( ang ) * rad ).addScaledVector( tilt, lift );
+			const green = [ 0.09, 0.17, 0.035 ];
+			for ( const [ dx, dz ] of [ [ 0.0035, 0 ], [ 0, 0.0035 ] ] ) {
+				tri( [ V3( x - dx, y0, z - dz ), V3( x + dx, y0, z + dz ), top ], green, x, z, y0 );
+			}
+			for ( const s of [ 0, 2.4 ] ) { // zwei Stängelblätter
+				const la = q( 0, 6 ) + s, lh = y0 + h * q( 0.2, 0.45 );
+				tri( [ V3( x, lh, z ), V3( x + Math.cos( la ) * 0.05 + Math.sin( la ) * 0.008, lh + 0.05, z + Math.sin( la ) * 0.05 ), V3( x + Math.cos( la ) * 0.09, lh + 0.055, z + Math.sin( la ) * 0.09 ) ], green, x, z, y0 );
+			}
+			for ( let j = 0; j < np; j ++ ) {
+				const b = j / np * 6.283, col = petal.map( v => v * tint * q( 0.88, 1.05 ) ), hw = wid / len;
+				const A = pt( b, 0.004, 0 ), B = pt( b - hw, len * k * 0.7, 0.005 ), D = pt( b + hw, len * k * 0.7, 0.005 ), E = pt( b, len * k, 0.003 );
+				tri( [ A, B, D ], col, x, z, y0 ); tri( [ B, E, D ], col, x, z, y0 );
+			}
+			const m = pt( 0, 0, 0.008 );
+			for ( let j = 0; j < 6; j ++ ) tri( [ m, pt( j / 6 * 6.283, 0.008 * k, 0.003 ), pt( ( j + 1 ) / 6 * 6.283, 0.008 * k, 0.003 ) ], center, x, z, y0 );
 		}
-		g.setAttribute( 'color', new THREE.BufferAttribute( col, 3 ) );
-		g.setAttribute( 'aWind', new THREE.BufferAttribute( wnd, 3 ) );
-		parts.push( g );
 	}
-	const geo = mergeGeometries( parts );
-	const mat = new THREE.MeshStandardNodeMaterial( { vertexColors: true, roughness: 0.6 } );
+	const geo = new THREE.BufferGeometry();
+	geo.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) );
+	geo.setAttribute( 'color', new THREE.Float32BufferAttribute( C, 3 ) );
+	geo.setAttribute( 'aWind', new THREE.Float32BufferAttribute( W, 3 ) );
+	const mat = new THREE.MeshStandardNodeMaterial( { vertexColors: true, roughness: 0.7, side: THREE.DoubleSide } );
 	const aWind = attribute( 'aWind', 'vec3' );
-	const bend = aWind.z.mul( aWind.z ).mul( windAt( aWind.xy, 3.1 ) ).mul( 0.35 );
+	const bend = aWind.z.mul( aWind.z ).mul( windAt( aWind.xy, 3.1 ) ).mul( 0.3 );
 	mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ), 0, U.windDir.y.mul( bend ) ) );
+	mat.normalNode = transformNormalToView( vec3( 0, 1, 0 ) );
 	const flowers = new THREE.Mesh( geo, mat );
 	flowers.receiveShadow = true;
 	flowers.frustumCulled = false;
 	scene.add( flowers );
 }
+{
+	const q0 = mulberry32( 808 ), q = ( a, b ) => a + ( b - a ) * q0();
+	const b = builder(), rndA = [];
+	for ( let i = 0; i < ( LOW ? 55 : 170 ); i ++ ) {
+		const a = q0() * 6.283, r = q( CLEARING * 0.93, CLEARING * ( LOW ? 1.7 : 2.4 ) ), x = Math.cos( a ) * r, z = Math.sin( a ) * r;
+		if ( treeSpots.some( t => ( t.x - x ) ** 2 + ( t.z - z ) ** 2 < 0.25 ) ) continue;
+		const y0 = terrainHeight( x, z ) - 0.03, n = LOW ? 6 : 9, rnd = q0(), size = q( 0.55, 1.05 );
+		for ( let f = 0; f < n; f ++ ) {
+			const fa = f / n * 6.283 + q( - 0.25, 0.25 ), L = size * q( 0.8, 1.15 ), W = L * 0.2, rise = q( 0.75, 1.15 );
+			const out = V3( Math.cos( fa ), 0, Math.sin( fa ) ), side = V3( - Math.sin( fa ), 0, Math.cos( fa ) );
+			let prev = null;
+			for ( let k = 0; k <= 4; k ++ ) { // Wedel: steigt auf und neigt sich über
+				const t = k / 4, d = L * ( 0.15 * t + 0.72 * t * t ), y = y0 + L * rise * ( 1.35 * t - 0.95 * t * t );
+				const nn = out.clone().multiplyScalar( 0.3 - 0.2 * t ).add( V3( 0, 1, 0 ) ).normalize(), row = [];
+				for ( const c of [ - 1, 1 ] ) row.push( b.vert( V3( x, y, z ).addScaledVector( out, d ).addScaledVector( side, c * W ), nn, c / 2 + 0.5, t, 0.4 + 0.6 * t ) ), rndA.push( rnd );
+				if ( prev ) { b.tri( prev[ 0 ], prev[ 1 ], row[ 0 ] ); b.tri( prev[ 1 ], row[ 1 ], row[ 0 ] ); }
+				prev = row;
+			}
+		}
+	}
+	const geo = b.build();
+	geo.setAttribute( 'aRnd', new THREE.Float32BufferAttribute( rndA, 1 ) );
+	const ferns = new THREE.Mesh( geo, foliageMaterial( fernTex, [ 0.03, 0.075, 0.015 ], [ 0.16, 0.30, 0.05 ], [ 0.26, 0.29, 0.06 ], 0.02, false ) );
+	ferns.receiveShadow = true;
+	ferns.castShadow = ! LOW;
+	scene.add( ferns );
+}
+{
+	const q0 = mulberry32( 31 ), q = ( a, b ) => a + ( b - a ) * q0();
+	const caps = [ [], [] ], stems = [];
+	const groups = [ [ - 2.1, - 3.0, 0 ], [ - 5.2, - 1.2, 1 ], [ 3.4, - 6.3, 0 ], ...treeSpots.filter( t => Math.hypot( t.x, t.z ) < 24 ).slice( 0, LOW ? 6 : 14 ).map( ( t, i ) => [ t.x * 0.95, t.z * 0.95, i % 2 ] ) ];
+	const capProfile = [ [ 0, 0.62 ], [ 0.3, 0.58 ], [ 0.62, 0.42 ], [ 0.88, 0.16 ], [ 1, - 0.06 ], [ 0.9, - 0.1 ], [ 0.2, 0.02 ] ].map( p => new THREE.Vector2( ...p ) );
+	for ( const [ gx, gz, kind ] of groups ) for ( let i = 0; i < 4 + q0() * 4; i ++ ) {
+		const x = gx + q( - 0.35, 0.35 ), z = gz + q( - 0.35, 0.35 ), y = terrainHeight( x, z ), s = q( 0.028, 0.075 ), h = s * q( 1.7, 2.6 );
+		caps[ kind ].push( new THREE.LatheGeometry( capProfile, 14 ).scale( s, s, s ).rotateX( q( - 0.2, 0.2 ) ).translate( x, y + h, z ) );
+		stems.push( new THREE.CylinderGeometry( s * 0.2, s * 0.32, h + 0.05, 7 ).translate( x, y + h / 2 - 0.02, z ) );
+	}
+	const dots = smoothstep( 0.63, 0.68, mx_noise_float( positionWorld.mul( 62 ) ).mul( 0.5 ).add( 0.5 ) );
+	const under = smoothstep( - 0.1, 0.1, normalWorld.y );
+	const red = new THREE.MeshStandardNodeMaterial( { roughness: 0.35 } );
+	red.colorNode = mix( vec3( 0.55, 0.5, 0.4 ), mix( vec3( 0.5, 0.025, 0.012 ), vec3( 0.8, 0.76, 0.66 ), dots ), under );
+	const brown = new THREE.MeshStandardNodeMaterial( { roughness: 0.5 } );
+	brown.colorNode = mix( vec3( 0.42, 0.34, 0.2 ), vec3( 0.2, 0.09, 0.035 ), under );
+	const stemMat = new THREE.MeshStandardNodeMaterial( { color: 0xcfc4a8, roughness: 0.8 } );
+	for ( const [ list, mat ] of [ [ caps[ 0 ], red ], [ caps[ 1 ], brown ], [ stems, stemMat ] ] ) {
+		const m = new THREE.Mesh( mergeGeometries( list ), mat );
+		m.castShadow = m.receiveShadow = true;
+		scene.add( m );
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Schmetterlinge (tagsüber): kreisen über den Blumen, Flügelschlag im Shader
+// ---------------------------------------------------------------------------
+const butterflies = ( () => {
+	const q0 = mulberry32( 12 ), P = [], C = [], B = [];
+	const cols = [ [ 0.9, 0.85, 0.65 ], [ 0.85, 0.36, 0.05 ], [ 0.25, 0.42, 0.85 ], [ 0.9, 0.75, 0.1 ] ];
+	for ( let i = 0; i < ( LOW ? 8 : 16 ); i ++ ) {
+		const a = q0() * 6.283, r = 2.5 + q0() * 8, ph = q0() * 100, col = cols[ i % 4 ], s = 0.75 + q0() * 0.4;
+		for ( const side of [ - 1, 1 ] ) for ( const t of [ [ [ 0, 0.012 ], [ 0.042, 0.034 ], [ 0.036, 0 ] ], [ [ 0, 0.012 ], [ 0.036, 0 ], [ 0, - 0.008 ] ], [ [ 0, 0 ], [ 0.034, - 0.004 ], [ 0.022, - 0.032 ] ], [ [ 0, 0 ], [ 0.022, - 0.032 ], [ 0, - 0.014 ] ] ] )
+			for ( const [ x, z ] of t ) { P.push( x * side * s, 0, z * s ); C.push( ...col.map( v => v * ( x > 0.03 ? 0.35 : 1 ) ) ); B.push( Math.cos( a ) * r, Math.sin( a ) * r, ph ); }
+	}
+	const g = new THREE.BufferGeometry();
+	g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) );
+	g.setAttribute( 'color', new THREE.Float32BufferAttribute( C, 3 ) );
+	g.setAttribute( 'aB', new THREE.Float32BufferAttribute( B, 3 ) );
+	const mat = new THREE.MeshStandardNodeMaterial( { vertexColors: true, side: THREE.DoubleSide, roughness: 0.6 } );
+	const aB = attribute( 'aB', 'vec3' ), ph = aB.z;
+	const th = time.mul( 0.55 ).add( ph ).add( sin( time.mul( 0.7 ).add( ph ) ).mul( 0.8 ) );
+	const flap = sin( time.mul( 17 ).add( ph.mul( 9 ) ) ).mul( 0.95 ).add( 0.35 );
+	const rad = sin( time.mul( 0.31 ).add( ph.mul( 3 ) ) ).mul( 0.7 ).add( 1.4 );
+	const x = positionLocal.x, lift = x.abs().mul( sin( flap ) ), lx = x.mul( cos( flap ) );
+	const cy = sin( time.mul( 1.3 ).add( ph ) ).mul( 0.25 ).add( sin( time.mul( 5.1 ).add( ph ) ).mul( 0.05 ) ).add( 0.85 );
+	mat.positionNode = vec3( aB.x.add( cos( th ).mul( rad.add( lx ) ) ).sub( sin( th ).mul( positionLocal.z ) ), cy.add( lift ), aB.y.add( sin( th ).mul( rad.add( lx ) ) ).add( cos( th ).mul( positionLocal.z ) ) );
+	mat.normalNode = transformNormalToView( vec3( 0, 1, 0 ) );
+	const m = new THREE.Mesh( g, mat );
+	m.frustumCulled = false;
+	scene.add( m );
+	return m;
+} )();
+
+// ---------------------------------------------------------------------------
+// Glühwürmchen (nachts, HDR-Emission -> Bloom)
+// ---------------------------------------------------------------------------
 
 const fireflies = ( () => {
 	const parts = [];
@@ -652,7 +1056,7 @@ const fireflies = ( () => {
 		const a = rand() * Math.PI * 2, r = Math.sqrt( rand() ) * CLEARING * 1.3;
 		const x = Math.cos( a ) * r, z = Math.sin( a ) * r;
 		const y = terrainHeight( x, z ) + rr( 0.4, 3.0 );
-		const g = new THREE.OctahedronGeometry( 0.025, 0 );
+		const g = new THREE.OctahedronGeometry( 0.013, 1 );
 		g.deleteAttribute( 'uv' );
 		const n = g.attributes.position.count;
 		const pa = new Float32Array( n * 4 );
@@ -700,11 +1104,14 @@ const campfire = ( () => {
 	const stoneParts = [];
 	for ( let i = 0; i < 9; i ++ ) {
 		const a = i / 9 * Math.PI * 2 + rand() * 0.2;
-		const g = lumpy( new THREE.DodecahedronGeometry( 0.13, 0 ), 0.25, i * 3.1 );
-		g.scale( 1.2, 0.75, 1 ).rotateY( a ).translate( Math.cos( a ) * 0.55, 0.06, Math.sin( a ) * 0.55 );
+		const k = 0.13 + 0.035 * Math.sin( i * 5.3 );
+		const g = rockGeo( i * 3 + 2, LOW ? 3 : 6 ).scale( k * 1.25, k * 0.95, k ).rotateY( a + i ).translate( Math.cos( a ) * 0.55, 0.05, Math.sin( a ) * 0.55 );
 		stoneParts.push( g.index ? g.toNonIndexed() : g );
 	}
-	const stones = new THREE.Mesh( mergeGeometries( stoneParts ), new THREE.MeshStandardNodeMaterial( { color: 0x6b6862, roughness: 0.95, flatShading: true } ) );
+	const stoneMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } );
+	const soot = smoothstep( 0.42, 0.6, positionLocal.xz.length() ); // innen rußgeschwärzt
+	stoneMat.colorNode = mix( vec3( 0.13, 0.12, 0.11 ), vec3( 0.34, 0.32, 0.29 ), mx_noise_float( positionLocal.mul( 14 ) ).mul( 0.5 ).add( 0.5 ) ).mul( soot.mul( 0.8 ).add( 0.2 ) );
+	const stones = new THREE.Mesh( mergeGeometries( stoneParts ), stoneMat );
 	stones.castShadow = stones.receiveShadow = true;
 	group.add( stones );
 
@@ -720,7 +1127,7 @@ const campfire = ( () => {
 	const lp = positionLocal;
 	const nearCenter = float( 1 ).sub( smoothstep( 0.05, 0.32, lp.xz.length() ) ); // innen glühend
 	const emberNoise = mx_noise_float( lp.mul( 18 ).add( vec3( 0, time.mul( 0.6 ), 0 ) ) ).mul( 0.5 ).add( 0.5 );
-	logMat.colorNode = mix( vec3( 0.18, 0.12, 0.07 ), vec3( 0.03, 0.025, 0.02 ), nearCenter );
+	logMat.colorNode = mix( vec3( 0.16, 0.1, 0.06 ).mul( mx_noise_float( lp.mul( 40 ) ).mul( 0.6 ).add( 0.8 ) ), vec3( 0.03, 0.025, 0.02 ), nearCenter );
 	logMat.emissiveNode = vec3( 1.0, 0.32, 0.06 ).mul( nearCenter.mul( emberNoise ).mul( 2.5 ).mul( U.fireOn ) );
 	const logs = new THREE.Mesh( mergeGeometries( logParts ), logMat );
 	logs.castShadow = true;
@@ -735,17 +1142,16 @@ const campfire = ( () => {
 	// Flammen: gekreuzte senkrechte Flächen mit Shader (Form + aufsteigendes Rauschen), additiv
 	const flameMat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false } );
 	{
-		const p = uv();
-		const rise = vec2( p.x.mul( 2.5 ), p.y.mul( 1.6 ).sub( time.mul( 1.8 ) ) );
-		const n = mx_fractal_noise_float( vec3( rise, time.mul( 0.5 ) ), 3 ).mul( 0.5 ).add( 0.5 );
-		const width = float( 0.42 ).mul( float( 1 ).sub( p.y ).pow( 0.7 ) );            // nach oben schmaler
-		const dx = p.x.sub( 0.5 ).add( n.sub( 0.5 ).mul( 0.22 ).mul( p.y ) ).abs();
-		const shape = float( 1 ).sub( smoothstep( width.mul( 0.35 ), width, dx ) ).mul( smoothstep( 0.0, 0.08, p.y ) );
-		const body = shape.mul( float( 1 ).sub( smoothstep( 0.25, 1.0, p.y.add( n.mul( 0.45 ) ) ) ) );
-		const col = mix( vec3( 1.0, 0.62, 0.22 ), vec3( 0.9, 0.18, 0.03 ), p.y.pow( 0.8 ) );
-		flameMat.colorNode = col.mul( body ).mul( 1.8 ).mul( U.fireOn );
+		// Zungen: Rauschen steigt auf, wird mit der Höhe ausgedünnt; Farbe folgt der „Temperatur“
+		const p = uv(), id = positionLocal.x.mul( 3 );
+		const n = mx_fractal_noise_float( vec3( p.x.mul( 3.2 ).add( id ), p.y.mul( 1.9 ).sub( time.mul( 2.1 ) ), time.mul( 0.45 ) ), 3 ).mul( 0.5 ).add( 0.5 );
+		const sway = sin( time.mul( 3.1 ).add( p.y.mul( 4 ) ) ).mul( 0.05 ).mul( p.y );
+		const half = p.y.oneMinus().max( 0 ).pow( 0.75 ).mul( 0.36 ).mul( smoothstep( 0.0, 0.18, p.y ).mul( 0.4 ).add( 0.6 ) );
+		const edge = p.x.sub( 0.5 ).add( sway ).abs().div( half.add( 0.001 ) ).oneMinus().clamp( 0, 1 );
+		const heat = n.mul( 1.9 ).mul( edge.pow( 0.7 ) ).sub( p.y.mul( 0.85 ) ).add( 0.05 ).clamp( 0, 1 ).mul( smoothstep( 0.0, 0.06, p.y ) );
+		flameMat.colorNode = vec3( heat.mul( 1.5 ), heat.pow( 2.1 ).mul( 0.62 ), heat.pow( 4.5 ).mul( 0.16 ) ).mul( 1.25 ).mul( U.fireOn );
 	}
-	const flameGeo = new THREE.PlaneGeometry( 0.62, 0.95 ).translate( 0, 0.5, 0 );
+	const flameGeo = new THREE.PlaneGeometry( 0.72, 1.05 ).translate( 0, 0.52, 0 );
 	for ( let i = 0; i < 3; i ++ ) {
 		const f = new THREE.Mesh( flameGeo, flameMat );
 		f.rotation.y = i * Math.PI / 3;
@@ -804,9 +1210,12 @@ const campfire = ( () => {
 const settings = {
 	aa: 'MSAA 4x',
 	pixelRatio: Math.min( window.devicePixelRatio, 2 ),
+	autoRes: ! query.has( 'hoch' ),
 	bloom: true,
-	bloomStrength: 0.35,
-	bloomThreshold: 0.85,
+	bloomStrength: 0.3,
+	bloomThreshold: 1.0,
+	godrays: ! LOW && ! MID && ! query.has( 'ohnestrahlen' ),
+	godraysPower: 1.0,
 	toneMapping: 'AgX',
 	exposure: 1.0,
 	shadows: true,
@@ -818,6 +1227,15 @@ const settings = {
 const sound = { on: ! query.has( 'stumm' ), master: 0.8, wind: 0.5, birds: 0.8, crickets: 0.7, steps: 0.5, fire: 0.8, musicOn: ! query.has( 'ohnemusik' ), music: 0.5 };
 
 let pipeline, bloomPass;
+
+// Der Taghimmel ist sehr hell und legte per Bloom einen Schleier über den Wald -> tagsüber stark gedämpft
+function applyBloom() {
+	const v = settings.bloomStrength * THREE.MathUtils.lerp( 1, 0.12, THREE.MathUtils.smoothstep( params.sunElevation, - 6, 12 ) );
+	if ( bloomPass ) bloomPass.strength.value = v;
+	if ( xrBloom ) xrBloom.strength.value = v;
+}
+
+U.rays = uniform( new THREE.Color( 0, 0, 0 ) ); // Farbe/Stärke der Lichtstrahlen, folgt Sonne bzw. Mond
 
 function buildPipeline() {
 	pipeline?.dispose?.();
@@ -832,6 +1250,16 @@ function buildPipeline() {
 		color = traa( scenePass.getTextureNode( 'output' ), scenePass.getTextureNode( 'depth' ), scenePass.getTextureNode( 'velocity' ), camera );
 	} else {
 		color = scenePass.getTextureNode( 'output' );
+	}
+
+	// Lichtstrahlen zwischen den Bäumen: Raymarching durch die Schattenkarte (nur PC)
+	if ( settings.godrays && settings.shadows ) {
+		const rays = godrays( scenePass.getTextureNode( 'depth' ), camera, sun );
+		rays.raymarchSteps.value = 32;
+		rays.density.value = 0.55;
+		rays.maxDensity.value = 0.6;
+		rays.distanceAttenuation.value = 0.6;
+		color = color.add( vec4( U.rays.mul( bilateralBlur( rays.getTextureNode() ).r ), 0 ) );
 	}
 
 	if ( settings.bloom ) {
@@ -1119,10 +1547,11 @@ exitVRBtn.hide();
 
 const fAA = gui.addFolder( 'Kantenglättung' );
 fAA.add( settings, 'aa', [ 'Aus', 'MSAA 4x', 'FXAA', 'SMAA', 'TRAA (temporal)' ] ).name( 'Verfahren' ).onChange( () => { buildPipeline(); updateInfo(); } );
-fAA.add( settings, 'pixelRatio', 0.5, 2, 0.25 ).name( 'Auflösung (Pixel-Ratio)' ).onChange( v => { renderer.setPixelRatio( v ); updateInfo(); } );
+fAA.add( settings, 'pixelRatio', 0.5, 2, 0.25 ).name( 'Auflösung (Pixel-Ratio)' ).listen().onChange( v => { settings.autoRes = false; renderer.setPixelRatio( v ); updateInfo(); } );
+fAA.add( settings, 'autoRes' ).name( 'Auflösung automatisch' ).listen();
 
 const fSh = gui.addFolder( 'Schatten' );
-fSh.add( settings, 'shadows' ).name( 'Schatten an' ).onChange( v => { sun.castShadow = v; } );
+fSh.add( settings, 'shadows' ).name( 'Schatten an' ).onChange( v => { sun.castShadow = v; buildPipeline(); } );
 fSh.add( settings, 'shadowType', Object.keys( SHADOW_TYPES ) ).name( 'Filter' ).onChange( applyShadowType );
 fSh.add( settings, 'shadowRes', [ 512, 1024, 2048, 4096 ] ).name( 'Shadow-Map-Größe' ).onChange( applyShadowRes );
 fSh.add( sun.shadow, 'radius', 0, 12, 0.5 ).name( 'Weichheit (Radius)' );
@@ -1153,8 +1582,10 @@ fFx.add( params, 'fireflies', 0, 20, 0.5 ).name( 'Glühwürmchen' ).onChange( up
 
 const fLa = gui.addFolder( 'Licht in der Nacht' );
 fLa.add( params, 'campfire' ).name( 'Lagerfeuer' );
+fFx.add( settings, 'godrays' ).name( 'Lichtstrahlen' ).onChange( buildPipeline );
+fFx.add( settings, 'godraysPower', 0, 3, 0.05 ).name( 'Strahlen-Stärke' ).onChange( updateSun );
 fFx.add( settings, 'bloom' ).name( 'Bloom' ).onChange( buildPipeline );
-fFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChange( v => { if ( bloomPass ) bloomPass.strength.value = v; if ( xrBloom ) xrBloom.strength.value = v; } );
+fFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChange( applyBloom );
 fFx.add( settings, 'bloomThreshold', 0, 2, 0.05 ).name( 'Bloom-Schwelle' ).onChange( v => { if ( bloomPass ) bloomPass.threshold.value = v; if ( xrBloom ) xrBloom.threshold.value = v; } );
 
 const fSo = gui.addFolder( 'Geräusche' );
@@ -1225,7 +1656,7 @@ vFx.add( params, 'fireflies', 0, 20, 0.5 ).name( 'Glühwürmchen' ).onChange( up
 const vLa = vrGui.addFolder( 'Licht in der Nacht' );
 vLa.add( params, 'campfire' ).name( 'Lagerfeuer' );
 vFx.add( settings, 'bloom' ).name( 'Bloom' );
-vFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChange( v => { if ( bloomPass ) bloomPass.strength.value = v; if ( xrBloom ) xrBloom.strength.value = v; } );
+vFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChange( applyBloom );
 
 const vMo = vrGui.addFolder( 'Bewegung' );
 vMo.add( vrOpts, 'walkSpeed', 0.5, 6, 0.1 ).name( 'Laufgeschwindigkeit m/s' );
@@ -1754,7 +2185,7 @@ const info = document.getElementById( 'info' );
 let fps = 0, frames = 0, lastT = performance.now();
 
 function updateInfo() {
-	const backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2';
+	const backend = ( renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2' ) + ( LOW ? ' · sparsam' : MID ? ' · mittel' : ' · hoch' );
 	const xr = renderer.xr.isPresenting ? `VR aktiv (${ backend }) – AA: MSAA 4x${ settings.bloom ? ' + Bloom' : '' }` : `AA: ${ settings.aa }`;
 	info.innerHTML = `<b>${ backend }</b>  ·  ${ fps } FPS\n${ xr }\n` +
 		`Schatten: ${ settings.shadowType }, ${ settings.shadowRes }²\n` +
@@ -1769,6 +2200,22 @@ window.addEventListener( 'resize', () => {
 
 updateSun();
 updateInfo();
+
+// Automatische Auflösung (nur PC): ruckelt es dauerhaft, wird feiner abgestuft kleiner gerechnet, sonst wieder größer
+const maxRatio = Math.min( window.devicePixelRatio, 2 );
+let slow = 0, fast = 0, shadowTick = 0;
+const loadedAt = performance.now();
+function adaptResolution() {
+	if ( ! settings.autoRes || performance.now() - loadedAt < 12000 || fps < 8 ) return; // Start/verdecktes Fenster ignorieren
+	slow = fps < 33 ? slow + 1 : 0;
+	fast = fps > 55 ? fast + 1 : 0;
+	let r = settings.pixelRatio;
+	if ( slow >= 4 ) r = Math.max( maxRatio * 0.7, r - maxRatio * 0.1 );
+	else if ( fast >= 20 ) r = Math.min( maxRatio, r + maxRatio * 0.1 );
+	else return;
+	slow = fast = 0;
+	if ( Math.abs( r - settings.pixelRatio ) > 0.01 ) { settings.pixelRatio = r; renderer.setPixelRatio( r ); }
+}
 
 let prevT = performance.now(), vrTimeRefresh = 0;
 function animate() {
@@ -1785,10 +2232,14 @@ function animate() {
 		if ( vrMenuOpen && vrTimeRefresh > 1 ) { vrTimeRefresh = 0; vrTimeCtrl.updateDisplay(); }
 	}
 	campfire.update();
+	applyBloom();
+	// Schattenkarte auf schwächeren Geräten nur jedes 2. (VR: 3.) Bild neu zeichnen
+	sun.shadow.autoUpdate = ! LOW && ! MID;
+	if ( ! sun.shadow.autoUpdate && ++ shadowTick % ( LOW ? 3 : 2 ) === 0 ) sun.shadow.needsUpdate = true;
 	if ( now - lastT > 500 ) {
 		fps = Math.round( frames * 1000 / ( now - lastT ) );
 		frames = 0; lastT = now;
-		if ( ! renderer.xr.isPresenting ) updateInfo();
+		if ( ! renderer.xr.isPresenting ) { updateInfo(); adaptResolution(); }
 	}
 
 	if ( renderer.xr.isPresenting ) {
@@ -1803,7 +2254,20 @@ function animate() {
 }
 renderer.setAnimationLoop( animate );
 
-window.__demo = { renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+// Messhilfe: mittlere GPU-Zeit pro Bild in ms, unabhängig von der Bildschirm-Taktung
+async function bench( n = 25 ) {
+	const q = renderer.backend.device?.queue;
+	if ( ! q ) return null;
+	renderer.setAnimationLoop( null );
+	const one = async () => { renderer._nodes.nodeFrame.update(); pipeline.render(); await q.onSubmittedWorkDone(); };
+	for ( let i = 0; i < 4; i ++ ) await one();
+	const t0 = performance.now();
+	for ( let i = 0; i < n; i ++ ) await one();
+	const ms = ( performance.now() - t0 ) / n;
+	renderer.setAnimationLoop( animate );
+	return + ms.toFixed( 1 );
+}
+window.__demo = { bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
