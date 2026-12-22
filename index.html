@@ -38,8 +38,8 @@
 	#tiles button:hover, #tiles button:focus-visible { filter: brightness(1.15); outline: none; transform: translateY(-4px) scale(1.02); }
 	#tiles button:active { transform: scale(.97); }
 	#tiles canvas { display: block; width: 100%; height: auto; touch-action: auto; pointer-events: none; }
-	#tiles button { margin: 0 clamp(4px, .8vw, 8px); } #tiles .big { grid-column: span 10; } #tiles .small { grid-column: span 10; } #tiles .first { grid-column: 11 / span 10; }
-	@media (max-width: 520px) and (orientation: portrait) { #tiles .grid { width: min(372px, calc(100vw - 18px)); row-gap: 8px; padding-top: 68px; } #tiles .big { grid-column: span 20; } #tiles .small, #tiles .first { grid-column: span 12; } }
+	#tiles button { margin: 0 clamp(4px, .8vw, 8px); } #tiles .big { grid-column: span 10; } #tiles .small { grid-column: span 10; }
+	@media (max-width: 520px) and (orientation: portrait) { #tiles .grid { width: min(372px, calc(100vw - 18px)); row-gap: 8px; padding-top: 68px; } #tiles .big { grid-column: span 20; } #tiles .small { grid-column: span 12; } }
 	#info { display: none; }
 	.tech #info { display: block; }
 	.tech .lil-gui.autoPlace { top: calc(72px + env(safe-area-inset-top)) !important; max-height: calc(100vh - 90px); }
@@ -127,7 +127,7 @@ import * as THREE from 'three/webgpu';
 import {
 	Fn, uniform, attribute, uv, time, vec2, vec3, vec4, float, sin, cos, mix, smoothstep, pow, max, dot, normalize,
 	positionLocal, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
-	atan, asin, cross, step, min, pass, mrt, output, velocity, renderOutput, texture, screenUV,
+	atan, asin, cross, step, min, hash, instanceIndex, pass, mrt, output, velocity, renderOutput, texture, screenUV,
 	normalViewGeometry, positionGeometry, transformNormalToView, varying, select, positionView, fog, reference
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
@@ -167,7 +167,9 @@ const nearFire = ( x, z, d ) => ( x - FIRE_XZ[ 0 ] ) ** 2 + ( z - FIRE_XZ[ 1 ] )
 // Ruheplätze: Decke am Feuer, Baumstamm, Hängematte zwischen zwei eigenen Bäumen am Rand der Lichtung
 const FROG_CALLS = [ [ 3, 0.34, 0.2 ], [ 5, 0.24, 0.15 ], [ 2, 0.5, 0.34 ], [ 8, 0.16, 0.1 ], [ 4, 0.3, 0.22 ], [ 1, 0.7, 0.55 ] ]; // Froschrufe: Silben, Abstand, Länge (Sekunden)
 const BLANKET = { x: FIRE_XZ[ 0 ] + 2.5 * Math.sin( 0.5 ), z: FIRE_XZ[ 1 ] + 2.5 * Math.cos( 0.5 ), yaw: 0.5, w: 1.6, l: 2.1 };
+const TRAY = { x: - 1.27, z: 2.09, r: 0.28 }; // Baumscheibe mit Teekanne, links neben der Decke
 const onBlanket = ( x, z, pad ) => {
+	if ( ( x - TRAY.x ) ** 2 + ( z - TRAY.z ) ** 2 < ( TRAY.r + pad ) ** 2 ) return true;
 	const dx = x - BLANKET.x, dz = z - BLANKET.z, c = Math.cos( BLANKET.yaw ), s = Math.sin( BLANKET.yaw );
 	return Math.abs( dx * c - dz * s ) < BLANKET.w / 2 + pad && Math.abs( dx * s + dz * c ) < BLANKET.l / 2 + pad;
 };
@@ -4258,6 +4260,7 @@ const pastime = ( () => {
 	const M = THREE.MathUtils, G = 9.8, rnd = ( a, b ) => a + Math.random() * ( b - a ), q0 = mulberry32( 909 ), q = ( a, b ) => a + ( b - a ) * q0();
 	const audio = { wood: null, land: null, plop: null, skip: null };
 	const LOG_L = 0.5;
+	const extras = []; // Kanne, Tasse, Stock, Laterne (siehe Rituale)
 
 	// --- Holzstapel: Scheite mit Rinde und hellen Schnittflächen. aCut = 1 an den Enden
 	const woodMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.92 } );
@@ -4431,19 +4434,21 @@ const pastime = ( () => {
 		if ( ! c.visible || ! handPose( i ) ) return null;
 		_ro.setFromMatrixPosition( c.matrixWorld ); _rd.set( 0, 0, - 1 ).transformDirection( c.matrixWorld );
 		let best = null, score = 1;
-		for ( const [ kind, c0, r ] of [ [ 'holz', pile, 0.36 ], [ 'stein', cairn, 0.2 ] ] ) {
+		for ( const [ kind, c0, r, x ] of [ [ 'holz', pile, 0.36 ], [ 'stein', cairn, 0.2 ], ...extras.filter( x => x.free() ).map( x => [ x.id, x.at, x.r, x ] ) ] ) {
 			_p.copy( c0 ); if ( kind === 'holz' ) _p.y += 0.17;
 			const near = _hp.distanceTo( _p ) / ( r + 0.06 ), t = _p.clone().sub( _ro ).dot( _rd );
 			let s = near;
 			if ( t > 0.1 && t < 7 ) s = Math.min( s, _v.copy( _ro ).addScaledVector( _rd, t ).distanceTo( _p ) / ( r + t * 0.02 ) );
-			if ( s < score ) { score = s; best = { kind, near: near < 1, at: kind === 'holz' ? pile : cairn }; }
+			if ( s < score ) { score = s; best = { kind, near: near < 1, at: c0, x }; }
 		}
 		return best;
 	}
 	function grab( i, how ) {
 		if ( ! inVR || sleep.k > 0 ) return false;
 		if ( held[ i ] ) return true;
-		const a = pointed( i ), t = a && take( a.kind );
+		const a = pointed( i );
+		if ( a?.x ) { held[ i ] = { x: a.x }; by[ i ] = how; a.x.take( i ); inputs[ i ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.3, 35 ); return true; }
+		const t = a && take( a.kind );
 		if ( ! t ) return false;
 		t.state = 'hand'; t.hand = i; t.from.copy( a.at ); t.from.y += a.kind === 'holz' ? 0.3 : 0.05; t.mesh.position.copy( t.from );
 		held[ i ] = t; by[ i ] = how;
@@ -4453,16 +4458,16 @@ const pastime = ( () => {
 	function release( i, how ) {
 		const t = held[ i ];
 		if ( ! t || by[ i ] !== how ) return false;
-		held[ i ] = null; fling( t );
+		held[ i ] = null; if ( t.x ) t.x.drop( i ); else fling( t );
 		return true;
 	}
 	for ( let i = 0; i < 2; i ++ ) {
 		const c = renderer.xr.getController( i );
 		c.addEventListener( 'squeezestart', () => { if ( ! inputs[ i ]?.hand ) grab( i, 'griff' ); } );
 		c.addEventListener( 'squeezeend', () => release( i, 'griff' ) );
-		c.addEventListener( 'disconnected', () => { if ( held[ i ] ) { idle( held[ i ] ); held[ i ] = null; } } );
+		c.addEventListener( 'disconnected', () => { if ( held[ i ] ) { if ( held[ i ].x ) held[ i ].x.drop( i ); else idle( held[ i ] ); held[ i ] = null; } } );
 	}
-	renderer.xr.addEventListener( 'sessionend', () => { for ( let i = 0; i < 2; i ++ ) if ( held[ i ] ) { idle( held[ i ] ); held[ i ] = null; } } );
+	renderer.xr.addEventListener( 'sessionend', () => { for ( let i = 0; i < 2; i ++ ) if ( held[ i ] ) { if ( held[ i ].x ) held[ i ].x.drop( i ); else idle( held[ i ] ); held[ i ] = null; } } );
 	renderer.xr.addEventListener( 'sessionstart', () => { warm = 4; } );
 
 	// Beschriftung am Ziel; true = der Hinweis ist gerade zu sehen
@@ -4474,8 +4479,8 @@ const pastime = ( () => {
 			if ( ! a ) continue;
 			_p.copy( a.at ); _p.y += a.kind === 'holz' ? 0.2 : 0.03;
 			if ( ! a.near ) beam( i, _p );
-			showVRLabel( a.kind === 'holz' ? `Feuerholz\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' }: nehmen · loslassen: werfen` : `Kiesel\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' } · flach übers Wasser werfen`, 0.05 );
-			vrLabel.position.copy( _p ); vrLabel.position.y += a.kind === 'holz' ? 0.42 : 0.3;
+			showVRLabel( a.x ? a.x.label() : a.kind === 'holz' ? `Feuerholz\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' }: nehmen · loslassen: werfen` : `Kiesel\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' } · flach übers Wasser werfen`, 0.05 );
+			vrLabel.position.copy( _p ); vrLabel.position.y += a.x ? a.x.up : a.kind === 'holz' ? 0.42 : 0.3;
 			vrLabel.scale.setScalar( M.clamp( vrLabel.position.distanceTo( _head ) * 0.32, 0.4, 2 ) );
 			vrLabel.lookAt( _head );
 			return labelOn = true;
@@ -4501,13 +4506,16 @@ const pastime = ( () => {
 	}
 	function offer() {
 		if ( transition.t >= 0 || breath.on ) return null;
+		const own = api.more?.offer(); if ( own ) return own;
 		_c.copy( camera.position ); _f.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion );
 		if ( Math.hypot( _c.x - FIRE.x, _c.z - FIRE.z ) < 4.6 ) for ( const [ o, wide ] of [ [ hearth, 0.8 ], [ pile, 0.92 ] ] ) if ( _p.copy( o ).sub( _c ).normalize().dot( _f ) > wide ) return 'holz';
 		return water() ? 'stein' : null;
 	}
-	const offerText = k => ( k === 'stein' ? 'Stein werfen' : params.campfire ? 'Holz nachlegen' : 'Feuer anzünden' ) + ( MOBILE ? '' : ' (F)' );
+	const offerText = k => ( api.more?.text( k ) ?? ( k === 'stein' ? 'Stein werfen' : params.campfire ? 'Holz nachlegen' : 'Feuer anzünden' ) ) + ( MOBILE ? '' : ' (F)' );
 	function act() {
-		const kind = cool > 0 || inVR ? null : offer(), t = kind && take( kind );
+		const kind = cool > 0 || inVR ? null : offer();
+		if ( kind && api.more?.text( kind ) ) { cool = 0.45; api.more.act( kind ); return; }
+		const t = kind && take( kind );
 		if ( ! t ) return;
 		cool = 0.45;
 		const to = kind === 'stein' ? water() : hearth;
@@ -4608,7 +4616,307 @@ const pastime = ( () => {
 		}
 		drops.update( dt, G, POND.level - 0.01 ); embers.update( dt, - 0.5, - 99 );
 	}
-	return { audio, splash, drip, things, pile, cairn, breath, held, word, update, grab, release, hintVR, offer, offerText, act, breathe, holding: i => !! held[ i ], fling, take };
+	const handAt = ( i, p, qq ) => { if ( ! handPose( i ) ) return false; p.copy( _hp ); qq.copy( _hq ); return true; };
+	const api = { extras, more: null, handAt, audio, splash, drip, things, pile, cairn, breath, held, word, update, grab, release, hintVR, offer, offerText, act, breathe, holding: i => !! held[ i ], fling, take };
+	return api;
+} )();
+
+// ---------------------------------------------------------------------------
+// Kleine Rituale: Tee einschenken und die warme Tasse halten, Marshmallows rösten, eine Laterne aufs Wasser setzen
+//   VR: Kanne, Tasse, Stock oder Laterne nehmen wie Holz und Steine. PC: F · Handy: Knopf · dazu Kacheln im Menü
+// ---------------------------------------------------------------------------
+
+const ritual = ( () => {
+	const M = THREE.MathUtils, rnd = ( a, b ) => a + Math.random() * ( b - a ), UP = V3( 0, 1, 0 );
+	const audio = { pour: null, sip: null, set: null, bite: null };
+	const _a = V3( 0, 0, 0 ), _b = V3( 0, 0, 0 ), _c = V3( 0, 0, 0 ), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
+	const paint = ( g, r, gr, b ) => { const n = g.index ? g.toNonIndexed() : g; n.deleteAttribute( 'uv' ); n.setAttribute( 'color', new THREE.Float32BufferAttribute( Array.from( { length: n.attributes.position.count }, () => [ r, gr, b ] ).flat(), 3 ) ); return n; };
+	const lathe = ( pts, seg = LOW ? 16 : 28 ) => new THREE.LatheGeometry( pts.map( p => new THREE.Vector2( ...p ) ), seg );
+	const enamel = new THREE.MeshStandardNodeMaterial( { vertexColors: true, roughness: 0.38, side: THREE.DoubleSide } ), plain = new THREE.MeshStandardNodeMaterial( { vertexColors: true, roughness: 0.85 } );
+	for ( const m of [ enamel, plain ] ) m.emissiveNode = attribute( 'color', 'vec3' ).mul( vec3( 1, 0.42, 0.12 ) ).mul( U.fireGlow ).mul( 0.035 );
+	const add = ( g, m, cast = true ) => { const o = new THREE.Mesh( g, m ); o.castShadow = cast; o.receiveShadow = true; scene.add( o ); return o; };
+
+	// --- Baumscheibe mit Kanne, Tasse und einer Dose Marshmallows, links neben der Decke
+	const tray = V3( TRAY.x, terrainHeight( TRAY.x, TRAY.z ) + 0.07, TRAY.z ), at = ( x, y, z ) => V3( tray.x + x, tray.y + y, tray.z + z );
+	{
+		const parts = [ paint( new THREE.CylinderGeometry( 0.27, 0.28, 0.12, 24, 1, true ).translate( 0, - 0.06, 0 ), 0.1, 0.068, 0.045 ) ];
+		for ( let i = 0; i < 9; i ++ ) { const k = i % 2 ? 0.8 : 1; parts.push( paint( new THREE.RingGeometry( i * 0.03, ( i + 1 ) * 0.03, 24 ).rotateX( - Math.PI / 2 ), 0.4 * k, 0.27 * k, 0.15 * k ) ); }
+		parts.push( paint( lathe( [ [ 0, 0.004 ], [ 0.055, 0.004 ], [ 0.055, 0.06 ], [ 0.052, 0.06 ], [ 0.05, 0.02 ], [ 0, 0.02 ] ] ).translate( - 0.05, 0, 0.15 ), 0.32, 0.09, 0.06 ) );
+		for ( let i = 0; i < 8; i ++ ) { const a = i * 2.4, r = i ? 0.03 : 0; parts.push( paint( puffy( 0.016 ).rotateX( i ).rotateZ( i * 1.7 ).translate( - 0.05 + Math.cos( a ) * r, 0.052 + ( i % 3 ) * 0.006, 0.15 + Math.sin( a ) * r ), 0.8, 0.76, 0.7 ) ); }
+		const m = add( mergeGeometries( parts ), plain ); m.position.copy( tray );
+	}
+	function puffy( r ) { return lathe( [ [ 0, - 1.05 ], [ 0.75, - 1.05 ], [ 0.96, - 0.9 ], [ 1, - 0.6 ], [ 1, 0.6 ], [ 0.96, 0.9 ], [ 0.75, 1.05 ], [ 0, 1.05 ] ], LOW ? 10 : 16 ).scale( r, r, r ); }
+
+	// --- Kanne und Tasse aus Emaille. Ursprung jeweils unten in der Mitte
+	const spout = V3( 0.155, 0.128, 0 ), grip = 0.225;
+	const kettle = add( mergeGeometries( [
+		paint( lathe( [ [ 0, 0.002 ], [ 0.078, 0.002 ], [ 0.092, 0.02 ], [ 0.09, 0.07 ], [ 0.066, 0.115 ], [ 0.05, 0.124 ] ] ), 0.035, 0.1, 0.12 ),
+		paint( lathe( [ [ 0.054, 0.122 ], [ 0.052, 0.13 ], [ 0.02, 0.142 ], [ 0, 0.144 ] ] ), 0.045, 0.13, 0.15 ),
+		paint( new THREE.SphereGeometry( 0.011, 10, 8 ).translate( 0, 0.153, 0 ), 0.02, 0.02, 0.02 ),
+		paint( new THREE.TubeGeometry( new THREE.CatmullRomCurve3( [ V3( 0.075, 0.05, 0 ), V3( 0.11, 0.07, 0 ), V3( 0.13, 0.11, 0 ), spout ] ), 10, 0.012, 8 ), 0.035, 0.1, 0.12 ),
+		paint( new THREE.TorusGeometry( 0.082, 0.0045, 6, 22, Math.PI ).scale( 1, 1.25, 1 ).translate( 0, 0.118, 0 ), 0.02, 0.02, 0.02 )
+	] ), enamel );
+	const cup = add( mergeGeometries( [
+		paint( lathe( [ [ 0, 0.002 ], [ 0.036, 0.002 ], [ 0.04, 0.008 ], [ 0.042, 0.078 ], [ 0.039, 0.078 ], [ 0.037, 0.01 ], [ 0, 0.008 ] ] ), 0.62, 0.58, 0.48 ),
+		paint( new THREE.TorusGeometry( 0.0405, 0.0024, 6, LOW ? 16 : 28 ).rotateX( Math.PI / 2 ).translate( 0, 0.079, 0 ), 0.03, 0.09, 0.13 ),
+		paint( new THREE.TorusGeometry( 0.021, 0.0042, 7, 14, Math.PI * 1.1 ).rotateZ( - Math.PI / 2 - 0.15 ).translate( 0.041, 0.042, 0 ), 0.62, 0.58, 0.48 )
+	] ), enamel );
+	const teaMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.3 } ); teaMat.colorNode = vec3( 0.14, 0.036, 0.004 ); teaMat.emissiveNode = mix( U.skyLow, U.skyUp, 0.5 ).mul( 0.012 ).add( vec3( 0.03, 0.011, 0.003 ).mul( U.fireGlow ) );
+	const tea = new THREE.Mesh( new THREE.CircleGeometry( 1, 20 ).rotateX( - Math.PI / 2 ), teaMat ); cup.add( tea );
+	const jet = add( new THREE.CylinderGeometry( 0.0035, 0.0025, 1, 7 ).translate( 0, - 0.5, 0 ), teaMat, false ); jet.visible = false;
+
+	// Dampf: schmale Fläche, dreht sich zum Betrachter
+	const steamOf = ( w, h ) => {
+		const k = uniform( 0 ), m = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false } ), u = uv(), T = time.mul( 0.32 );
+		const x = u.x.sub( 0.5 ).add( sin( u.y.mul( 5 ).sub( T.mul( 6 ) ) ).mul( u.y ).mul( 0.13 ) ), n = mx_noise_float( vec3( x.mul( 5 ), u.y.mul( 3 ).sub( T.mul( 3 ) ), T ) ).mul( 0.9 ).add( 0.5 );
+		m.colorNode = U.ambient.mul( 0.55 ).add( U.sunColor.mul( 0.12 ) ).add( vec3( 0.5, 0.22, 0.08 ).mul( U.fireGlow ).mul( 0.35 ) );
+		m.opacityNode = smoothstep( 0.05, 0.36, x.abs() ).oneMinus().mul( n.clamp( 0, 1 ) ).mul( smoothstep( 0, 0.15, u.y ) ).mul( smoothstep( 0.35, 1, u.y ).oneMinus() ).mul( k ).mul( 0.5 );
+		const o = new THREE.Mesh( new THREE.PlaneGeometry( w, h ).translate( 0, h / 2, 0 ), m ); o.renderOrder = 14; scene.add( o );
+		return { set( p, v ) { o.visible = v > 0.01 || warm > 0; k.value = v; o.position.copy( p ); o.rotation.y = Math.atan2( U.eye.value.x - p.x, U.eye.value.z - p.z ); } };
+	};
+	let warm = 4;
+	const cupSteam = steamOf( 0.1, 0.2 ), potSteam = steamOf( 0.07, 0.15 );
+
+	// --- Stock mit Marshmallow: Ursprung am Griff, zeigt nach +y
+	const STICK = 2.05;
+	const stick = add( paint( new THREE.CylinderGeometry( 0.0035, 0.0085, STICK, 7, 6 ).translate( 0, STICK / 2, 0 ), 0.2, 0.125, 0.07 ), plain );
+	{ const p = stick.geometry.attributes.position; for ( let i = 0; i < p.count; i ++ ) p.setX( i, p.getX( i ) + 0.012 * Math.sin( p.getY( i ) * 3.4 ) * Math.sin( Math.PI * p.getY( i ) / STICK ) ); }
+	const toast = uniform( 0 ), glow = uniform( 0 ), marshMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.75 } );
+	{
+		const n = mx_noise_float( positionLocal.mul( 60 ) ).mul( 0.22 ), k = toast.add( n.mul( smoothstep( 0, 0.4, toast ) ) );
+		marshMat.colorNode = mix( mix( mix( vec3( 0.84, 0.8, 0.74 ), vec3( 0.4, 0.16, 0.035 ), smoothstep( 0.2, 0.95, k ) ), vec3( 0.11, 0.04, 0.012 ), smoothstep( 1.1, 1.7, k ) ), vec3( 0.014, 0.011, 0.01 ), smoothstep( 1.7, 2.2, k ) );
+		marshMat.emissiveNode = marshMat.colorNode.mul( vec3( 1, 0.42, 0.12 ) ).mul( U.fireGlow ).mul( glow.mul( 0.16 ).add( 0.04 ) );
+	}
+	const marsh = new THREE.Mesh( puffy( 0.027 ), marshMat ); marsh.position.y = STICK - 0.012; marsh.castShadow = true; stick.add( marsh );
+	const shaft = new THREE.Mesh( paint( new THREE.CylinderGeometry( 0.0085, 0.0095, 0.7, 7 ).translate( 0, - 0.35, 0 ), 0.2, 0.125, 0.07 ), plain ); shaft.visible = false; stick.add( shaft ); // am Bildschirm reicht der Stock bis aus dem Bild
+
+	// --- Laternen: Papier auf einem Holzbrettchen
+	const AFLOAT = 6, spare = V3( DOCK.x + DOCK.dx * ( DOCK.len - 0.5 ) + DOCK.dz * 0.38, DOCK.y, DOCK.z + DOCK.dz * ( DOCK.len - 0.5 ) - DOCK.dx * 0.38 );
+	const lanternGeo = () => mergeGeometries( [
+		paint( new THREE.BoxGeometry( 0.2, 0.016, 0.2 ).translate( 0, 0.012, 0 ), 0.2, 0.13, 0.075 ),
+		...[ [ 1, 1 ], [ 1, - 1 ], [ - 1, 1 ], [ - 1, - 1 ] ].map( ( [ x, z ] ) => paint( new THREE.BoxGeometry( 0.007, 0.165, 0.007 ).translate( x * 0.067, 0.1, z * 0.067 ), 0.12, 0.075, 0.04 ) ),
+		paint( new THREE.CylinderGeometry( 0.09, 0.09, 0.15, 4, 1, true ).rotateY( Math.PI / 4 ).translate( 0, 0.1, 0 ), 1, 1, 1 ) // Weiß = Papier
+	] );
+	const paperMat = lit => {
+		const m = new THREE.MeshStandardNodeMaterial( { roughness: 0.9, side: THREE.DoubleSide } ), c = attribute( 'color', 'vec3' ), paper = step( 0.9, c.g );
+		m.colorNode = mix( c, vec3( 0.72, 0.62, 0.46 ), paper );
+		if ( lit ) { // Kerze scheint von innen durchs Papier, unten heller
+			const hot = smoothstep( 0.02, 0.2, positionGeometry.y ).oneMinus().mul( 1.1 ).add( 0.4 ), id = hash( instanceIndex ).mul( 9 ), fl = sin( time.mul( 7 ).add( id.mul( 3 ) ) ).mul( sin( time.mul( 4.3 ).add( id ) ) ).mul( 0.1 ).add( 0.9 );
+			m.emissiveNode = vec3( 1, 0.31, 0.055 ).mul( hot ).mul( fl ).mul( paper ).mul( U.night.mul( 0.25 ).add( 0.6 ) );
+		}
+		return m;
+	};
+	{
+		const parts = [ [ 0, 0, 0.1 ], [ - 0.02, 0.18, 0.5 ] ].map( ( [ x, y, r ] ) => lanternGeo().rotateY( r - DOCK.dz ).translate( x, y, 0 ) );
+		add( mergeGeometries( parts ), paperMat( false ) ).position.copy( spare );
+	}
+	const boats = Array.from( { length: AFLOAT }, () => ( { state: 'off', p: V3( 0, - 50, 0 ), v: V3( 0, 0, 0 ), yaw: 0, spin: 0, t: 0, k: 0, from: V3( 0, 0, 0 ) } ) );
+	const fleet = new THREE.InstancedMesh( lanternGeo(), paperMat( true ), AFLOAT ); fleet.frustumCulled = false; fleet.castShadow = ! LOW; fleet.instanceMatrix.setUsage( THREE.DynamicDrawUsage ); scene.add( fleet );
+	// Schein je Laterne: Hof in der Luft, Lichtfleck und Spiegelung auf dem Wasser
+	const shine = new THREE.BufferGeometry(), sP = new THREE.BufferAttribute( new Float32Array( AFLOAT * 36 ), 3 ).setUsage( THREE.DynamicDrawUsage ), sC = [], sI = [];
+	for ( let i = 0; i < AFLOAT * 3; i ++ ) { for ( const [ x, y ] of [ [ - 1, - 1 ], [ 1, - 1 ], [ - 1, 1 ], [ 1, 1 ] ] ) sC.push( x, y, i % 3 ); const b = i * 4; sI.push( b, b + 1, b + 2, b + 2, b + 1, b + 3 ); }
+	shine.setAttribute( 'position', sP ); shine.setAttribute( 'aC', new THREE.Float32BufferAttribute( sC, 3 ) ); shine.setIndex( sI );
+	const shineMat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: THREE.AdditiveBlending } );
+	{
+		const c = attribute( 'aC', 'vec3' ), r = c.xy.length(), soft = smoothstep( 0, 1, r ).oneMinus(), wob = sin( positionWorld.y.mul( 90 ).add( time.mul( 3 ) ) ).mul( 0.25 ).add( 0.75 );
+		const halo = soft.mul( soft ).mul( 0.22 ), pool = soft.mul( soft ).mul( soft ).mul( 0.2 ), streak = smoothstep( 0.1, 1, c.x.abs() ).oneMinus().mul( smoothstep( - 1, 1, c.y ).pow( 2 ) ).mul( wob ).mul( 0.5 );
+		shineMat.colorNode = vec3( 1, 0.45, 0.14 ).mul( select( c.z.lessThan( 0.5 ), halo, select( c.z.lessThan( 1.5 ), pool, streak ) ) ).mul( U.night.mul( 0.9 ).add( 0.1 ) );
+	}
+	const shines = new THREE.Mesh( shine, shineMat ); shines.frustumCulled = false; shines.renderOrder = 7; scene.add( shines );
+	const _o = new THREE.Object3D();
+	function sail( dt ) {
+		let any = false, n = 0;
+		for ( const [ i, b ] of boats.entries() ) {
+			if ( b.state !== 'off' ) {
+				any = true; b.t += dt;
+				if ( b.state === 'float' ) {
+					// ganz langsame Strömung: erst weg vom Steg, dann im weiten Bogen über den Teich; Laternen stupsen sich nur sanft
+					const dx = b.p.x - POND.x, dz = b.p.z - POND.z, l = Math.hypot( dx, dz ) || 1, away = Math.exp( - b.t / 45 ), rim = Math.max( 0, pondDist( b.p.x, b.p.z ) + 0.75 ), s = 0.036;
+					let ax = DOCK.dx * away - dz / l * ( 1 - away ), az = DOCK.dz * away + dx / l * ( 1 - away ); ax -= dx / l * rim * 2.4; az -= dz / l * rim * 2.4;
+					ax += Math.sin( b.t * 0.13 + i * 2 ) * 0.4 + U.windDir.value.x * 0.2; az += Math.cos( b.t * 0.11 + i ) * 0.4 + U.windDir.value.y * 0.2;
+					if ( b.t > 8 ) { const u = ( b.p.x - DOCK.x ) * DOCK.dx + ( b.p.z - DOCK.z ) * DOCK.dz, v = ( b.p.z - DOCK.z ) * DOCK.dx - ( b.p.x - DOCK.x ) * DOCK.dz; if ( u < DOCK.len + 0.45 && Math.abs( v ) < DOCK.half + 0.35 ) { ax += DOCK.dx * 2; az += DOCK.dz * 2; } }
+					for ( const o of boats ) if ( o !== b && o.state === 'float' ) { const ex = b.p.x - o.p.x, ez = b.p.z - o.p.z, d = Math.hypot( ex, ez ); if ( d < 0.42 && d > 0.001 ) { ax += ex / d * ( 0.42 - d ) * 14; az += ez / d * ( 0.42 - d ) * 14; } }
+					const f = 1 - Math.exp( - dt * 0.7 ); b.v.x += ( ax * s - b.v.x ) * f; b.v.z += ( az * s - b.v.z ) * f; b.p.addScaledVector( b.v, dt );
+					b.spin += ( Math.sin( b.t * 0.07 + i ) * 0.06 - b.spin ) * f; b.yaw += b.spin * dt; b.p.y = POND.level - 0.004 + 0.003 * Math.sin( b.t * 1.3 + i );
+					if ( b.t > 540 ) b.k = Math.max( 0, 1 - ( b.t - 540 ) / 6 ); if ( b.k <= 0 ) b.state = 'off';
+				} else if ( b.state === 'glide' ) { // aus der Hand aufs Wasser
+					const k = Math.min( 1, b.t / b.T ), e = M.smootherstep( k, 0, 1 ); b.p.lerpVectors( b.from, b.to, e ); b.p.y += Math.sin( Math.PI * k ) * 0.06;
+					if ( k >= 1 ) { b.state = 'float'; b.t = 0; b.v.set( DOCK.dx * 0.1, 0, DOCK.dz * 0.1 ); pond.ring( b.p.x, b.p.z, 0.7 ); audio.set?.( b.p, true ); }
+				} else if ( b.state === 'back' ) { b.k -= dt * 2.5; if ( b.k <= 0 ) b.state = 'off'; }
+				if ( b.state !== 'back' && b.state !== 'float' ) b.k = Math.min( 1, b.k + dt * 3 );
+			}
+			const on = b.state !== 'off', S = on ? M.smoothstep( b.k, 0, 1 ) : 0.0001;
+			_o.position.copy( b.p ); if ( ! on ) _o.position.y = - 50; _o.rotation.set( on && b.state === 'float' ? 0.025 * Math.sin( b.t * 1.1 + i ) : 0, b.yaw, on && b.state === 'float' ? 0.025 * Math.sin( b.t * 0.9 + i * 2 ) : 0 ); _o.scale.setScalar( S ); _o.updateMatrix(); fleet.setMatrixAt( i, _o.matrix );
+			_a.set( U.eye.value.x - b.p.x, 0, U.eye.value.z - b.p.z ).normalize(); _b.set( _a.z, 0, - _a.x ); // seitlich zum Blick
+			const put = ( x, y, z ) => sP.setXYZ( n ++, x, on ? y : - 50, z ), R = ( b.state === 'hand' ? 0.24 : 0.42 ) * S, wet = b.state === 'float' ? S : 0.0001;
+			for ( const [ x, y ] of [ [ - 1, - 1 ], [ 1, - 1 ], [ - 1, 1 ], [ 1, 1 ] ] ) put( b.p.x + _b.x * x * R + _a.x * 0.17, b.p.y + 0.1 + y * R, b.p.z + _b.z * x * R + _a.z * 0.17 );
+			for ( const [ x, y ] of [ [ - 1, - 1 ], [ 1, - 1 ], [ - 1, 1 ], [ 1, 1 ] ] ) put( b.p.x + x * 0.62 * wet, POND.level + 0.006, b.p.z + y * 0.62 * wet );
+			for ( const [ x, y ] of [ [ - 1, - 1 ], [ 1, - 1 ], [ - 1, 1 ], [ 1, 1 ] ] ) put( b.p.x + _b.x * x * 0.085 * wet + _a.x * ( 0.13 + ( 1 - y ) * 0.3 ) * wet, POND.level + 0.007, b.p.z + _b.z * x * 0.085 * wet + _a.z * ( 0.13 + ( 1 - y ) * 0.3 ) * wet );
+		}
+		fleet.visible = shines.visible = any || warm > 0;
+		if ( fleet.visible ) { fleet.instanceMatrix.needsUpdate = true; sP.needsUpdate = true; }
+	}
+	function lantern( from ) { // neue Laterne in die Hand
+		let b = boats.find( b => b.state === 'off' );
+		if ( ! b ) { b = boats.filter( b => b.state === 'float' ).sort( ( a, b ) => b.t - a.t )[ 0 ]; if ( ! b ) return null; }
+		Object.assign( b, { state: 'hand', t: 0, k: 0.05, yaw: 0, spin: 0 } ); b.from.copy( from ); b.p.copy( from );
+		return b;
+	}
+	function launch( b, x, z ) { // aufs Wasser, notfalls vom Rand weg geschoben
+		const r = pondDist( x, z ), dx = x - POND.x, dz = z - POND.z, l = Math.hypot( dx, dz ) || 1, in_ = Math.max( 0, r + 0.45 );
+		if ( r > 1.6 ) { b.state = 'back'; return false; }
+		let X = x - dx / l * in_, Z = z - dz / l * in_;
+		if ( onDock( X, Z, 0.16 ) ) { const u = DOCK.len + 0.22 - ( ( X - DOCK.x ) * DOCK.dx + ( Z - DOCK.z ) * DOCK.dz ); X += DOCK.dx * u; Z += DOCK.dz * u; }
+		b.from.copy( b.p ); b.to = V3( X, POND.level, Z ); b.T = 0.45 + b.from.distanceTo( b.to ) * 0.9; b.state = 'glide'; b.t = 0;
+		return true;
+	}
+
+	// --- Zustand der übrigen Dinge. where: 'tisch' | 'hand' (VR) | 'bild' (PC) | 'zurück'
+	const HOME = { kanne: at( - 0.1, 0, - 0.09 ), tasse: at( 0.13, 0, 0.02 ), stock: V3( TRAY.x + 0.22, tray.y + 0.012, TRAY.z - 0.2 ) };
+	const lay = new THREE.Quaternion().setFromUnitVectors( UP, V3( 0.35, 0.02, - 0.94 ).normalize() ).normalize(); // Stock liegt neben der Baumscheibe Richtung Feuer
+	const homeQ = { kanne: new THREE.Quaternion().setFromAxisAngle( UP, - 0.4 ), tasse: new THREE.Quaternion().setFromAxisAngle( UP, 0.7 ), stock: lay };
+	const obj = { kanne: kettle, tasse: cup, stock: stick }, st = {};
+	for ( const k in obj ) { st[ k ] = { where: 'tisch', hand: - 1, t: 0, p: HOME[ k ].clone(), q: homeQ[ k ].clone() }; obj[ k ].position.copy( HOME[ k ] ); obj[ k ].quaternion.copy( homeQ[ k ] ); }
+	const brew = { fill: 0, heat: 0, pour: 0, tilt: 0, sip: 0, want: false, sipT: - 1 };
+	let eaten = 0, near = 0, mine = null, lamp = null;
+	const mouth = () => _c.copy( U.eye.value ).setY( U.eye.value.y - 0.07 );
+	const taste = () => toast.value < 0.3 ? 'noch weich und weiß' : toast.value < 0.7 ? 'fast goldbraun' : toast.value < 1.3 ? 'goldbraun' : toast.value < 1.8 ? 'knusprig dunkel' : 'ziemlich schwarz';
+	const tip = v => v.set( 0, STICK - 0.012, 0 ).applyQuaternion( stick.quaternion ).add( stick.position );
+	const home = k => { const s = st[ k ]; s.where = 'zurück'; s.t = 0; s.hand = - 1; s.p.copy( obj[ k ].position ); s.q.copy( obj[ k ].quaternion ); };
+	const pick = ( k, i ) => { const s = st[ k ]; s.where = i < 0 ? 'bild' : 'hand'; s.hand = i; s.t = 0; s.p.copy( obj[ k ].position ); s.q.copy( obj[ k ].quaternion ); };
+
+	// Greifbares für VR
+	const say = ( name, what ) => `${ name }\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' } · ${ what }`;
+	for ( const x of [
+		{ id: 'kanne', at: HOME.kanne.clone().setY( tray.y + 0.09 ), r: 0.12, up: 0.16, label: () => say( 'Teekanne', 'über die Tasse halten' ) },
+		{ id: 'tasse', at: HOME.tasse.clone().setY( tray.y + 0.04 ), r: 0.07, up: 0.2, label: () => say( brew.fill > 0.05 ? 'Tee' : 'Leere Tasse', brew.fill > 0.05 ? 'zum Trinken an den Mund' : 'erst einschenken' ) },
+		{ id: 'stock', at: at( - 0.05, 0.05, 0.15 ), r: 0.085, up: 0.2, label: () => say( 'Marshmallow', 'über die Glut halten, dann essen' ), go() { if ( ! params.campfire ) { params.campfire = true; refreshMenus(); } fresh(); } }
+	] ) pastime.extras.push( { ...x, free: () => st[ x.id ].where === 'tisch' && transition.t < 0, take( i ) { x.go?.(); pick( x.id, i ); }, drop: () => home( x.id ) } );
+	const inHand = [ null, null ];
+	pastime.extras.push( { id: 'laterne', at: spare.clone().setY( spare.y + 0.18 ), r: 0.17, up: 0.28, free: () => true, label: () => say( 'Wasserlaterne', 'aufs Wasser setzen' ),
+		take( i ) { inHand[ i ] = lantern( spare ); }, drop( i ) { const b = inHand[ i ]; inHand[ i ] = null; if ( b ) launch( b, b.p.x, b.p.z ); } } );
+	const fresh = () => { toast.value = 0; glow.value = 0; eaten = 0; marsh.scale.setScalar( 1 ); };
+
+	// PC und Handy: was gibt es hier zu tun?
+	const _f = V3( 0, 0, 0 ), looks = ( p, wide ) => _a.copy( p ).sub( camera.position ).normalize().dot( _f.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ) ) > wide;
+	const close = ( p, d ) => Math.hypot( camera.position.x - p.x, camera.position.z - p.z ) < d;
+	pastime.more = {
+		offer() {
+			if ( lamp ) return 'laterne-los';
+			if ( mine === 'tasse' ) return brew.sipT >= 0 || brew.want ? null : brew.fill < 0.05 || close( tray, 2.6 ) && looks( tray, 0.93 ) ? 'tasse-ab' : 'tee-trinken';
+			if ( mine === 'stock' ) return eaten ? null : toast.value < 0.25 && ( ! close( FIRE, 3.6 ) || looks( tray, 0.93 ) ) ? 'stock-ab' : 'essen';
+			if ( close( tray, 2.6 ) && looks( tray, 0.9 ) ) return looks( at( - 0.05, 0, 0.15 ), 0.992 ) ? 'marshmallow' : 'tee';
+			return close( spare, 1.9 ) && looks( spare, 0.9 ) ? 'laterne' : null;
+		},
+		text: k => ( { tee: 'Tee einschenken', 'tee-trinken': 'Einen Schluck trinken', 'tasse-ab': 'Tasse abstellen', marshmallow: 'Marshmallow rösten', essen: `Essen: ${ taste() }`, 'stock-ab': 'Stock weglegen', laterne: 'Laterne anzünden', 'laterne-los': 'Aufs Wasser setzen' } )[ k ],
+		act( k ) {
+			if ( k === 'tee' ) { mine = 'tasse'; brew.want = true; }
+			else if ( k === 'tee-trinken' ) brew.sipT = 0;
+			else if ( k === 'tasse-ab' || k === 'stock-ab' ) { home( mine ); mine = null; }
+			else if ( k === 'marshmallow' ) { if ( ! params.campfire ) { params.campfire = true; refreshMenus(); } fresh(); mine = 'stock'; pick( 'stock', - 1 ); }
+			else if ( k === 'essen' ) bite();
+			else if ( k === 'laterne' ) lamp = lantern( spare );
+			else if ( k === 'laterne-los' ) { const b = lamp; lamp = null; const d = _f.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ), l = Math.hypot( d.x, d.z ) || 1, r = rest ? 0.75 : 1.1; if ( ! launch( b, camera.position.x + d.x / l * r, camera.position.z + d.z / l * r ) ) audio.set?.( b.p, false ); }
+		}
+	};
+	function bite() { if ( eaten ) return; eaten = 0.001; audio.bite?.( tip( _a ), toast.value ); if ( inVR ) showVRLabel( taste()[ 0 ].toUpperCase() + taste().slice( 1 ), 2.5 ); }
+
+	// Kacheln: hinsetzen und gleich anfangen
+	let queued = null;
+	function start( kind ) {
+		if ( kind === 'laterne' ) { if ( rest?.spot !== SPOTS.steg || rest.pose.lie ) sitDown( 'steg', 'sitzen' ); }
+		else if ( rest?.spot !== SPOTS.decke || rest.pose.lie ) sitDown( 'decke', 'sitzen' );
+		queued = kind;
+	}
+	const cam = ( x, y, z ) => _a.set( x * ( camera.aspect < 1 ? 0.45 : 1 ), y, z ).applyMatrix4( camera.matrixWorld );
+
+	function update( dt ) {
+		if ( sleep.asleep ) return;
+		if ( warm > 0 ) warm --;
+		if ( queued && transition.t < 0 && rest ) {
+			const k = queued; queued = null;
+			if ( inVR ) showVRLabel( { tee: 'Links neben der Decke stehen\nKanne und Tasse', marshmallow: 'Links neben der Decke:\ndie Dose mit den Marshmallows', laterne: 'Links neben dir auf dem Steg\nstehen die Laternen' }[ k ], 6 );
+			else { if ( mine ) { home( mine ); mine = null; } if ( ! ( k === 'laterne' && lamp ) ) pastime.more.act( k ); }
+		}
+		if ( inVR && ( mine || lamp ) ) { if ( mine ) home( mine ); if ( lamp ) lamp.state = 'back'; mine = lamp = null; brew.want = false; }
+		const e = 1 - Math.exp( - dt * 9 );
+
+		// Einschenken: Kanne über der Tasse (VR) oder von selbst nach dem Knopf (PC)
+		const K = st.kanne, C = st.tasse, S = st.stock; let pouring = false;
+		cup.updateMatrixWorld();
+		if ( K.where === 'hand' && brew.fill < 0.95 ) { _b.copy( cup.position ).sub( kettle.position ); pouring = Math.hypot( _b.x, _b.z ) < 0.36 && _b.y < 0.16 && _b.y > - 0.6; }
+		if ( brew.want ) { if ( K.where !== 'bild' ) pick( 'kanne', - 1 ); if ( brew.fill < 0.95 ) pouring = K.t > 0.9; else { brew.want = false; home( 'kanne' ); pick( 'tasse', - 1 ); } }
+		brew.tilt += ( ( pouring ? 1 : 0 ) - brew.tilt ) * ( 1 - Math.exp( - dt * 5 ) );
+		const flow = pouring && brew.tilt > 0.8;
+		if ( flow ) { brew.fill = Math.min( 1, brew.fill + dt / 3 ); brew.heat = 1; }
+		if ( flow !== brew.flow ) { brew.flow = flow; audio.pour?.( cup.position, flow ); }
+		brew.heat = Math.max( 0.25, brew.heat - dt / 500 );
+
+		for ( const k in obj ) {
+			const s = st[ k ], o = obj[ k ]; s.t += dt;
+			if ( s.where === 'zurück' ) {
+				const far = s.p.distanceTo( HOME[ k ] ), T = far > 5 ? 0.01 : 0.35 + far * 0.35, v = M.smootherstep( s.t / T, 0, 1 );
+				o.position.lerpVectors( s.p, HOME[ k ], v ); o.position.y += Math.sin( Math.PI * v ) * 0.05; o.quaternion.slerpQuaternions( s.q, homeQ[ k ], v );
+				if ( v >= 1 ) { s.where = 'tisch'; audio.set?.( o.position, false ); if ( k === 'stock' ) fresh(); }
+			} else if ( s.where !== 'tisch' ) {
+				let ok = true; const v = M.smoothstep( s.t, 0, 0.35 );
+				if ( s.where === 'hand' ) ok = pastime.handAt( s.hand, _a, _q ); // _a = Hand
+				if ( ! ok ) continue;
+				if ( k === 'kanne' ) {
+					if ( s.where === 'bild' ) _a.copy( HOME.tasse ).add( _b.set( - 0.19, 0.36, - 0.06 ) );
+					_b.copy( cup.position ).sub( _a ); let yaw = Math.atan2( - _b.z, _b.x ); // Tülle zeigt zur Tasse
+					if ( ! pouring && s.where === 'hand' ) { _b.set( 0, 0, - 1 ).applyQuaternion( _q ); yaw = Math.atan2( - _b.z, _b.x ) + 0.5; }
+					_q.setFromAxisAngle( UP, yaw ).multiply( _q2.setFromAxisAngle( _b.set( 0, 0, 1 ), - 0.85 * brew.tilt ) );
+					o.quaternion.slerp( _q, s.t < 0.3 ? e : 1 - Math.exp( - dt * 14 ) );
+					_a.add( _b.set( 0, - grip, 0 ).applyQuaternion( o.quaternion ) );
+				} else if ( k === 'tasse' ) {
+					let lean = 0;
+					if ( s.where === 'bild' ) {
+						let r = 0; if ( brew.sipT >= 0 ) { brew.sipT += dt; r = Math.sin( Math.PI * M.clamp( brew.sipT / 2.6, 0, 1 ) ) ** 0.6; if ( brew.sipT > 0.9 && brew.sipT - dt <= 0.9 ) audio.sip?.( mouth() ); if ( brew.sipT > 0.9 && brew.sipT < 1.8 ) brew.fill = Math.max( 0, brew.fill - dt * 0.25 ); if ( brew.sipT > 2.6 ) brew.sipT = - 1; }
+						lean = r; cam( M.lerp( 0.21, 0.02, r ), M.lerp( - 0.235, - 0.17, r ), M.lerp( - 0.46, - 0.25, r ) ); _a.y += 0.004 * Math.sin( s.t * 1.1 );
+					} else {
+						_a.y -= 0.035; _b.copy( _a ).setY( _a.y + 0.09 ); const d = _b.distanceTo( mouth() ); lean = 1 - M.smoothstep( d, 0.1, 0.24 );
+						if ( d < 0.17 && brew.fill > 0.02 ) { brew.fill = Math.max( 0, brew.fill - dt * 0.09 ); brew.sip -= dt; if ( brew.sip < 0 ) { audio.sip?.( _c ); brew.sip = 1.7; } }
+					}
+					_b.copy( U.eye.value ).sub( _a ); const to = Math.atan2( _b.x, _b.z ); // Henkel rechts vom Betrachter, beim Trinken neigt sie sich zu ihm
+					_q.setFromAxisAngle( _b.set( Math.cos( to ), 0, - Math.sin( to ) ), lean * ( 0.35 + 0.6 * ( 1 - brew.fill ) ) ).multiply( _q2.setFromAxisAngle( UP, to - 0.5 ) );
+					o.quaternion.slerp( _q, 1 - Math.exp( - dt * 14 ) );
+				} else {
+					if ( s.where === 'bild' ) {
+						cam( 0.24, - 0.34, - 0.35 );
+						const d = Math.hypot( _a.x - FIRE.x, _a.z - FIRE.z );
+						if ( eaten ) _b.copy( _a ).add( _f.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ) ).setY( _a.y + 0.75 ); else _b.set( FIRE.x, FIRE.y + 0.4 + 0.02 * Math.sin( s.t * 0.8 ), FIRE.z ).add( _c.set( _a.x - FIRE.x, 0, _a.z - FIRE.z ).multiplyScalar( 0.44 / d ).applyAxisAngle( UP, 0.95 ) ); // rechts neben den Flammen, dort sieht man ihn braun werden
+						_b.sub( _a ); const l = _b.length(); _b.divideScalar( l ); if ( l > STICK && l < STICK + 0.8 ) _a.addScaledVector( _b, l - STICK );
+					} else { const c = renderer.xr.getController( s.hand ); _b.set( 0, 0, - 1 ).transformDirection( c.matrixWorld ); _a.addScaledVector( _b, - 0.12 ); }
+					_q.setFromUnitVectors( UP, _b ); o.quaternion.slerp( _q, 1 - Math.exp( - dt * 12 ) );
+				}
+				o.position.lerpVectors( s.p, _a, v );
+			}
+		}
+
+		// Rösten: am besten knapp über der Glut, mitten in den Flammen geht es zu schnell
+		if ( S.where === 'hand' || S.where === 'bild' ) {
+			tip( _a ); const d = Math.hypot( _a.x - FIRE.x, _a.z - FIRE.z ), h = _a.y - FIRE.y;
+			const heat = ! params.campfire || eaten ? 0 : ( 1 - M.smoothstep( d, 0.25, 0.85 ) ) * M.smoothstep( h, 0.02, 0.2 ) * ( 1 - M.smoothstep( h, 0.75, 1.3 ) );
+			near += ( heat - near ) * e; glow.value = near; toast.value = Math.min( 2.4, toast.value + dt * near * ( d < 0.16 && h < 0.6 ? 0.14 : 0.05 ) );
+			if ( S.where === 'hand' && ! eaten && S.t > 0.8 && _a.distanceTo( mouth() ) < 0.2 ) bite();
+			if ( eaten ) { eaten += dt; marsh.scale.setScalar( Math.max( 0.001, 1 - eaten * 4 ) ); if ( S.where === 'bild' && eaten > 0.9 ) { home( 'stock' ); mine = null; } else if ( S.where === 'hand' && eaten > 2.5 ) fresh(); }
+		}
+		shaft.visible = S.where === 'bild';
+		marsh.visible = ! eaten || eaten < 0.25; if ( ! eaten ) marsh.scale.setScalar( S.where === 'bild' ? 1.35 : 1 ); // am Bildschirm etwas größer, sonst verliert man ihn vor dem Feuer
+		tea.visible = brew.fill > 0.02 || warm > 0; const lv = 0.012 + 0.056 * brew.fill; tea.position.y = lv; tea.scale.setScalar( 0.037 + 0.0015 * brew.fill );
+		_a.set( 0, lv, 0 ).applyMatrix4( cup.matrixWorld ); cupSteam.set( _a, brew.fill > 0.05 ? brew.heat * Math.min( 1, brew.fill * 3 ) : 0 );
+		kettle.updateMatrixWorld(); _a.copy( spout ).applyMatrix4( kettle.matrixWorld ); potSteam.set( _a, params.campfire && ! flow ? 0.55 : 0 );
+		jet.visible = flow || warm > 0;
+		if ( flow ) { _b.copy( cup.position ).setY( cup.position.y + lv ); jet.position.copy( _a ); _b.sub( _a ); const l = _b.length(); jet.scale.set( 1, l, 1 ); jet.quaternion.setFromUnitVectors( _c.set( 0, - 1, 0 ), _b.divideScalar( l ) ); }
+
+		// Laternen in der Hand
+		if ( lamp ) { cam( 0.2, - 0.3, - 0.62 ); lamp.t += 0; lamp.p.lerpVectors( lamp.from, _a, M.smoothstep( lamp.t, 0, 0.5 ) ); lamp.yaw = Math.atan2( U.eye.value.x - lamp.p.x, U.eye.value.z - lamp.p.z ) + 0.4; }
+		for ( let i = 0; i < 2; i ++ ) { const b = inHand[ i ]; if ( b && pastime.handAt( i, _a, _q ) ) { _a.y -= 0.1; _b.set( 0, 0, - 1 ).applyQuaternion( _q ); b.p.lerpVectors( b.from, _a, M.smoothstep( b.t, 0, 0.35 ) ); b.yaw = Math.atan2( _b.x, _b.z ); } }
+		sail( dt );
+	}
+	for ( const ev of [ 'sessionstart', 'sessionend' ] ) renderer.xr.addEventListener( ev, () => { warm = 4; } );
+	return { audio, brew, st, boats, toast, tray, spare, HOME, tip, start, update, busy: k => k === 'laterne' ? !! lamp : k === 'tee' ? mine === 'tasse' : mine === 'stock', end() { if ( mine ) { home( mine ); mine = null; brew.want = false; if ( st.kanne.where === 'bild' ) home( 'kanne' ); } if ( lamp ) { lamp.state = 'back'; lamp = null; } } };
 } )();
 
 // ---------------------------------------------------------------------------
@@ -5693,6 +6001,9 @@ const ICON = { // um den Nullpunkt, Größe etwa ±40
 	auf: g => { g.moveTo( 0, 32 ); g.lineTo( 0, - 30 ); g.moveTo( - 22, - 8 ); g.lineTo( 0, - 30 ); g.lineTo( 22, - 8 ); },
 	richten: g => { g.arc( 0, 0, 22, 0, 7 ); for ( const [ x, y ] of [ [ 1, 0 ], [ - 1, 0 ], [ 0, 1 ], [ 0, - 1 ] ] ) { g.moveTo( x * 13, y * 13 ); g.lineTo( x * 35, y * 35 ); } },
 	mehr: g => { for ( const [ y, x ] of [ [ - 20, 12 ], [ 0, - 12 ], [ 20, 6 ] ] ) { g.moveTo( - 32, y ); g.lineTo( x - 8, y ); g.moveTo( x + 8, y ); g.lineTo( 32, y ); g.moveTo( x + 8, y ); g.arc( x, y, 8, 0, 7 ); } },
+	tee: g => { g.moveTo( - 26, - 8 ); g.lineTo( - 22, 26 ); g.lineTo( 12, 26 ); g.lineTo( 16, - 8 ); g.closePath(); g.moveTo( 16, - 2 ); g.bezierCurveTo( 36, - 4, 34, 18, 14, 16 ); for ( const x of [ - 14, 4 ] ) { g.moveTo( x, - 16 ); g.bezierCurveTo( x - 7, - 22, x + 7, - 28, x, - 35 ); } },
+	stock: g => { g.moveTo( - 34, 32 ); g.lineTo( 4, - 4 ); g.save(); g.translate( 14, - 14 ); g.rotate( - Math.PI / 4 ); g.roundRect( - 14, - 12, 30, 24, 8 ); g.restore(); },
+	laterne: g => { g.moveTo( - 15, 14 ); g.lineTo( - 15, - 26 ); g.lineTo( 15, - 26 ); g.lineTo( 15, 14 ); g.moveTo( - 24, 14 ); g.lineTo( 24, 14 ); g.moveTo( 0, 4 ); g.bezierCurveTo( - 9, - 2, - 2, - 8, 0, - 15 ); g.bezierCurveTo( 2, - 8, 9, - 2, 0, 4 ); for ( const y of [ 24, 33 ] ) { g.moveTo( - 32, y ); g.bezierCurveTo( - 20, y - 6, - 12, y + 6, 0, y ); g.bezierCurveTo( 12, y - 6, 20, y + 6, 32, y ); } },
 	raus: g => { g.moveTo( 6, - 30 ); g.lineTo( - 28, - 30 ); g.lineTo( - 28, 30 ); g.lineTo( 6, 30 ); g.moveTo( - 8, 0 ); g.lineTo( 34, 0 ); g.moveTo( 20, - 14 ); g.lineTo( 34, 0 ); g.lineTo( 20, 14 ); },
 	zu: g => { g.moveTo( - 22, - 22 ); g.lineTo( 22, 22 ); g.moveTo( 22, - 22 ); g.lineTo( - 22, 22 ); }
 };
@@ -5705,18 +6016,20 @@ const TILES = [
 	{ row: 1, art: ART.steg, label: () => 'Am Teich', on: () => isAt( 'steg' ), act: () => sitDown( 'steg', 'sitzen' ), close: true },
 	{ row: 1, art: ART.huette, label: () => 'Unterstand', on: () => isAt( 'huette' ), act: () => sitDown( 'huette', 'sitzen' ), close: true },
 	{ row: 1, art: ART.matte, label: () => 'Hängematte', on: () => isAt( 'matte' ), act: () => sitDown( 'matte' ), close: true },
-	{ row: 2, icon: ICON.timer, label: () => sleep.minutes ? `Schlaf ${ sleep.minutes } min` : 'Schlaf-Timer', on: () => sleep.minutes > 0, act: () => setTimer( TIMES[ ( TIMES.indexOf( sleep.minutes ) + 1 ) % TIMES.length ] ) },
-	{ row: 2, icon: ICON.tag, label: () => params.cycle ? 'Zeit läuft' : 'Zeit steht', on: () => params.cycle, act: () => { params.cycle = ! params.cycle; } },
+	{ row: 2, icon: ICON.atem, label: () => pastime.breath.on ? 'Atmen beenden' : 'Atemübung', on: () => pastime.breath.on, act: () => pastime.breathe( ! pastime.breath.on ), close: true },
+	...[ [ 'tee', 'Tee trinken', ICON.tee ], [ 'marshmallow', 'Marshmallow', ICON.stock ], [ 'laterne', 'Wasserlaterne', ICON.laterne ] ].map( ( [ k, name, icon ] ) => ( { row: 2, icon, label: () => name, on: () => ritual.busy( k ), act: () => { if ( ritual.busy( k ) ) ritual.end(); else ritual.start( k ); }, close: true } ) ),
 	{ row: 2, icon: ICON.musik, label: () => sound.musicOn ? 'Musik an' : 'Musik aus', on: () => sound.musicOn, act: () => { sound.musicOn = ! sound.musicOn; } },
-	{ row: 2, icon: ICON.leiser, label: () => 'Leiser', act: () => { sound.master = Math.max( 0, Math.round( sound.master * 10 - 1 ) / 10 ); } },
-	{ row: 2, icon: ICON.lauter, label: () => `Lauter (${ Math.round( sound.master * 10 ) })`, act: () => { sound.master = Math.min( 1, Math.round( sound.master * 10 + 1 ) / 10 ); sound.on = true; } },
-	{ row: 2, icon: ICON.regen, label: () => params.rain > 0 ? 'Regen an' : 'Regen aus', on: () => params.rain > 0, act: () => { params.rain = params.rain > 0 ? 0 : 0.8; } },
-	{ row: 3, icon: ICON.atem, label: () => pastime.breath.on ? 'Atmen beenden' : 'Atemübung', on: () => pastime.breath.on, act: () => pastime.breathe( ! pastime.breath.on ), close: true },
-	{ row: 3, icon: ICON.auf, label: () => 'Aufstehen', off: () => ! rest, act: standUp, close: true },
-	{ row: 3, icon: ICON.richten, label: () => 'Ausrichten', vr: true, off: () => ! rest, act: () => fadeTo( () => { if ( rest && inVR ) alignVR(); } ), close: true },
-	{ row: 3, icon: ICON.mehr, label: () => 'Mehr', act: () => { if ( inVR ) showVRPage( vrMenuMesh ); else { closeScreenMenu(); showTech( ! document.body.classList.contains( 'tech' ) ); } } },
-	{ row: 3, icon: ICON.raus, label: () => 'VR beenden', vr: true, act: exitVR },
-	{ row: 3, icon: ICON.zu, label: () => 'Schließen', act: () => {}, close: true }
+	{ row: 2, icon: ICON.timer, label: () => sleep.minutes ? `Schlaf ${ sleep.minutes } min` : 'Schlaf-Timer', on: () => sleep.minutes > 0, act: () => setTimer( TIMES[ ( TIMES.indexOf( sleep.minutes ) + 1 ) % TIMES.length ] ) },
+	/*JAHR*/
+	{ row: 3, icon: ICON.regen, label: () => params.rain > 0 ? 'Regen an' : 'Regen aus', on: () => params.rain > 0, act: () => { params.rain = params.rain > 0 ? 0 : 0.8; } },
+	{ row: 3, icon: ICON.tag, label: () => params.cycle ? 'Zeit läuft' : 'Zeit steht', on: () => params.cycle, act: () => { params.cycle = ! params.cycle; } },
+	{ row: 4, icon: ICON.leiser, label: () => 'Leiser', act: () => { sound.master = Math.max( 0, Math.round( sound.master * 10 - 1 ) / 10 ); } },
+	{ row: 4, icon: ICON.lauter, label: () => `Lauter (${ Math.round( sound.master * 10 ) })`, act: () => { sound.master = Math.min( 1, Math.round( sound.master * 10 + 1 ) / 10 ); sound.on = true; } },
+	{ row: 4, icon: ICON.auf, label: () => 'Aufstehen', off: () => ! rest, act: standUp, close: true },
+	{ row: 4, icon: ICON.richten, label: () => 'Ausrichten', vr: true, off: () => ! rest, act: () => fadeTo( () => { if ( rest && inVR ) alignVR(); } ), close: true },
+	{ row: 4, icon: ICON.mehr, label: () => 'Mehr', act: () => { if ( inVR ) showVRPage( vrMenuMesh ); else { closeScreenMenu(); showTech( ! document.body.classList.contains( 'tech' ) ); } } },
+	{ row: 4, icon: ICON.raus, label: () => 'VR beenden', vr: true, act: exitVR },
+	{ row: 4, icon: ICON.zu, label: () => 'Schließen', act: () => {}, close: true }
 ];
 function runTile( t ) {
 	if ( t.off?.() ) return;
@@ -5747,7 +6060,7 @@ function drawTile( t ) {
 // In VR: Bogen um den Betrachter; Kacheln wiegen sich leicht und kommen beim Anzeigen entgegen
 const tiles3D = new THREE.Group(), screenMenu = document.getElementById( 'tiles' ), menuBtn = document.getElementById( 'menu' );
 {
-	const R = 1.15, rows = [ [ 0.2, 0.175 ], [ 0.018, 0.175 ], [ - 0.155, 0.122 ], [ - 0.288, 0.122 ] ], grid = screenMenu.firstElementChild; // Höhe, Breite
+	const R = 1.15, rows = [ [ 0.2, 0.175 ], [ 0.018, 0.175 ], [ - 0.155, 0.122 ], [ - 0.288, 0.122 ], [ - 0.421, 0.122 ] ], grid = screenMenu.firstElementChild; // Höhe, Breite
 	for ( const [ r, [ y, w ] ] of rows.entries() ) {
 		const list = TILES.filter( t => t.row === r );
 		list.forEach( ( t, i ) => {
@@ -5764,7 +6077,7 @@ const tiles3D = new THREE.Group(), screenMenu = document.getElementById( 'tiles'
 			tiles3D.add( t.mesh );
 			if ( t.vr ) return;
 			const b = document.createElement( 'button' );
-			b.className = big ? 'big' : r === 3 && i === 0 ? 'first' : 'small';
+			b.className = big ? 'big' : 'small';
 			b.style.transitionDelay = `${ ( r * 3 + i ) * 18 }ms`;
 			b.addEventListener( 'click', () => { b.blur(); runTile( t ); } );
 			t.button = b;
@@ -6652,6 +6965,14 @@ pastime.audio.land = ( p, kind, power ) => { if ( toss( p, sound.steps * 1.2, 0.
 const touchVoice = spatial( new THREE.Vector3(), 0.6, 1.2 ), touching = ( p, v ) => { touchVoice.pa.position.copy( p ); touchVoice.setVolume( v, 0.06 ); return sound.on; };
 touch.audio.rub = ( p, power, reed ) => { if ( touching( p, sound.steps * 0.7 ) ) play( anyOf( 'streif' ), touchVoice.input, { gain: ( reed ? 0.55 : 0.65 ) * power, rate: reed ? rnd( 0.75, 0.95 ) : rnd( 1, 1.25 ) } ); };
 touch.audio.dip = ( p, power ) => { if ( touching( p, sound.water * 0.7 ) ) play( anyOf( 'plitsch' ), touchVoice.input, { gain: 0.12 + 0.4 * Math.min( 1, power ), rate: rnd( 0.95, 1.35 ) } ); };
+let teaStream = null;
+ritual.audio.pour = ( p, on ) => {
+	teaStream?.gain.gain.setTargetAtTime( 0, actx.currentTime, 0.06 ); teaStream?.src.stop( actx.currentTime + 0.4 ); teaStream = null;
+	if ( on && toss( p, sound.water * 0.8, 0.05 ) ) teaStream = play( sfx( 'bach', 0 ), tossVoice.input, { loop: true, gain: 0.45, rate: 1.9 } );
+};
+ritual.audio.sip = p => { if ( touching( p, sound.water * 0.5 ) ) play( anyOf( 'plitsch' ), touchVoice.input, { gain: 0.1, rate: 0.75 } ); };
+ritual.audio.set = ( p, wet ) => { if ( toss( p, ( wet ? sound.water : sound.steps ) * 0.8, 0.1 ) ) play( anyOf( wet ? 'plitsch' : 'steg' ), tossVoice.input, { gain: wet ? 0.3 : 0.16, rate: wet ? 0.8 : rnd( 1.6, 1.9 ) } ); };
+ritual.audio.bite = ( p, k ) => { if ( touching( p, sound.steps * 0.8 ) ) for ( let i = 0; i < 3; i ++ ) play( anyOf( 'knacks' ), touchVoice.input, { t: actx.currentTime + i * 0.13, gain: 0.05 + 0.2 * Math.min( 1, k ), rate: rnd( 1.4, 2 ) } ); };
 pastime.audio.wood = () => {
 	if ( ! sound.on || ! fire ) return;
 	const now = actx.currentTime;
@@ -6863,6 +7184,7 @@ function animate() {
 		body.update( dt );
 		wild.update( dt );
 		pastime.update( dt );
+		ritual.update( dt );
 		touch.update( dt );
 		tame.update( dt );
 		heaven.update( dt );
@@ -6876,6 +7198,7 @@ function animate() {
 		body.update( dt );
 		wild.update( dt );
 		pastime.update( dt );
+		ritual.update( dt );
 		touch.update( dt );
 		tame.update( dt );
 		heaven.update( dt );
@@ -6901,7 +7224,7 @@ async function bench( n = 25 ) {
 	renderer.setAnimationLoop( animate );
 	return + ms.toFixed( 1 );
 }
-window.__demo = { air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
