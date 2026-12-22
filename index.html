@@ -32,14 +32,14 @@
 	#menu svg { width: 22px; height: 22px; display: block; margin: auto; fill: #f3e6c8; }
 	#tiles { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; opacity: 0; visibility: hidden; transition: opacity .35s, visibility .35s; background: rgba(8,14,12,.35); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); overflow: auto; }
 	#tiles.open { opacity: 1; visibility: visible; }
-	#tiles .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: clamp(8px, 1.6vw, 16px); width: min(720px, calc(100vw - 28px)); padding: 76px 0 28px; }
+	#tiles .grid { display: grid; grid-template-columns: repeat(60, 1fr); column-gap: 0; row-gap: clamp(8px, 1.6vw, 16px); width: min(800px, calc(100vw - 28px)); padding: 76px 0 28px; }
 	#tiles button { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 20px; transform: translateY(16px); transition: transform .45s cubic-bezier(.2,.8,.3,1), filter .2s; -webkit-tap-highlight-color: transparent; }
 	#tiles.open button { transform: none; }
 	#tiles button:hover, #tiles button:focus-visible { filter: brightness(1.15); outline: none; transform: translateY(-4px) scale(1.02); }
 	#tiles button:active { transform: scale(.97); }
 	#tiles canvas { display: block; width: 100%; height: auto; touch-action: auto; pointer-events: none; }
-	#tiles .big { grid-column: span 3; } #tiles .small { grid-column: span 2; } #tiles .first { grid-column: 5 / span 2; }
-	@media (max-width: 520px) and (orientation: portrait) { #tiles .grid { width: min(304px, calc(100vw - 28px)); gap: 7px; padding-top: 68px; } #tiles .big { grid-column: span 6; } #tiles .small, #tiles .first { grid-column: span 3; } }
+	#tiles button { margin: 0 clamp(4px, .8vw, 8px); } #tiles .big { grid-column: span 12; } #tiles .small { grid-column: span 10; } #tiles .first { grid-column: 21 / span 10; }
+	@media (max-width: 520px) and (orientation: portrait) { #tiles .grid { width: min(262px, calc(100vw - 28px)); row-gap: 7px; padding-top: 68px; } #tiles .big { grid-column: span 30; } #tiles .small, #tiles .first { grid-column: span 15; } }
 	#info { display: none; }
 	.tech #info { display: block; }
 	.tech .lil-gui.autoPlace { top: calc(72px + env(safe-area-inset-top)) !important; max-height: calc(100vh - 90px); }
@@ -127,7 +127,7 @@ import * as THREE from 'three/webgpu';
 import {
 	Fn, uniform, attribute, uv, time, vec2, vec3, vec4, float, sin, cos, mix, smoothstep, pow, max, dot, normalize,
 	positionLocal, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
-	pass, mrt, output, velocity, renderOutput, texture, screenUV,
+	atan, pass, mrt, output, velocity, renderOutput, texture, screenUV,
 	normalViewGeometry, positionGeometry, transformNormalToView, varying, select, positionView, fog, reference
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
@@ -165,6 +165,7 @@ const FIRE_XZ = [ - 1.4, - 0.4 ]; // Lagerfeuer: dort wächst kein Gras
 const nearFire = ( x, z, d ) => ( x - FIRE_XZ[ 0 ] ) ** 2 + ( z - FIRE_XZ[ 1 ] ) ** 2 < d * d;
 
 // Ruheplätze: Decke am Feuer, Baumstamm, Hängematte zwischen zwei eigenen Bäumen am Rand der Lichtung
+const FROG_CALLS = [ [ 3, 0.34, 0.2 ], [ 5, 0.24, 0.15 ], [ 2, 0.5, 0.34 ], [ 8, 0.16, 0.1 ], [ 4, 0.3, 0.22 ], [ 1, 0.7, 0.55 ] ]; // Froschrufe: Silben, Abstand, Länge (Sekunden)
 const BLANKET = { x: FIRE_XZ[ 0 ] + 2.5 * Math.sin( 0.5 ), z: FIRE_XZ[ 1 ] + 2.5 * Math.cos( 0.5 ), yaw: 0.5, w: 1.6, l: 2.1 };
 const onBlanket = ( x, z, pad ) => {
 	const dx = x - BLANKET.x, dz = z - BLANKET.z, c = Math.cos( BLANKET.yaw ), s = Math.sin( BLANKET.yaw );
@@ -172,8 +173,19 @@ const onBlanket = ( x, z, pad ) => {
 };
 const HAMMOCK = { x: 9.3, z: 7.2, yaw: - 0.658, half: 2.05 }; // Füße zeigen zur Abendsonne
 
-// Geländehöhe: flache Lichtung, sanfte Hügel im Wald
-function terrainHeight( x, z ) {
+// Teich am rechten Rand der Lichtung (vor der Hängematte), Steg am Ufer
+const POND = { x: 10.3, z: 0.6, rx: 3.3, rz: 2.6, level: - 0.14 };
+const pondRadius = a => ( 1 + 0.07 * Math.sin( 2 * a + 1 ) + 0.05 * Math.sin( 3 * a + 0.6 ) ) / Math.hypot( Math.cos( a ) / POND.rx, Math.sin( a ) / POND.rz );
+const pondDist = ( x, z ) => { const dx = x - POND.x, dz = z - POND.z; return ( Math.hypot( dx, dz ) - pondRadius( Math.atan2( dz, dx ) ) ) * 0.92; }; // ungefährer Abstand zum Ufer, innen negativ
+const DOCK = { dx: 0.848, dz: - 0.53, len: 2.6, half: 0.56, y: POND.level + 0.32 };
+DOCK.x = POND.x - DOCK.dx * 3.6; DOCK.z = POND.z - DOCK.dz * 3.6;
+const onDock = ( x, z, pad = 0 ) => {
+	const dx = x - DOCK.x, dz = z - DOCK.z, u = dx * DOCK.dx + dz * DOCK.dz;
+	return u > - pad && u < DOCK.len + pad && Math.abs( dx * DOCK.dz - dz * DOCK.dx ) < DOCK.half + pad;
+};
+
+// Gelände ohne Wasser: flache Lichtung, sanfte Hügel im Wald
+function naturalHeight( x, z ) {
 	const r = Math.hypot( x, z );
 	const hills = Math.sin( x * 0.045 ) * Math.cos( z * 0.038 ) * 2.4
 		+ Math.sin( x * 0.13 + 1.3 ) * Math.sin( z * 0.11 + 0.4 ) * 0.7
@@ -181,6 +193,43 @@ function terrainHeight( x, z ) {
 	const t = THREE.MathUtils.smoothstep( r, CLEARING * 0.8, CLEARING * 2.2 );
 	return hills * t + Math.sin( x * 0.4 ) * Math.cos( z * 0.35 ) * 0.06;
 }
+
+// Bach: entspringt im Wald, läuft in kleinen Stufen bergab in den Teich. Je Punkt: Ort, Wasserspiegel y, halbe Breite w
+const BROOK = ( () => {
+	const pts = new THREE.CatmullRomCurve3( [ [ 28, - 9.5 ], [ 25, - 8 ], [ 22.5, - 5.4 ], [ 19.6, - 4.6 ], [ 17.4, - 2.4 ], [ 15, - 2 ], [ 13.3, - 0.7 ], [ 11.8, 0 ] ].map( ( [ x, z ] ) => new THREE.Vector3( x, 0, z ) ) ).getSpacedPoints( 110 );
+	const n = pts.length, low = [];
+	pts.forEach( ( p, i ) => { low[ i ] = Math.max( POND.level, Math.min( i ? low[ i - 1 ] : 9, naturalHeight( p.x, p.z ) - 0.12 ) ); } );
+	const K = 8, stepAt = k => low[ Math.min( n - 1, Math.round( k * ( n - 1 ) / K ) ) ];
+	return pts.map( ( p, i ) => {
+		const f = i / ( n - 1 ) * K, k = Math.min( K - 1, Math.floor( f ) ); // K Becken, dazwischen kleine Fälle
+		const pool = k ? THREE.MathUtils.lerp( stepAt( k ), stepAt( k + 1 ), THREE.MathUtils.smoothstep( f - k, 0, 0.16 ) ) : stepAt( 1 );
+		return { x: p.x, z: p.z, y: Math.max( POND.level, pool * 0.75 + low[ i ] * 0.25 ), w: 0.27 + 0.16 * i / n + 0.06 * Math.sin( i * 0.7 ) };
+	} );
+} )();
+const brookHit = { s: 99, y: 0 };
+function brookDist( x, z ) { // Abstand zum Ufer des Bachs (innen negativ) und Wasserspiegel dort
+	brookHit.s = 99;
+	if ( x < 10 || x > 31 || z < - 12.5 || z > 3 ) return brookHit;
+	for ( let i = 0; i < BROOK.length - 1; i ++ ) {
+		const a = BROOK[ i ], b = BROOK[ i + 1 ], ex = b.x - a.x, ez = b.z - a.z;
+		const t = THREE.MathUtils.clamp( ( ( x - a.x ) * ex + ( z - a.z ) * ez ) / ( ex * ex + ez * ez ), 0, 1 );
+		const s = Math.hypot( x - a.x - ex * t, z - a.z - ez * t ) - a.w;
+		if ( s < brookHit.s ) { brookHit.s = s; brookHit.y = a.y + ( b.y - a.y ) * t; }
+	}
+	return brookHit;
+}
+const waterDist = ( x, z ) => Math.min( pondDist( x, z ), brookDist( x, z ).s );
+
+// Geländehöhe mit ausgehobenem Teich- und Bachbett
+function terrainHeight( x, z ) {
+	const h = naturalHeight( x, z );
+	if ( x < 5 || x > 31 || z < - 12.5 || z > 6 ) return h;
+	const S = THREE.MathUtils.smoothstep, L = THREE.MathUtils.lerp, p = pondDist( x, z ), { s, y } = brookDist( x, z );
+	const hp = p > 1.3 ? h : L( p < 0 ? POND.level - 0.75 * ( 1 - Math.exp( p / 0.9 ) ) : POND.level + 0.12 * p, h, S( p, 0.05, 1.3 ) );
+	const hb = s > 0.9 ? h : L( s < 0 ? y - 0.2 * ( 1 - Math.exp( s / 0.16 ) ) : y + 0.15 * s, h, S( s, 0.05, 0.9 ) );
+	return p > 1.3 ? hb : s > 0.9 ? hp : Math.min( hp, hb );
+}
+const walkHeight = ( x, z ) => onDock( x, z ) ? DOCK.y : terrainHeight( x, z ); // begehbare Höhe: der Steg zählt mit
 
 // ---------------------------------------------------------------------------
 // Renderer, Szene, Kamera
@@ -314,6 +363,7 @@ const params = {
 	fogDensity: 0.005,
 	clouds: 0.35,
 	fireflies: 6,
+	frogs: 1,                                                         // 2 = Froschkonzert
 	campfire: true,
 	mist: 1,                                                          // Faktor für den Bodennebel
 	sunElevation: 0                                                   // wird aus der Uhrzeit berechnet
@@ -321,6 +371,7 @@ const params = {
 let noClouds = MOBILE; // in VR auf schwachen Geräten: Wolken-Shader aus
 
 U.night = uniform( 0 );     // 0 = Tag … 1 = tiefe Nacht
+U.skyUp = uniform( new THREE.Color() ); U.skyLow = uniform( new THREE.Color() ); U.ambient = uniform( new THREE.Color() ); // für Spiegelungen im Wasser
 
 // Sonnenhöhe aus der Uhrzeit: Höchststand 50° um 13 Uhr, Aufgang ~7:30, Untergang ~18:30
 const sunElevationAt = t => 57 * Math.cos( ( t - 13 ) / 24 * Math.PI * 2 ) - 7;
@@ -427,6 +478,11 @@ function updateSun() {
 	_c3.copy( _c1 ).lerp( _c2, Math.pow( e, 0.6 ) ).multiplyScalar( 0.35 + 0.65 * e );
 	scene.fog.color.setRGB( 0.016, 0.026, 0.055 ).lerp( _c3, S( elev, - 10, 4 ) );
 
+	// Himmel, wie ihn das Wasser spiegelt: oben und am Horizont; Umgebungslicht
+	U.skyUp.value.setRGB( 0.008, 0.014, 0.038 ).lerp( _c1.setRGB( 0.12, 0.25, 0.5 ).multiplyScalar( 0.6 + 0.4 * e ), dayK );
+	U.skyLow.value.copy( scene.fog.color ).multiplyScalar( 1 + 0.25 * dayK ).add( _c1.setRGB( 0.7, 0.4, 0.11 ).multiplyScalar( 0.8 * Math.exp( - ( ( ( elev - 4 ) / 8 ) ** 2 ) ) ) ); // Abendrot auf dem Wasser
+	U.ambient.value.copy( hemi.color ).multiplyScalar( hemi.intensity * 0.9 ).add( _c1.copy( sun.color ).multiplyScalar( sun.intensity * 0.3 ) );
+
 	// Bodennebel: stark um Sonnenauf-/-untergang, nachts dünn, mittags fast weg
 	U.mist.value = params.mist * ( 0.06 + 0.75 * Math.exp( - ( ( ( elev - 3 ) / 11 ) ** 2 ) ) + 0.3 * nightK );
 
@@ -455,13 +511,36 @@ function updateSun() {
 // ---------------------------------------------------------------------------
 
 {
-	const size = 400, seg = 220;
+	const size = 400, seg = 220, cell = size / seg;
 	const geo = new THREE.PlaneGeometry( size, size, seg, seg );
 	geo.rotateX( - Math.PI / 2 );
 	const pos = geo.attributes.position;
 	for ( let i = 0; i < pos.count; i ++ ) pos.setY( i, terrainHeight( pos.getX( i ), pos.getZ( i ) ) );
 	geo.computeVertexNormals();
 
+	// Rund um Teich und Bach: Loch im groben Netz, dafür ein feines Stück Boden, das genau hineinpasst
+	const X0 = 112, X1 = 128, Z0 = 101, Z1 = 114, N = LOW ? 7 : 10; // Zellen des groben Netzes, Unterteilung
+	geo.setIndex( [ ...geo.index.array ].filter( ( _, i ) => { const c = Math.floor( i / 6 ), cx = c % seg, cz = Math.floor( c / seg ); return cx < X0 || cx >= X1 || cz < Z0 || cz >= Z1; } ) );
+	const fine = new THREE.PlaneGeometry( ( X1 - X0 ) * cell, ( Z1 - Z0 ) * cell, ( X1 - X0 ) * N, ( Z1 - Z0 ) * N );
+	fine.rotateX( - Math.PI / 2 ).translate( - size / 2 + ( X0 + X1 ) / 2 * cell, 0, - size / 2 + ( Z0 + Z1 ) / 2 * cell );
+	{
+		const p = fine.attributes.position, nor = fine.attributes.normal, shore = new Float32Array( p.count ), W = ( X1 - X0 ) * N, H = ( Z1 - Z0 ) * N, v = new THREE.Vector3();
+		for ( let i = 0; i < p.count; i ++ ) {
+			const ix = i % ( W + 1 ), iz = Math.floor( i / ( W + 1 ) ), x = p.getX( i ), z = p.getZ( i );
+			let y;
+			if ( ix === 0 || ix === W ) { const k = Math.floor( iz / N ) * cell + ( Z0 * cell - size / 2 ), t = iz % N / N; y = terrainHeight( x, k ) * ( 1 - t ) + terrainHeight( x, k + cell ) * t; } // Rand: nahtlos ans grobe Netz
+			else if ( iz === 0 || iz === H ) { const k = Math.floor( ix / N ) * cell + ( X0 * cell - size / 2 ), t = ix % N / N; y = terrainHeight( k, z ) * ( 1 - t ) + terrainHeight( k + cell, z ) * t; }
+			else y = terrainHeight( x, z );
+			p.setY( i, y );
+			const d = 0.1;
+			v.set( terrainHeight( x - d, z ) - terrainHeight( x + d, z ), 2 * d, terrainHeight( x, z - d ) - terrainHeight( x, z + d ) ).normalize();
+			nor.setXYZ( i, v.x, v.y, v.z );
+			shore[ i ] = Math.min( 2, waterDist( x, z ) );
+		}
+		fine.setAttribute( 'aShore', new THREE.BufferAttribute( shore, 1 ) );
+	}
+
+	for ( const [ part, wet ] of [ [ geo, false ], [ fine, true ] ] ) {
 	const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } );
 	const p = positionWorld.xz;
 	const r = p.length();
@@ -477,13 +556,22 @@ function updateSun() {
 	col = mix( col, vec3( 0.25, 0.19, 0.12 ), path.mul( 0.8 ) );
 	// Streu: feine helle/dunkle Sprenkel, im Wald stärker
 	const litter = mx_noise_float( p.mul( 7 ) ).mul( 0.55 ).add( mx_noise_float( p.mul( 19 ) ).mul( 0.45 ) );
-	mat.colorNode = col.mul( n2.mul( 0.2 ).add( mix( float( 0.36 ), float( 0.6 ), inForest ) ) ).mul( litter.mul( inForest.mul( 0.7 ).add( 0.45 ) ).add( 1 ) );
+	let final = col.mul( n2.mul( 0.2 ).add( mix( float( 0.36 ), float( 0.6 ), inForest ) ) ).mul( litter.mul( inForest.mul( 0.7 ).add( 0.45 ) ).add( 1 ) );
 	mat.roughnessNode = mix( float( 0.95 ), float( 0.8 ), path );
+	if ( wet ) { // Ufer: feuchte Erde, darunter Schlamm und Kiesel
+		const s = attribute( 'aShore', 'float' ).add( n2.sub( 0.5 ).mul( 0.35 ) );
+		const pebble = smoothstep( 0.5, 0.75, mx_noise_float( p.mul( 11 ) ).mul( 0.5 ).add( 0.5 ) );
+		const mud = mix( vec3( 0.055, 0.042, 0.026 ), vec3( 0.17, 0.15, 0.115 ), pebble.mul( 0.75 ) ).mul( litter.mul( 0.5 ).add( 1 ) );
+		final = mix( mud, final, smoothstep( 0.02, 0.42, s ) );
+		mat.roughnessNode = mix( float( 0.5 ), float( 0.95 ), smoothstep( 0.0, 0.3, s ) );
+	}
+	mat.colorNode = final;
 
-	const ground = new THREE.Mesh( geo, mat );
+	const ground = new THREE.Mesh( part, mat );
 	ground.receiveShadow = true;
 	ground.renderOrder = 5;
 	scene.add( ground );
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -629,7 +717,7 @@ const grass = ( () => {
 		const y0 = terrainHeight( x, z ) - 0.02;
 		// höhere und niedrigere Flecken statt gleichmäßigem Rasen
 		const tuft = 0.75 + 0.35 * Math.sin( x * 0.9 + 2 * Math.sin( z * 0.5 ) ) * Math.sin( z * 1.1 + 1.5 * Math.sin( x * 0.6 ) );
-		const h = q( 0.14, 0.46 ) * tuft * ( r > CLEARING ? 0.75 : 1 ) * ( nearFire( x, z, 1.1 + 0.25 * Math.sin( x * 9 ) ) || onBlanket( x, z, 0.04 ) ? 0 : 1 );
+		const h = q( 0.14, 0.46 ) * tuft * ( r > CLEARING ? 0.75 : 1 ) * ( nearFire( x, z, 1.1 + 0.25 * Math.sin( x * 9 ) ) || onBlanket( x, z, 0.04 ) || waterDist( x, z ) < 0.12 + 0.12 * Math.sin( x * 7 + z * 5 ) || onDock( x, z, 0.02 ) ? 0 : 1 );
 		const w = LOW ? q( 0.011, 0.019 ) : MID ? q( 0.008, 0.0155 ) : q( 0.0065, 0.0125 );
 		const rot = r0() * Math.PI * 2, lean = q( 0.1, SEG === 2 ? 0.4 : 0.7 ); // wenige Segmente: weniger Knick
 		const cx = Math.cos( rot ), sz = Math.sin( rot ), rnd = r0(), base = vi;
@@ -866,11 +954,14 @@ const treeSpots = [];
 		const a = tr() * Math.PI * 2, r = CLEARING + 1.5 + Math.pow( tr(), 1.3 ) * 105;
 		const x = Math.cos( a ) * r, z = Math.sin( a ) * r;
 		if ( ! spotFree( x, z, r < 40 ? 3.1 : 4 ) ) continue;
-		treeSpots.push( { x, z } );
+		const spot = { x, z, wet: waterDist( x, z ) < ( z > - 3 && x < 16 ? 1.8 : 1.15 ) }; // im Bachbett wächst nichts
+		treeSpots.push( spot );
 		const k = tr(), type = k < 0.55 ? 'fichte' : k < 0.86 ? 'laub' : 'birke';
 		const key = `${ type }${ Math.floor( tr() * ( type === 'fichte' ? 3 : 2 ) ) }${ r < NEAR ? 'nah' : 'fern' }`;
-		( kinds[ key ] ??= [] ).push( { x, y: terrainHeight( x, z ) - 0.12, z, s: tq( 0.72, 1.3 ), rot: tr() * 6.283, rnd: tr() } );
+		( kinds[ key ] ??= [] ).push( { x, y: terrainHeight( x, z ) - 0.12, z, s: spot.s = tq( 0.72, 1.3 ), rot: tr() * 6.283, rnd: tr(), wet: spot.wet } );
+		spot.type = type;
 	}
+	for ( const list of [ treeSpots, ...Object.values( kinds ) ] ) for ( let i = list.length; i --; ) if ( list[ i ].wet ) list.splice( i, 1 );
 
 	for ( const [ side, key, s ] of [ [ 1, 'laubHnah', 0.95 ], [ - 1, 'birkeHnah', 1.15 ] ] ) { // Bäume der Hängematte
 		const x = HAMMOCK.x + Math.sin( HAMMOCK.yaw ) * HAMMOCK.half * side, z = HAMMOCK.z + Math.cos( HAMMOCK.yaw ) * HAMMOCK.half * side;
@@ -984,8 +1075,8 @@ function rockGeo( seed, detail ) {
 	g.computeVertexNormals();
 	return g;
 }
+const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 {
-	const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 	const p = positionWorld;
 	const n = mx_fractal_noise_float( p.mul( 2.5 ), 3 ).mul( 0.5 ).add( 0.5 );
 	const speck = mx_noise_float( p.mul( 28 ) ).mul( 0.5 ).add( 0.5 );
@@ -1027,7 +1118,7 @@ function rockGeo( seed, detail ) {
 		const kind = kinds[ Math.floor( q0() * kinds.length ) ], n = 3 + Math.floor( q0() * 7 );
 		for ( let i = 0; i < n; i ++ ) {
 			const x = cx + q( - 0.8, 0.8 ), z = cz + q( - 0.8, 0.8 ), y0 = terrainHeight( x, z );
-			if ( nearFire( x, z, 1.5 ) || onBlanket( x, z, 0.15 ) ) continue;
+			if ( nearFire( x, z, 1.5 ) || onBlanket( x, z, 0.15 ) || waterDist( x, z ) < 0.25 || onDock( x, z, 0.1 ) ) continue;
 			const [ petal, center, np, len, wid ] = kind, h = q( 0.24, 0.46 ), k = q( 0.9, 1.35 ), tint = q( 0.8, 1.1 );
 			const top = V3( x + q( - 0.05, 0.05 ), y0 + h, z + q( - 0.05, 0.05 ) );
 			const tilt = V3( q( - 0.5, 0.5 ), 1, q( - 0.5, 0.5 ) ).normalize();
@@ -1069,7 +1160,7 @@ function rockGeo( seed, detail ) {
 	const b = builder(), rndA = [];
 	for ( let i = 0; i < ( LOW ? 55 : 170 ); i ++ ) {
 		const a = q0() * 6.283, r = q( CLEARING * 0.93, CLEARING * ( LOW ? 1.7 : 2.4 ) ), x = Math.cos( a ) * r, z = Math.sin( a ) * r;
-		if ( treeSpots.some( t => ( t.x - x ) ** 2 + ( t.z - z ) ** 2 < 0.25 ) ) continue;
+		if ( treeSpots.some( t => ( t.x - x ) ** 2 + ( t.z - z ) ** 2 < 0.25 ) || waterDist( x, z ) < 0.3 ) continue;
 		const y0 = terrainHeight( x, z ) - 0.03, n = LOW ? 6 : 9, rnd = q0(), size = q( 0.55, 1.05 );
 		for ( let f = 0; f < n; f ++ ) {
 			const fa = f / n * 6.283 + q( - 0.25, 0.25 ), L = size * q( 0.8, 1.15 ), W = L * 0.2, rise = q( 0.75, 1.15 );
@@ -1094,7 +1185,7 @@ function rockGeo( seed, detail ) {
 {
 	const q0 = mulberry32( 31 ), q = ( a, b ) => a + ( b - a ) * q0();
 	const caps = [ [], [] ], stems = [];
-	const groups = [ [ - 2.1, - 3.0, 0 ], [ - 5.2, - 1.2, 1 ], [ 3.4, - 6.3, 0 ], ...treeSpots.filter( t => Math.hypot( t.x, t.z ) < 24 ).slice( 0, LOW ? 6 : 14 ).map( ( t, i ) => [ t.x * 0.95, t.z * 0.95, i % 2 ] ) ];
+	const groups = [ [ - 2.1, - 3.0, 0 ], [ - 5.2, - 1.2, 1 ], [ 3.4, - 6.3, 0 ], ...treeSpots.filter( t => Math.hypot( t.x, t.z ) < 24 ).slice( 0, LOW ? 6 : 14 ).map( ( t, i ) => [ t.x * 0.95, t.z * 0.95, i % 2 ] ).filter( ( [ x, z ] ) => waterDist( x, z ) > 0.6 ) ];
 	const capProfile = [ [ 0, 0.62 ], [ 0.3, 0.58 ], [ 0.62, 0.42 ], [ 0.88, 0.16 ], [ 1, - 0.06 ], [ 0.9, - 0.1 ], [ 0.2, 0.02 ] ].map( p => new THREE.Vector2( ...p ) );
 	for ( const [ gx, gz, kind ] of groups ) for ( let i = 0; i < 4 + q0() * 4; i ++ ) {
 		const x = gx + q( - 0.35, 0.35 ), z = gz + q( - 0.35, 0.35 ), y = terrainHeight( x, z ), s = q( 0.028, 0.075 ), h = s * q( 1.7, 2.6 );
@@ -1394,6 +1485,462 @@ const campfire = ( () => {
 } )();
 
 // ---------------------------------------------------------------------------
+// Teich mit Bach: Wasser, Seerosen, Schilf, Ufersteine, Steg
+//   Spiegelung ohne zweites Rendern: die Baumsilhouetten rund um den Teich werden einmal als
+//   Rundumbild gezeichnet, Himmel, Sonne/Mond, Sterne und Feuerschein rechnet der Shader dazu.
+// ---------------------------------------------------------------------------
+
+const pond = ( () => {
+	const q0 = mulberry32( 2025 ), q = ( a, b ) => a + ( b - a ) * q0();
+	const WL = POND.level;
+
+	// --- Rundumbild: R = Helligkeit, G = Ferne, B = Maske
+	const PAN_H = 1.7; // Oberkante als Tangens des Höhenwinkels
+	const panorama = ( () => {
+		const W = 2048, H = 512, c = Object.assign( document.createElement( 'canvas' ), { width: W, height: H } ), g = c.getContext( '2d' ), rp = mulberry32( 77 );
+		g.fillStyle = '#000'; g.fillRect( 0, 0, W, H );
+		const list = treeSpots.map( t => ( { ...t, d: Math.hypot( t.x - POND.x, t.z - POND.z ), a: Math.atan2( t.z - POND.z, t.x - POND.x ) } ) ).filter( t => t.d < 75 ).sort( ( a, b ) => b.d - a.d );
+		g.fillStyle = 'rgb(70,200,255)'; g.fillRect( 0, H * ( 1 - 0.07 / PAN_H ), W, H );
+		for ( const t of list ) {
+			const y0 = H, px = H / PAN_H / t.d, wx = W / 6.2832 / t.d; // Pixel je Meter
+			const far = Math.min( 1, t.d / 70 ) * 255 | 0, tall = ( t.type === 'fichte' ? 12 : 10 ) * ( t.s || 1 ), base = naturalHeight( t.x, t.z ) - WL;
+			const Y = m => y0 - ( base + m ) * px, col = k => `rgb(${ k | 0 },${ far },255)`;
+			for ( const off of [ - W, 0, W ] ) {
+				const X = ( t.a / 6.2832 + 0.5 ) * W + off;
+				if ( X < - W * 0.3 || X > W * 1.3 ) continue;
+				g.fillStyle = col( 45 );
+				g.fillRect( X - 0.2 * wx, Y( tall * 0.7 ), 0.4 * wx, y0 - Y( tall * 0.7 ) );
+				if ( t.type === 'fichte' ) for ( let l = 0; l < 11; l ++ ) {
+					const k = l / 11, y1 = tall * ( 0.1 + 0.9 * k ), w = 2.6 * ( t.s || 1 ) * ( 1 - k ) * ( 0.85 + 0.3 * rp() );
+					g.fillStyle = col( 55 + 90 * k + 30 * rp() );
+					g.beginPath(); g.moveTo( X, Y( Math.min( tall, y1 + tall * 0.17 ) ) ); g.lineTo( X + w * wx, Y( y1 - 0.25 ) ); g.lineTo( X, Y( y1 + 0.2 ) ); g.lineTo( X - w * wx, Y( y1 - 0.25 ) ); g.fill();
+				} else for ( let l = 0; l < 26; l ++ ) {
+					const b = rp() * 6.283, r = Math.sqrt( rp() ), k = 0.35 + 0.62 * ( 0.5 + 0.5 * Math.sin( b ) * r ), s = ( 0.5 + 0.6 * rp() ) * ( t.s || 1 );
+					g.fillStyle = col( 60 + 110 * k * rp() + 40 * k );
+					g.beginPath(); g.ellipse( X + Math.cos( b ) * r * 2.5 * wx, Y( tall * k - 0.4 ), s * wx, s * px, 0, 0, 7 ); g.fill();
+				}
+			}
+		}
+		const soft = Object.assign( document.createElement( 'canvas' ), { width: W / 2, height: H / 2 } ); // halbe Größe = weichere Ränder
+		const g2 = soft.getContext( '2d' ); g2.imageSmoothingQuality = 'high'; g2.drawImage( c, 0, 0, W / 2, H / 2 );
+		const t = new THREE.CanvasTexture( soft );
+		t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+		return t;
+	} )();
+
+	// --- Ringe auf dem Wasser: Ort (x, z), Startzeit, Stärke
+	const rings = Array.from( { length: 5 }, () => uniform( new THREE.Vector4( 0, 0, - 99, 0 ) ) );
+	const clock = uniform( 0 );
+	let ringNext = 0;
+	const ring = ( x, z, power = 1 ) => { rings[ ringNext ++ % rings.length ].value.set( x, z, clock.value, power ); };
+
+	function waterMaterial( brook ) {
+		const m = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false } );
+		const p = positionWorld.xz, depth = attribute( 'aDepth', 'float' );
+		const toP = positionWorld.sub( cameraPosition ), dist = toP.length(), view = toP.div( dist );
+		const calm = dist.mul( 0.09 ).add( 1 );
+		let slope = vec2( 0, 0 ), foam = float( 0 );
+		if ( brook ) {
+			const f = attribute( 'aFlow', 'vec4' ), run = f.x, across = f.y, dir = f.zw, steep = attribute( 'aSteep', 'float' );
+			const speed = time.mul( 1.1 );
+			const n1 = mx_noise_float( vec3( run.mul( 3.2 ).sub( speed.mul( 3.2 ) ), across.mul( 7 ), time.mul( 0.6 ) ) );
+			const n2 = mx_noise_float( vec3( run.mul( 7 ).sub( speed.mul( 6 ) ), across.mul( 13 ).add( 4 ), time.mul( 0.9 ) ) );
+			slope = dir.mul( n1.mul( 0.3 ).add( n2.mul( 0.16 ) ) ).add( vec2( dir.y.negate(), dir.x ).mul( n2.mul( 0.2 ).sub( n1.mul( 0.12 ) ) ) ).div( calm );
+			foam = smoothstep( 0.05, 0.5, n2.add( n1.mul( 0.6 ) ).add( steep.mul( 0.4 ) ) ).mul( smoothstep( 0.2, 0.8, steep ) ).mul( 0.55 );
+		} else {
+			const t = time.mul( U.windSpeed );
+			for ( const [ a, k, sp, amp ] of [ [ 0.35, 4.1, 1.5, 0.013 ], [ 1.7, 6.7, 1.9, 0.012 ], [ - 0.8, 11.3, 2.6, 0.012 ], [ 2.6, 19.7, 3.4, 0.011 ], [ 0.9, 31.1, 4.6, 0.01 ] ] )
+				slope = slope.add( vec2( Math.cos( a ), Math.sin( a ) ).mul( cos( p.x.mul( Math.cos( a ) * k ).add( p.y.mul( Math.sin( a ) * k ) ).add( t.mul( sp ) ).add( k ) ).mul( amp ) ) );
+			// Windflecken: hier kräuselt es sich, daneben ist es glatt
+			const patch = LOW ? sin( p.x.mul( 1.3 ).add( t.mul( 0.4 ) ) ).mul( sin( p.y.mul( 1.7 ).sub( t.mul( 0.3 ) ) ) ).mul( 0.5 ).add( 0.6 ) : mx_noise_float( vec3( p.mul( 0.7 ).sub( U.windDir.mul( t.mul( 0.25 ) ) ), t.mul( 0.12 ) ) ).add( 0.6 );
+			slope = slope.mul( max( patch, 0.15 ) ).mul( U.windStrength.mul( 0.8 ).add( 0.35 ) ).div( calm );
+			for ( const r of rings ) {
+				const d = p.sub( r.xy ), l = max( d.length(), 0.001 ), age = clock.sub( r.z ), x = l.sub( age.mul( 0.42 ) );
+				slope = slope.add( d.div( l ).mul( sin( x.mul( 42 ) ).mul( x.mul( x ).mul( - 38 ).exp() ).mul( age.mul( - 0.75 ).exp() ).mul( smoothstep( 0.0, 0.08, age ) ).mul( r.w ).mul( 0.17 ) ) );
+			}
+		}
+		const N = normalize( vec3( slope.x.negate(), 1, slope.y.negate() ) );
+		const facing = max( dot( view.negate(), N ), 0 );
+		const R0 = view.sub( N.mul( dot( view, N ).mul( 2 ) ) ), R = normalize( vec3( R0.x, max( R0.y, 0.015 ), R0.z ) );
+		const fresnel = pow( facing.oneMinus(), 4 ).mul( 0.95 ).add( 0.045 );
+
+		// gespiegelter Himmel
+		let refl = mix( U.skyLow, U.skyUp, pow( R.y, 0.55 ) );
+		if ( ! brook ) refl = refl.add( vec3( 0.75, 0.82, 1 ).mul( smoothstep( 0.9955, 1, mx_cell_noise_float( R.mul( 260 ) ) ).mul( smoothstep( 0.15, 0.4, R.y ) ).mul( U.night ).mul( 0.5 ) ) );
+		const lit = max( dot( R, U.sunDir ), 0 );
+		const glint = pow( lit, 900 ).mul( 9 ).add( pow( lit, 90 ).mul( 0.5 ) ).add( pow( lit, 14 ).mul( 0.07 ) );
+		// Bäume: Strahl trifft einen Zylinder um den Teich
+		const flat = max( R.xz.length(), 0.001 );
+		let hit = R.xz, up = R.y.div( flat );
+		if ( ! brook ) {
+			const o = p.sub( vec2( POND.x, POND.z ) ), d = R.xz.div( flat ), b = dot( o, d ), RAD = 13;
+			const s = max( b.mul( b ).sub( dot( o, o ) ).add( RAD * RAD ), 0 ).sqrt().sub( b );
+			hit = o.add( d.mul( s ) ); up = up.mul( s ).div( RAD );
+		}
+		const pan = texture( panorama, vec2( atan( hit.y, hit.x ).div( 6.2832 ).add( 0.5 ), up.div( PAN_H ).clamp( 0.002, 0.998 ) ) );
+		const tree = pan.b.mul( smoothstep( PAN_H * 0.9, PAN_H, up ).oneMinus() ).mul( brook ? 0.8 : 1 );
+		const treeC = mix( vec3( 0.036, 0.058, 0.02 ).mul( pan.r.mul( 1.7 ).add( 0.1 ) ).mul( U.ambient ), U.fogColor, pan.g.mul( pan.g ).mul( 0.4 ) );
+		refl = mix( refl.add( U.sunColor.mul( glint ) ), treeC, tree );
+		// Feuerschein
+		const toFire = normalize( vec3( FIRE.x, 0.45, FIRE.z ).sub( positionWorld ) );
+		refl = refl.add( vec3( 1, 0.36, 0.09 ).mul( pow( max( dot( R, toFire ), 0 ), 260 ).mul( U.fireGlow ).mul( 1.6 ) ) );
+
+		// Wasser selbst: klar am Rand, moorig-grün in der Tiefe
+		const deep = depth.mul( brook ? - 2.2 : - 3.4 ).exp().oneMinus().mul( 0.94 );
+		const body = mix( vec3( 0.05, 0.045, 0.02 ), vec3( 0.0075, 0.014, 0.008 ), deep ).mul( mix( vec3( dot( U.ambient, vec3( 0.33 ) ) ), U.ambient, 0.35 ) );
+		const under = deep.mul( fresnel.oneMinus() ), alpha = fresnel.add( under );
+		const col = refl.mul( fresnel ).add( body.mul( under ) ).div( alpha );
+		m.colorNode = mix( col, vec3( 0.42, 0.46, 0.46 ).mul( U.ambient ), foam );
+		m.opacityNode = max( alpha, foam ).mul( smoothstep( 0.0, 0.025, depth ) ).mul( brook ? attribute( 'aEnd', 'float' ) : float( 1 ) ).clamp( 0, 1 );
+		return m;
+	}
+
+	// --- Wasserflächen
+	{
+		const RN = LOW ? 14 : 24, AN = LOW ? 60 : 96, P = [], D = [], I = [];
+		for ( let r = 0; r <= RN; r ++ ) for ( let a = 0; a <= AN; a ++ ) {
+			const w = a / AN * 6.28319, l = ( pondRadius( w ) + 0.3 ) * Math.pow( r / RN, 0.7 ), x = POND.x + Math.cos( w ) * l, z = POND.z + Math.sin( w ) * l;
+			P.push( x, WL, z ); D.push( WL - terrainHeight( x, z ) );
+			if ( r < RN && a < AN ) { const i = r * ( AN + 1 ) + a, j = i + AN + 1; I.push( i, i + 1, j, i + 1, j + 1, j ); }
+		}
+		const g = new THREE.BufferGeometry();
+		g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) );
+		g.setAttribute( 'aDepth', new THREE.Float32BufferAttribute( D, 1 ) );
+		g.setIndex( I );
+		const m = new THREE.Mesh( g, waterMaterial( false ) );
+		m.renderOrder = 6;
+		scene.add( m );
+	}
+	{
+		const P = [], D = [], F = [], S = [], E = [], I = [], A = 8;
+		let run = 0, rows = 0;
+		for ( let i = 0; i < BROOK.length - 1; i ++ ) {
+			const b = BROOK[ i ], n = BROOK[ i + 1 ], dx = n.x - b.x, dz = n.z - b.z, L = Math.hypot( dx, dz ), ux = dx / L, uz = dz / L;
+			const steep = Math.min( 1, ( b.y - n.y ) / L * 1.5 ), end = THREE.MathUtils.smoothstep( pondDist( b.x, b.z ), - 0.55, 0.05 );
+			if ( end <= 0 && rows ) { E.fill( 0, E.length - A - 1 ); break; }
+			for ( let k = 0; k <= A; k ++ ) {
+				const o = ( k / A * 2 - 1 ) * ( b.w + 0.22 ), x = b.x - uz * o, z = b.z + ux * o;
+				P.push( x, b.y + 0.004, z ); D.push( b.y - terrainHeight( x, z ) ); F.push( run, o, ux, uz ); S.push( steep ); E.push( end );
+				if ( rows && k < A ) { const c = rows * ( A + 1 ) + k, a = c - A - 1; I.push( a, c, a + 1, a + 1, c, c + 1 ); }
+			}
+			run += L; rows ++;
+		}
+		const g = new THREE.BufferGeometry();
+		for ( const [ n, a, s ] of [ [ 'position', P, 3 ], [ 'aDepth', D, 1 ], [ 'aFlow', F, 4 ], [ 'aSteep', S, 1 ], [ 'aEnd', E, 1 ] ] ) g.setAttribute( n, new THREE.Float32BufferAttribute( a, s ) );
+		g.setIndex( I );
+		const mat = waterMaterial( true );
+		mat.side = THREE.DoubleSide;
+		const m = new THREE.Mesh( g, mat );
+		m.renderOrder = 7;
+		scene.add( m );
+	}
+
+	// --- Ufer- und Bachsteine
+	{
+		const parts = [];
+		const put = ( x, z, s, sink ) => parts.push( rockGeo( 50 + parts.length, LOW ? 2 : 4 ).scale( s * q( 0.9, 1.4 ), s * q( 0.55, 0.85 ), s * q( 0.9, 1.2 ) ).rotateY( q( 0, 6 ) ).translate( x, terrainHeight( x, z ) + s * sink, z ) );
+		for ( let i = 0; i < 34; i ++ ) {
+			const a = q( 0, 6.283 ), l = pondRadius( a ) + q( - 0.25, 0.3 ), x = POND.x + Math.cos( a ) * l, z = POND.z + Math.sin( a ) * l;
+			if ( ! onDock( x, z, 0.35 ) ) put( x, z, q( 0.07, 0.24 ), 0.15 );
+		}
+		for ( let i = 2; i < BROOK.length - 6; i ++ ) {
+			const b = BROOK[ i ], n = BROOK[ i + 1 ], L = Math.hypot( n.x - b.x, n.z - b.z ), ux = ( n.x - b.x ) / L, uz = ( n.z - b.z ) / L, fall = ( b.y - n.y ) / L > 0.25;
+			for ( let k = 0; k < ( fall ? 3 : q0() < 0.55 ? 1 : 0 ); k ++ ) {
+				const o = fall ? q( - 0.55, 0.55 ) : ( q0() < 0.5 ? - 1 : 1 ) * ( b.w + q( - 0.08, 0.2 ) );
+				put( b.x - uz * o, b.z + ux * o, fall ? q( 0.07, 0.15 ) : q( 0.06, 0.2 ), 0.1 );
+			}
+		}
+		const b0 = BROOK[ 0 ];
+		for ( const [ dx, dz, s ] of [ [ 0.7, - 0.1, 0.62 ], [ 0.1, - 0.75, 0.45 ], [ 0.2, 0.75, 0.5 ], [ 1.1, 0.7, 0.35 ] ] ) put( b0.x + dx, b0.z + dz, s, 0.3 ); // Quelle
+		const m = new THREE.Mesh( mergeGeometries( parts ), rockMat );
+		m.castShadow = ! LOW; m.receiveShadow = true;
+		scene.add( m );
+	}
+
+	// --- Schilf und Rohrkolben
+	const inletA = Math.atan2( BROOK.at( - 4 ).z - POND.z, BROOK.at( - 4 ).x - POND.x ), dockA = Math.atan2( - DOCK.dz, - DOCK.dx );
+	const angDiff = ( a, b ) => Math.abs( Math.atan2( Math.sin( a - b ), Math.cos( a - b ) ) );
+	{
+		const P = [], C = [], W = [];
+		const v = ( x, y, z, col, cx, cz, k ) => { P.push( x, y, z ); C.push( ...col ); W.push( cx, cz, k ); };
+		const blade = ( x, z, y0, h, w, rot, lean, col ) => {
+			const c = Math.cos( rot ), s = Math.sin( rot ), N = 4; let prev = null;
+			for ( let i = 0; i <= N; i ++ ) {
+				const t = i / N, hw = w * ( 1 - t * t * 0.95 ), off = lean * t * t * h, y = y0 + h * t * ( 1 - lean * 0.3 * t ), k = [ 0.35 + 0.65 * t, 0.35 + 0.65 * t, 0.35 + 0.65 * t ].map( ( f, j ) => f * col[ j ] );
+				const row = [ [ x - c * hw - s * off, y, z - s * hw + c * off, k ], [ x + c * hw - s * off, y, z + s * hw + c * off, k ] ];
+				if ( prev ) for ( const e of [ prev[ 0 ], prev[ 1 ], row[ 0 ], prev[ 1 ], row[ 1 ], row[ 0 ] ] ) v( e[ 0 ], e[ 1 ], e[ 2 ], e[ 3 ], x, z, ( e[ 1 ] - y0 ) / 1.4 );
+				prev = row;
+			}
+		};
+		const lookA = dockA + Math.PI;
+		for ( let c = 0, tries = 0; c < ( LOW ? 26 : 44 ) && tries < 900; tries ++ ) {
+			const a = q( 0, 6.283 ), da = angDiff( a, dockA );
+			if ( da < 0.62 || angDiff( a, inletA ) < 0.3 || ( angDiff( a, lookA ) < 0.55 && q0() < 0.75 ) ) continue;
+			c ++;
+			const l = pondRadius( a ) + q( - 0.42, 0.08 ), cx = POND.x + Math.cos( a ) * l, cz = POND.z + Math.sin( a ) * l, big = q( 0.7, 1.15 ) * ( da < 1.1 ? 0.65 : 1 );
+			for ( let i = 0; i < ( LOW ? 11 : 17 ); i ++ ) {
+				const x = cx + q( - 0.2, 0.2 ), z = cz + q( - 0.2, 0.2 ), dry = q0() < 0.16, f = q( 0.75, 1.15 );
+				blade( x, z, terrainHeight( x, z ) - 0.02, big * q( 0.75, 1.4 ), q( 0.006, 0.0105 ), q( 0, 6.283 ), q( 0.08, 0.42 ), ( dry ? [ 0.3, 0.24, 0.11 ] : [ 0.11, 0.2, 0.045 ] ).map( n => n * f ) );
+			}
+			for ( let i = 0; i < 1 + q0() * 2.4; i ++ ) { // Rohrkolben
+				const x = cx + q( - 0.15, 0.15 ), z = cz + q( - 0.15, 0.15 ), y0 = terrainHeight( x, z ), h = big * q( 1.25, 1.6 );
+				for ( const [ g, col ] of [ [ new THREE.CylinderGeometry( 0.0032, 0.0045, h, 5, 3 ).translate( 0, h / 2, 0 ), [ 0.13, 0.19, 0.06 ] ], [ new THREE.CapsuleGeometry( 0.0135, 0.12, 3, 8 ).translate( 0, h - 0.13, 0 ), [ 0.065, 0.034, 0.017 ] ] ] ) {
+					const n = g.toNonIndexed().attributes.position;
+					for ( let k = 0; k < n.count; k ++ ) v( x + n.getX( k ), y0 + n.getY( k ), z + n.getZ( k ), col, x, z, n.getY( k ) / 1.4 );
+				}
+			}
+		}
+		const g = new THREE.BufferGeometry();
+		g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) );
+		g.setAttribute( 'color', new THREE.Float32BufferAttribute( C, 3 ) );
+		g.setAttribute( 'aWind', new THREE.Float32BufferAttribute( W, 3 ) );
+		const mat = new THREE.MeshStandardNodeMaterial( { vertexColors: true, roughness: 0.75, side: THREE.DoubleSide } );
+		const aw = attribute( 'aWind', 'vec3' ), bend = aw.z.mul( aw.z ).mul( windAt( aw.xy, 2.1 ) ).mul( 0.2 );
+		mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ), bend.mul( bend ).mul( - 0.4 ), U.windDir.y.mul( bend ) ) );
+		mat.normalNode = transformNormalToView( vec3( 0, 1, 0 ) );
+		const back = pow( max( dot( normalize( positionWorld.sub( cameraPosition ) ), U.sunDir ), 0 ), 5 );
+		mat.emissiveNode = attribute( 'color', 'vec3' ).mul( U.sunColor ).mul( back.mul( U.translucency ).mul( 1.4 ) );
+		const m = new THREE.Mesh( g, mat );
+		m.receiveShadow = true; m.castShadow = ! LOW;
+		scene.add( m );
+	}
+
+	// --- Seerosen: Blätter mit Kerbe, einige Blüten
+	const pads = [];
+	{
+		const P = [], C = [], I = [], add = ( x, y, z, c ) => { P.push( x, y, z ); C.push( ...c ); return P.length / 3 - 1; };
+		for ( let tries = 0; pads.length < ( LOW ? 30 : 42 ) && tries < 1500; tries ++ ) {
+			const a = q( 0, 6.283 ), l = pondRadius( a ) * Math.sqrt( q( 0.06, 0.86 ) ), x = POND.x + Math.cos( a ) * l, z = POND.z + Math.sin( a ) * l, r = q( 0.1, 0.2 );
+			if ( pondDist( x, z ) > - r - 0.12 || onDock( x, z, r + 0.06 ) || angDiff( a, inletA ) < 0.42 && l > 1.4 ) continue;
+			// Gruppen statt Gleichverteilung: vor dem Steg bleibt eine freie Spiegelfläche
+			if ( Math.sin( x * 1.9 + 0.7 ) * Math.sin( z * 2.3 + x * 0.5 ) < - 0.02 || pads.some( o => Math.hypot( o.x - x, o.z - z ) < ( o.r + r ) * 0.96 ) ) continue;
+			pads.push( { x, z, r } );
+			const rot = q( 0, 6.283 ), tint = q( 0.75, 1.2 ), red = q0() < 0.2 ? 1 : 0, N = 26;
+			const col = k => [ ( 0.055 + 0.05 * red ) * tint * k, ( 0.14 - 0.05 * red ) * tint * k, 0.03 * tint * k ];
+			const mid = add( x, WL + 0.012, z, col( 1.35 ) );
+			let p1 = - 1, p2 = - 1;
+			for ( let i = 0; i <= N; i ++ ) {
+				const w = rot + 0.16 + i / N * ( 6.283 - 0.32 ), vein = i % 2 ? 1 : 0.82, rr0 = r * ( 1 + 0.02 * Math.sin( w * 7 ) );
+				const i1 = add( x + Math.cos( w ) * rr0 * 0.62, WL + 0.012, z + Math.sin( w ) * rr0 * 0.62, col( vein ) );
+				const i2 = add( x + Math.cos( w ) * rr0, WL + 0.014 + 0.006 * ( r / 0.2 ), z + Math.sin( w ) * rr0, col( 0.8 * vein ) );
+				if ( i ) I.push( mid, i1, p1, p1, i1, p2, i1, i2, p2 );
+				p1 = i1; p2 = i2;
+			}
+		}
+		for ( const p of pads.filter( ( _, i ) => i % 4 === 1 ) ) {
+			const w = q( 0, 6.283 ), cx = p.x + Math.cos( w ) * ( p.r + 0.03 ), cz = p.z + Math.sin( w ) * ( p.r + 0.03 ), pink = q0() < 0.45, s = q( 0.85, 1.2 );
+			if ( onDock( cx, cz, 0.08 ) || pondDist( cx, cz ) > - 0.1 ) continue;
+			p.flower = true;
+			for ( const [ n, len, lift, wid ] of [ [ 9, 0.062, 0.018, 0.017 ], [ 8, 0.052, 0.034, 0.015 ], [ 6, 0.036, 0.042, 0.012 ] ] ) for ( let i = 0; i < n; i ++ ) {
+				const b = i / n * 6.283 + len * 40, c = Math.cos( b ), d = Math.sin( b ), at = ( o, side, y ) => [ cx + ( c * o - d * side ) * s, WL + 0.012 + y * s, cz + ( d * o + c * side ) * s ];
+				const tip = pink ? [ 0.75, 0.32, 0.45 ] : [ 0.82, 0.82, 0.76 ], base = pink ? [ 0.8, 0.6, 0.62 ] : [ 0.8, 0.8, 0.66 ];
+				const A = add( ...at( 0.004, 0, 0.004 ), base ), B = add( ...at( len * 0.6, - wid, lift * 0.55 ), base ), D = add( ...at( len * 0.6, wid, lift * 0.55 ), base ), E = add( ...at( len, 0, lift ), tip );
+				I.push( A, D, B, B, D, E );
+			}
+			const top = add( cx, WL + 0.012 + 0.022 * s, cz, [ 0.85, 0.6, 0.06 ] ); let f0 = null, last = null;
+			for ( let i = 0; i <= 10; i ++ ) { const b = i / 10 * 6.283, e = add( cx + Math.cos( b ) * 0.012 * s, WL + 0.012 + 0.017 * s, cz + Math.sin( b ) * 0.012 * s, [ 0.8, 0.45, 0.03 ] ); if ( last !== null ) I.push( top, e, last ); f0 ??= e; last = e; }
+		}
+		const g = new THREE.BufferGeometry();
+		g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) );
+		g.setAttribute( 'color', new THREE.Float32BufferAttribute( C, 3 ) );
+		g.setIndex( I );
+		const mat = new THREE.MeshStandardNodeMaterial( { vertexColors: true, roughness: 0.38, side: THREE.DoubleSide } );
+		mat.positionNode = positionLocal.add( vec3( 0, sin( time.mul( 0.9 ).add( positionLocal.x.mul( 1.6 ) ).add( positionLocal.z.mul( 2.1 ) ) ).mul( 0.0025 ), 0 ) );
+		mat.normalNode = transformNormalToView( vec3( 0, 1, 0 ) );
+		const m = new THREE.Mesh( g, mat );
+		m.receiveShadow = true;
+		scene.add( m );
+	}
+
+	// --- Steg aus verwitterten Brettern
+	{
+		const parts = [], n = 15, bw = DOCK.len / n;
+		const box = ( w, h, l, x, y, z, ry = 0, tone = 1 ) => { const g = new THREE.BoxGeometry( w, h, l ).rotateY( ry ).translate( x, y, z ); g.setAttribute( 'aTone', new THREE.Float32BufferAttribute( new Float32Array( g.attributes.position.count ).fill( tone ), 1 ) ); parts.push( g ); };
+		for ( let i = 0; i < n; i ++ ) box( DOCK.half * 2 + q( - 0.05, 0.05 ), 0.034, bw - 0.014, q( - 0.02, 0.02 ), - 0.017 + q( - 0.003, 0.003 ), ( i + 0.5 ) * bw, q( - 0.012, 0.012 ), q( 0.72, 1.2 ) );
+		for ( const s of [ - 1, 1 ] ) box( 0.07, 0.1, DOCK.len - 0.1, s * ( DOCK.half - 0.16 ), - 0.085, DOCK.len / 2, 0, 0.7 );
+		for ( const l of [ 0.5, DOCK.len - 0.14 ] ) for ( const s of [ - 1, 1 ] ) {
+			const h = l > 1 ? 1.25 : 0.7, tall = l > 1 ? 0.13 : - 0.05; // vordere Pfosten ragen heraus
+			const g = new THREE.CylinderGeometry( 0.05, 0.056, h, 10 ).translate( s * ( DOCK.half + 0.035 ), tall - h / 2, l );
+			g.setAttribute( 'aTone', new THREE.Float32BufferAttribute( new Float32Array( g.attributes.position.count ).fill( 0.8 ), 1 ) );
+			parts.push( g );
+		}
+		const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.92 } );
+		const l = positionGeometry, grain = mx_noise_float( vec3( l.x.mul( 3 ), l.y.mul( 40 ), l.z.mul( 85 ) ) ).mul( 0.5 ).add( 0.5 ), blot = mx_noise_float( l.mul( 4 ) ).mul( 0.5 ).add( 0.5 );
+		const wet = smoothstep( WL - 0.02, WL + 0.12, positionWorld.y );
+		mat.colorNode = mix( vec3( 0.085, 0.066, 0.046 ), vec3( 0.27, 0.235, 0.185 ), grain.mul( 0.7 ).add( blot.mul( 0.3 ) ) ).mul( attribute( 'aTone', 'float' ) ).mul( wet.mul( 0.65 ).add( 0.35 ) );
+		const m = new THREE.Mesh( mergeGeometries( parts ), mat );
+		m.position.set( DOCK.x, DOCK.y, DOCK.z );
+		m.rotation.y = Math.atan2( DOCK.dx, DOCK.dz ); // lokale z-Achse zeigt aufs Wasser
+		m.castShadow = m.receiveShadow = true;
+		scene.add( m );
+	}
+	return { pads, ring, clock, angDiff };
+} )();
+
+// ---------------------------------------------------------------------------
+// Frösche: sitzen auf Seerosenblättern und am Ufer, quaken abends im Chor (Schallblasen!),
+// hüpfen manchmal um und springen ins Wasser, wenn man ihnen zu nahe kommt.
+// ---------------------------------------------------------------------------
+
+const frogs = ( () => {
+	const F = 1.45; // etwas größer als in echt (dann rund 10 cm), sonst übersieht man sie
+	const paint = ( g, col ) => { // Farbe je Eckpunkt
+		g = g.index ? g.toNonIndexed() : g;
+		g.deleteAttribute( 'uv' );
+		const p = g.attributes.position, c = new Float32Array( p.count * 3 );
+		for ( let i = 0; i < p.count; i ++ ) c.set( typeof col === 'function' ? col( p.getX( i ), p.getY( i ), p.getZ( i ) ) : col, i * 3 );
+		g.setAttribute( 'color', new THREE.BufferAttribute( c, 3 ) );
+		return g;
+	};
+	const LEG = [ 0.11, 0.225, 0.033 ], GREEN = [ 0.13, 0.27, 0.035 ], DARK = [ 0.09, 0.17, 0.03 ], BELLY = [ 0.5, 0.5, 0.33 ];
+	const ball = ( r, x, y, z, w = 9, h = 7 ) => new THREE.SphereGeometry( r, w, h ).translate( x, y, z );
+	function frogGeo( leap ) {
+		const parts = [], body = new THREE.SphereGeometry( 1, 20, 14 ), p = body.attributes.position; // Blick nach –z
+		for ( let i = 0; i < p.count; i ++ ) {
+			let x = p.getX( i ), y = p.getY( i ), z = p.getZ( i );
+			const front = Math.max( 0, - z ), wide = 1 - 0.28 * front * front + 0.1 * Math.max( 0, z );
+			y *= y < 0 ? 0.75 : 1 - 0.38 * front * front;
+			p.setXYZ( i, x * 0.021 * wide, y * 0.0165, z * 0.034 );
+		}
+		body.rotateX( leap ? 0.12 : 0.42 ).translate( 0, leap ? 0.018 : 0.021, 0 );
+		body.computeVertexNormals();
+		parts.push( paint( body, ( x, y, z ) => { const k = THREE.MathUtils.smoothstep( y - ( leap ? 0.018 : 0.02 - z * 0.42 ), - 0.007, 0.001 ), stripe = Math.abs( x ) < 0.0022 && k > 0.9 ? 0.55 : 0; return GREEN.map( ( g, i ) => BELLY[ i ] + ( g + ( [ 0.42, 0.5, 0.12 ][ i ] - g ) * stripe - BELLY[ i ] ) * k ); } ) );
+		for ( const s of [ - 1, 1 ] ) {
+			const ey = leap ? 0.032 : 0.0425, ez = leap ? - 0.021 : - 0.0175;
+			parts.push( paint( ball( 0.0068, s * 0.0102, ey - 0.0022, ez + 0.0022 ), GREEN ) );
+			parts.push( paint( ball( 0.0062, s * 0.0134, ey, ez - 0.0006, 14, 10 ), ( x, y, z ) => Math.abs( y - ey ) < 0.0016 && Math.abs( z - ez + 0.001 ) < 0.0042 && s * x > 0.0152 ? [ 0.004, 0.004, 0.004 ] : [ 0.5, 0.34, 0.05 ] ) );
+			const chain = leap ? [ [ [ 0.016, 0.016, 0.022, 0.0085 ], [ 0.026, 0.012, 0.046, 0.0062 ], [ 0.02, 0.008, 0.078, 0.004 ], [ 0.024, 0.005, 0.104, 0.0026 ] ], [ [ 0.015, 0.012, - 0.018, 0.0055 ], [ 0.021, 0.004, - 0.004, 0.004 ], [ 0.018, 0.002, 0.012, 0.0028 ] ] ]
+				: [ [ [ 0.015, 0.013, 0.021, 0.0095 ], [ 0.035, 0.0165, - 0.003, 0.0068 ], [ 0.0275, 0.005, 0.03, 0.0045 ], [ 0.044, 0.0025, 0.008, 0.0028 ] ], [ [ 0.016, 0.02, - 0.018, 0.006 ], [ 0.0265, 0.011, - 0.013, 0.0042 ], [ 0.021, 0.0015, - 0.027, 0.003 ] ] ];
+			for ( const c of chain ) {
+				const pt = c.map( ( [ x, y, z ] ) => V3( s * x, y, z ) );
+				for ( let i = 0; i < c.length; i ++ ) {
+					parts.push( paint( ball( c[ i ][ 3 ], pt[ i ].x, pt[ i ].y, pt[ i ].z ), LEG ) );
+					if ( i ) parts.push( paint( limbGeo( pt[ i - 1 ], pt[ i ], c[ i - 1 ][ 3 ] * 0.97, c[ i ][ 3 ] * 0.97 ), LEG ) );
+				}
+				const e = pt.at( - 1 ), dir = e.clone().sub( pt.at( - 2 ) ).setY( 0 ).normalize(); // Zehen
+				for ( const w of [ - 0.6, - 0.2, 0.2, 0.6 ] ) parts.push( paint( limbGeo( e, e.clone().add( dir.clone().applyAxisAngle( V3( 0, 1, 0 ), w ).multiplyScalar( c.length > 3 ? 0.017 : 0.0095 ) ).setY( Math.max( 0.0006, e.y - 0.0015 ) ), 0.0014, 0.0008 ), DARK ) );
+			}
+		}
+		return mergeGeometries( parts ).scale( F, F, F );
+	}
+	const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.32 } );
+	const spots = smoothstep( 0.6, 0.68, mx_noise_float( positionGeometry.mul( 95 ) ).mul( 0.5 ).add( 0.5 ) );
+	mat.colorNode = attribute( 'color', 'vec3' ).mul( mix( float( 1 ), float( 0.35 ), spots.mul( smoothstep( 0.012, 0.03, positionGeometry.y ) ).mul( smoothstep( 0.1, 0.2, attribute( 'color', 'vec3' ).g ) ).mul( smoothstep( 0.3, 0.42, attribute( 'color', 'vec3' ).r ).oneMinus() ) ) );
+	const sit = frogGeo( false ), leapG = frogGeo( true );
+	const sacMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.25, color: new THREE.Color( 0.4, 0.4, 0.31 ) } );
+	const sacGeo = new THREE.SphereGeometry( 0.0098 * F, 14, 10 );
+
+	// Plätze: große Blätter in der Nähe des Stegs und des freien Wassers, dazu zwei Uferstellen
+	const homes = pond.pads.filter( p => p.r > 0.135 && ! p.flower ).map( p => ( { x: p.x, z: p.z, y: POND.level + 0.014, free: true } ) );
+	const tipX = DOCK.x + DOCK.dx * DOCK.len, tipZ = DOCK.z + DOCK.dz * DOCK.len;
+	homes.sort( ( a, b ) => Math.hypot( a.x - tipX, a.z - tipZ ) - Math.hypot( b.x - tipX, b.z - tipZ ) );
+	const list = [], N = Math.min( LOW ? 5 : 6, homes.length - 1 ), rnd = ( a, b ) => a + Math.random() * ( b - a );
+	const audio = { croak: null, splash: null };
+	const facing = h => Math.atan2( - ( POND.x + rnd( - 1.5, 1.5 ) - h.x ), - ( POND.z + rnd( - 1.5, 1.5 ) - h.z ) );
+	for ( let i = 0; i < N; i ++ ) {
+		const home = homes[ i === 0 ? 0 : Math.min( homes.length - 1, Math.round( i * ( homes.length - 1 ) / N ) ) ];
+		if ( ! home.free ) continue;
+		home.free = false;
+		const group = new THREE.Group(), body = new THREE.Mesh( sit, mat ), jump = new THREE.Mesh( leapG, mat ), sacs = [ - 1, 1 ].map( s => { const m = new THREE.Mesh( sacGeo, sacMat ); m.position.set( s * 0.0165 * F, 0.0265 * F, - 0.0225 * F ); return m; } );
+		for ( const m of [ body, jump ] ) { m.castShadow = ! LOW; m.receiveShadow = true; }
+		jump.visible = false;
+		group.add( body, jump, ...sacs );
+		group.position.set( home.x, home.y, home.z );
+		group.rotation.y = facing( home );
+		group.scale.setScalar( rnd( 0.8, 1.15 ) );
+		scene.add( group );
+		list.push( { group, body, jump, sacs, home, state: 'sit', t: 0, next: rnd( 8, 50 ), call: null, callAt: rnd( 1, 8 ), breath: rnd( 0, 9 ), voice: rnd( 0.88, 1.14 ), id: i } );
+	}
+
+	const from = new THREE.Vector3(), to = new THREE.Vector3();
+	function hop( f, x, y, z, high, then ) {
+		f.state = 'hop'; f.t = 0; f.from = f.group.position.clone(); f.to = new THREE.Vector3( x, y, z ); f.high = high; f.then = then;
+		f.dur = 0.34 + 0.12 * f.from.distanceTo( f.to );
+		f.group.rotation.y = Math.atan2( - ( x - f.from.x ), - ( z - f.from.z ) );
+		f.call = null; f.group.visible = true;
+	}
+	function plunge( f, power = 1 ) { // Platsch: weg ist er
+		const { x, z } = f.group.position;
+		pond.ring( x, z, power );
+		audio.splash?.( f, power );
+		f.state = 'under'; f.group.visible = false; f.t = rnd( 14, 38 );
+		f.home.free = true;
+	}
+	function flee( f ) { // auf das Wasser, möglichst weg vom Betrachter
+		const p = f.group.position, a = Math.atan2( p.z - eye.z, p.x - eye.x );
+		for ( let k = 0; k < 9; k ++ ) {
+			const w = a + ( k % 2 ? 1 : - 1 ) * k * 0.35, x = p.x + Math.cos( w ) * 0.55, z = p.z + Math.sin( w ) * 0.55;
+			if ( pondDist( x, z ) < - 0.25 && ! onDock( x, z, 0.12 ) || k === 8 ) { hop( f, x, POND.level - 0.05, z, 0.2, () => plunge( f, 1.2 ) ); return; }
+		}
+	}
+	const eye = new THREE.Vector3();
+	let chorus = false, chorusT = 3;
+	function update( dt ) {
+		pond.clock.value += dt;
+		eye.setFromMatrixPosition( inVR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld );
+		// Chor: einer fängt an, die anderen fallen ein, dann ist wieder Ruhe
+		const dusk = 1 - THREE.MathUtils.smoothstep( params.sunElevation, - 4, 9 ), many = params.frogs;
+		if ( ( chorusT -= dt ) < 0 ) { chorus = ! chorus; chorusT = chorus ? rnd( 9, 20 ) * many : rnd( 14, 32 ) / ( many * many ) * ( 1 + 1.6 * ( 1 - dusk ) ); if ( chorus ) for ( const f of list ) f.callAt = rnd( 0, 5 ); }
+		// ab und zu berührt ein Insekt das Wasser
+		if ( Math.random() < dt * 0.22 ) { const a = rnd( 0, 6.28 ), l = pondRadius( a ) * Math.sqrt( Math.random() ) * 0.85; pond.ring( POND.x + Math.cos( a ) * l, POND.z + Math.sin( a ) * l, 0.3 ); }
+
+		for ( const f of list ) {
+			f.t += f.state === 'under' ? - dt : dt;
+			if ( f.state === 'hop' ) {
+				const k = Math.min( 1, f.t / f.dur );
+				f.group.position.lerpVectors( f.from, f.to, k );
+				f.group.position.y += 4 * f.high * k * ( 1 - k );
+				f.group.rotation.x = 0.7 * ( 1 - 2 * k );
+				f.body.visible = k < 0.06 || k > 0.95; f.jump.visible = ! f.body.visible;
+				if ( k === 1 ) { f.group.rotation.x = 0; f.jump.visible = false; f.body.visible = true; f.state = 'sit'; f.t = 0; f.next = rnd( 25, 80 ); f.then?.(); }
+				continue;
+			}
+			if ( f.state === 'under' ) {
+				if ( f.t > 0 ) continue;
+				const free = homes.filter( h => h.free && Math.hypot( h.x - eye.x, h.z - eye.z ) > 1.4 );
+				if ( ! free.length ) { f.t = 5; continue; }
+				const h = f.home = free[ Math.floor( Math.random() * free.length ) ], a = rnd( 0, 6.28 );
+				h.free = false;
+				f.group.position.set( h.x + Math.cos( a ) * 0.32, POND.level - 0.04, h.z + Math.sin( a ) * 0.32 );
+				pond.ring( f.group.position.x, f.group.position.z, 0.45 );
+				hop( f, h.x, h.y, h.z, 0.08 );
+				continue;
+			}
+			// sitzt: atmet, dreht sich ein wenig, quakt
+			const p = f.group.position, d = Math.hypot( p.x - eye.x, p.z - eye.z );
+			let near = d < ( rest ? 0.45 : 1.25 );
+			if ( inVR ) for ( const h of Object.values( hands ) ) if ( h.seen && h.tip.distanceTo( p ) < 0.22 ) near = true;
+			if ( near ) { flee( f ); continue; }
+			f.breath += dt;
+			f.body.scale.y = 1 + 0.022 * Math.sin( f.breath * 5.2 );
+			if ( f.t > f.next && ! f.call ) {
+				const free = homes.filter( h => h.free && Math.hypot( h.x - p.x, h.z - p.z ) < 1.1 && Math.hypot( h.x - eye.x, h.z - eye.z ) > 1.3 );
+				f.next = f.t + rnd( 20, 70 );
+				if ( Math.random() < 0.25 ) { flee( f ); continue; }
+				if ( free.length ) { const h = free[ Math.floor( Math.random() * free.length ) ]; f.home.free = true; h.free = false; f.home = h; hop( f, h.x, h.y, h.z, 0.17, () => pond.ring( h.x, h.z, 0.35 ) ); continue; }
+				f.group.rotation.y += rnd( - 0.8, 0.8 );
+			}
+			if ( ! f.call && chorus && ( f.callAt -= dt ) < 0 ) {
+				const v = Math.floor( Math.random() * FROG_CALLS.length ), vol = ( 0.3 + 0.7 * dusk );
+				f.call = { t: 0, n: FROG_CALLS[ v ][ 0 ], gap: FROG_CALLS[ v ][ 1 ] / f.voice, len: FROG_CALLS[ v ][ 2 ] / f.voice };
+				audio.croak?.( f, v, vol );
+				f.callAt = rnd( 1.2, 5 ) / many + f.call.n * f.call.gap;
+				if ( Math.random() < 0.3 ) pond.ring( p.x, p.z, 0.22 ); // das Quaken lässt das Wasser zittern
+			}
+			let puff = 0;
+			if ( f.call ) {
+				f.call.t += dt;
+				const i = Math.floor( f.call.t / f.call.gap ), x = ( f.call.t - i * f.call.gap ) / f.call.len;
+				if ( i >= f.call.n ) f.call = null; else puff = 0.35 + 0.65 * ( x < 1 ? Math.sin( Math.PI * Math.min( 1, x * 1.05 ) ) ** 0.6 : 0 );
+			}
+			f.puff = ( f.puff || 0 ) + ( puff - ( f.puff || 0 ) ) * Math.min( 1, dt * 28 );
+			for ( const [ i, m ] of f.sacs.entries() ) { m.visible = f.puff > 0.05; m.scale.setScalar( Math.max( 0.01, f.puff ) ); m.position.x = ( i ? 1 : - 1 ) * ( 0.012 + 0.0085 * f.puff ) * F; }
+		}
+	}
+	return { list, homes, update, audio, flee, startChorus() { chorus = false; chorusT = 1.2; } };
+} )();
+
+// ---------------------------------------------------------------------------
 // Ruheplätze: Picknickdecke mit Kissen, Sitzdecke auf dem Baumstamm, Hängematte
 // ---------------------------------------------------------------------------
 
@@ -1508,7 +2055,7 @@ const settings = {
 	grassShadows: false,
 	showShadowCam: false
 };
-const sound = { on: ! query.has( 'stumm' ), master: 0.8, wind: 0.5, birds: 0.8, crickets: 0.7, steps: 0.5, fire: 0.8, musicOn: ! query.has( 'ohnemusik' ), music: 0.5 };
+const sound = { on: ! query.has( 'stumm' ), master: 0.8, wind: 0.5, birds: 0.8, crickets: 0.7, steps: 0.5, fire: 0.8, water: 0.7, frogs: 0.7, musicOn: ! query.has( 'ohnemusik' ), music: 0.5 };
 
 let pipeline, bloomPass;
 
@@ -1596,7 +2143,7 @@ function onSessionStart() {
 	inVR = true;
 	lastVRHead.set( player.pos.x, 0, player.pos.z ); lastVRYaw = player.yaw;
 	// VR beginnt dort, wo die Spielfigur gerade steht, mit derselben Blickrichtung
-	rig.position.set( player.pos.x, terrainHeight( player.pos.x, player.pos.z ), player.pos.z );
+	rig.position.set( player.pos.x, walkHeight( player.pos.x, player.pos.z ), player.pos.z );
 	rig.rotation.set( 0, player.yaw, 0 );
 	pinchHand = - 1; closeScreenMenu();
 	if ( rest ) alignIn = 0.6; // saß man schon: Platz übernehmen, sobald die Kopfhaltung bekannt ist
@@ -1617,7 +2164,7 @@ function onSessionEnd() {
 	const head = rest ? rest.spot.exit : lastVRHead;
 	rest = null; vrLabel.visible = false; restChanged();
 	player.pos.set( head.x, 0, head.z );
-	player.y = terrainHeight( head.x, head.z );
+	player.y = walkHeight( head.x, head.z );
 	player.yaw = lastVRYaw;
 	rig.position.set( 0, 0, 0 );
 	rig.rotation.set( 0, 0, 0 );
@@ -1800,6 +2347,14 @@ function pushOutOfTrees( pos ) {
 		const t = len2 > 0 ? Math.max( 0, Math.min( 1, ( ( pos.x - o.ax ) * ex + ( pos.z - o.az ) * ez ) / len2 ) ) : 0;
 		pushOut( pos, o.ax + ex * t, o.az + ez * t, o.r );
 	}
+	const s = pondDist( pos.x, pos.z );
+	if ( s < 0.1 && ! onDock( pos.x, pos.z, - 0.1 ) ) { // nicht in den Teich: zurück auf den Steg oder ans Ufer, was näher ist
+		const dx = pos.x - DOCK.x, dz = pos.z - DOCK.z;
+		const u = THREE.MathUtils.clamp( dx * DOCK.dx + dz * DOCK.dz, 0.1, DOCK.len - 0.12 ), v = THREE.MathUtils.clamp( dz * DOCK.dx - dx * DOCK.dz, 0.12 - DOCK.half, DOCK.half - 0.12 );
+		const sx = DOCK.x + DOCK.dx * u - DOCK.dz * v, sz = DOCK.z + DOCK.dz * u + DOCK.dx * v;
+		if ( Math.hypot( sx - pos.x, sz - pos.z ) < 0.1 - s ) { pos.x = sx; pos.z = sz; }
+		else { const px = pos.x - POND.x, pz = pos.z - POND.z, l = Math.hypot( px, pz ) || 1, k = ( l + ( 0.1 - s ) / 0.92 ) / l; pos.x = POND.x + px * k; pos.z = POND.z + pz * k; }
+	}
 	const r = Math.hypot( pos.x, pos.z );
 	if ( r > 110 ) { pos.x *= 110 / r; pos.z *= 110 / r; }
 }
@@ -1857,7 +2412,7 @@ function vrLocomotion( dt ) {
 	pushOutOfTrees( p );
 	rig.position.x += p.x - hx;
 	rig.position.z += p.z - hz;
-	rig.position.y = terrainHeight( p.x, p.z );
+	rig.position.y = walkHeight( p.x, p.z );
 }
 
 // --- Egoperspektive am PC -------------------------------------------------
@@ -2011,7 +2566,7 @@ function desktopMove( dt ) {
 	player.pos.x = p.x; player.pos.z = p.z;
 
 	// Springen / Schwerkraft / Boden
-	const ground = terrainHeight( player.pos.x, player.pos.z );
+	const ground = walkHeight( player.pos.x, player.pos.z );
 	player.vy -= GRAVITY * dt;
 	player.y += player.vy * dt;
 	if ( player.y <= ground ) { player.y = ground; player.vy = 0; player.onGround = true; }
@@ -2023,7 +2578,7 @@ try { // Stand nach einem Wechsel der Grafikstufe wiederherstellen
 	sessionStorage.removeItem( 'waldlichtung-stand' );
 	if ( st ) {
 		params.time = st.time;
-		player.pos.set( st.x, 0, st.z ); player.y = terrainHeight( st.x, st.z );
+		player.pos.set( st.x, 0, st.z ); player.y = walkHeight( st.x, st.z );
 		player.yaw = st.yaw; player.pitch = st.pitch;
 	}
 } catch { /* kein gespeicherter Stand */ }
@@ -2046,6 +2601,12 @@ const SPOTS = ( () => {
 			liegen: { eye: at( BLANKET.x + 0.78 * bs, BLANKET.z + 0.78 * bc, 0.38 ), yaw: BLANKET.yaw, pitch: 0.8, lie: true } } },
 		stamm: { name: 'Baumstamm', aim: new THREE.Vector3( LOG_SEAT.x, LOG_SEAT.y + 0.4, LOG_SEAT.z ), exit: at( LOG_SEAT.x + 1.1 * Math.sin( 0.5 ), LOG_SEAT.z + 1.1 * Math.cos( 0.5 ), 0 ), poses: {
 			sitzen: { eye: new THREE.Vector3( LOG_SEAT.x + 0.1 * Math.sin( 0.5 ), LOG_SEAT.y + 1.16, LOG_SEAT.z + 0.1 * Math.cos( 0.5 ) ), yaw: logYaw, pitch: - 0.12 } } },
+		steg: ( () => {
+			const p = ( u, h ) => new THREE.Vector3( DOCK.x + DOCK.dx * u, DOCK.y + h, DOCK.z + DOCK.dz * u ), yaw = Math.atan2( - DOCK.dx, - DOCK.dz );
+			return { name: 'Steg am Teich', aim: p( DOCK.len * 0.6, 0.1 ), exit: p( 0.5, 0 ), poses: {
+				sitzen: { eye: p( DOCK.len - 0.22, 0.78 ), yaw, pitch: - 0.16 },
+				liegen: { eye: p( 0.62, 0.27 ), yaw, pitch: 0.55, lie: true } } };
+		} )(),
 		matte: { name: 'Hängematte', aim: at( HAMMOCK.x, HAMMOCK.z, 0.8 ), exit: at( HAMMOCK.x - 1.1 * hc, HAMMOCK.z + 1.1 * hs, 0 ), poses: {
 			liegen: { eye: at( HAMMOCK.x + 0.75 * hs, HAMMOCK.z + 0.75 * hc, 1.04 ), yaw: HAMMOCK.yaw + 0.35, pitch: 0.5, lie: true } } }
 	};
@@ -2254,10 +2815,10 @@ function updateTeleport() {
 	_o.setFromMatrixPosition( c.matrixWorld ); _d2.set( 0, 0, - 1 ).transformDirection( c.matrixWorld );
 	for ( let t = 0.6; t < 10; t += 0.15 ) {
 		const x = _o.x + _d2.x * t, y = _o.y + _d2.y * t, z = _o.z + _d2.z * t;
-		if ( y > terrainHeight( x, z ) ) continue;
+		if ( y > walkHeight( x, z ) ) continue;
 		const p = { x, z };
 		pushOutOfTrees( p );
-		goal.position.set( p.x, terrainHeight( p.x, p.z ) + 0.07, p.z );
+		goal.position.set( p.x, walkHeight( p.x, p.z ) + 0.07, p.z );
 		goal.visible = true;
 		beam( pinchHand, goal.position );
 		return;
@@ -2281,7 +2842,7 @@ for ( let i = 0; i < 2; i ++ ) {
 		goal.visible = false;
 		fadeTo( () => {
 			const off = vrHead().pos.applyQuaternion( rig.quaternion );
-			rig.position.set( to.x - off.x, terrainHeight( to.x, to.z ), to.z - off.z );
+			rig.position.set( to.x - off.x, walkHeight( to.x, to.z ), to.z - off.z );
 		} );
 	} );
 }
@@ -2291,14 +2852,16 @@ const MOODS = {
 	'Morgennebel': { light: 1.55, time: 8.7, fog: 0.011, mist: 3.2, clouds: 0.3, wind: 0.5, fireflies: 0, campfire: false },
 	'Goldener Abend': { light: 1.45, time: 18.1, fog: 0.005, mist: 0.45, clouds: 0.4, wind: 0.8, fireflies: 6, campfire: true },
 	'Lagerfeuer': { light: 1, time: 19.1, fog: 0.006, mist: 0.8, clouds: 0.2, wind: 0.5, fireflies: 7, campfire: true },
-	'Sternennacht': { light: 1, time: 0.5, fog: 0.003, mist: 0.4, clouds: 0, wind: 0.35, fireflies: 3, campfire: false }
+	'Sternennacht': { light: 1, time: 0.5, fog: 0.003, mist: 0.4, clouds: 0, wind: 0.35, fireflies: 3, campfire: false },
+	'Froschkonzert': { light: 1.1, time: 4.8, fog: 0.004, mist: 0.5, clouds: 0, wind: 0.25, fireflies: 5, campfire: false, frogs: 2 } // Mond steht überm Teich
 };
 let moodNow = null;
 function setMood( name ) {
 	const m = MOODS[ name ];
 	moodNow = name;
 	fadeTo( () => {
-		Object.assign( params, { time: m.time, cycle: false, fogDensity: m.fog, mist: m.mist, clouds: m.clouds, fireflies: m.fireflies, campfire: m.campfire } );
+		Object.assign( params, { time: m.time, cycle: false, fogDensity: m.fog, mist: m.mist, clouds: m.clouds, fireflies: m.fireflies, campfire: m.campfire, frogs: m.frogs || 1 } );
+		if ( m.frogs ) frogs.startChorus();
 		settings.exposure = m.light;
 		scene.fog.density = m.fog;
 		U.windStrength.value = m.wind;
@@ -2446,6 +3009,8 @@ fSo.add( sound, 'birds', 0, 1.5, 0.05 ).name( 'Vögel & Insekten' );
 fSo.add( sound, 'crickets', 0, 1.5, 0.05 ).name( 'Grillen (abends)' );
 fSo.add( sound, 'steps', 0, 1.5, 0.05 ).name( 'Schritte' );
 fSo.add( sound, 'fire', 0, 1.5, 0.05 ).name( 'Lagerfeuer-Knistern' );
+fSo.add( sound, 'water', 0, 1.5, 0.05 ).name( 'Bach' );
+fSo.add( sound, 'frogs', 0, 1.5, 0.05 ).name( 'Frösche' );
 fSo.add( sound, 'musicOn' ).name( 'Musik' );
 fSo.add( sound, 'music', 0, 1, 0.05 ).name( 'Musik-Lautstärke' );
 
@@ -2518,6 +3083,8 @@ vSo.add( sound, 'on' ).name( 'Ton an' );
 vSo.add( sound, 'master', 0, 1, 0.05 ).name( 'Gesamtlautstärke' );
 vSo.add( sound, 'birds', 0, 1.5, 0.05 ).name( 'Vögel & Insekten' );
 vSo.add( sound, 'wind', 0, 1.5, 0.05 ).name( 'Wind & Blätter' );
+vSo.add( sound, 'water', 0, 1.5, 0.05 ).name( 'Bach' );
+vSo.add( sound, 'frogs', 0, 1.5, 0.05 ).name( 'Frösche' );
 vSo.add( sound, 'musicOn' ).name( 'Musik' );
 vSo.add( sound, 'music', 0, 1, 0.05 ).name( 'Musik-Lautstärke' );
 
@@ -2586,9 +3153,11 @@ const ART = { // g, Breite 300, Höhe 210
 	'Goldener Abend': g => { skyFill( g, 300, 210, [ '#5d7892', '#e0a469', '#ffca72' ] ); glow( g, 150, 122, 130, '#fff0b8', 1 ); g.fillStyle = '#fff6d6'; g.beginPath(); g.arc( 150, 122, 17, 0, 7 ); g.fill(); firs( g, 300, 165, 50, 95, '#8d6236', 5, 9 ); firs( g, 300, 195, 60, 130, '#3d3a22', 12, 5 ); },
 	'Lagerfeuer': g => { skyFill( g, 300, 210, NIGHT ); dots( g, 300, 100, 26, 4, '#dfe8ff', 1.5 ); firs( g, 300, 165, 70, 125, '#0e1d22', 9, 7 ); glow( g, 150, 175, 150, '#ff8a3a', 0.45 ); flame( g, 150, 178, 40 ); stroke( g, '#3a2216', 11, () => { g.moveTo( 116, 188 ); g.lineTo( 184, 178 ); g.moveTo( 116, 178 ); g.lineTo( 184, 188 ); } ); },
 	'Sternennacht': g => { skyFill( g, 300, 210, [ '#050b20', '#0d1d44', '#223a66' ] ); g.save(); g.translate( 150, 90 ); g.rotate( - 0.5 ); g.scale( 3, 0.6 ); glow( g, 0, 0, 80, '#8f9ad0', 0.5 ); g.restore(); dots( g, 300, 170, 95, 7, '#eef2ff', 1.7 ); g.fillStyle = '#fbf1d2'; g.beginPath(); g.arc( 228, 50, 17, 0, 7 ); g.fill(); glow( g, 228, 50, 50, '#fbf1d2', 0.4 ); firs( g, 300, 200, 40, 85, '#050d14', 15, 8 ); },
+	'Froschkonzert': g => { skyFill( g, 300, 210, [ '#0a1734', '#16345a', '#23506a' ] ); g.fillStyle = '#fbf1d2'; g.beginPath(); g.arc( 236, 42, 17, 0, 7 ); g.fill(); glow( g, 236, 42, 60, '#fbf1d2', 0.35 ); dots( g, 300, 80, 22, 61, '#eef2ff', 1.4 ); firs( g, 300, 100, 30, 60, '#0e2229', 62, 10 ); g.fillStyle = '#173a4c'; g.fillRect( 0, 98, 300, 112 ); glow( g, 236, 130, 46, '#fbf1d2', 0.35 ); g.fillStyle = '#3d7045'; g.beginPath(); g.ellipse( 142, 178, 104, 22, 0, 0, 7 ); g.fill(); g.fillStyle = '#7fb14e'; g.beginPath(); g.ellipse( 142, 146, 52, 34, 0, 0, 7 ); g.fill(); for ( const s of [ - 1, 1 ] ) { g.beginPath(); g.ellipse( 142 + s * 50, 160, 22, 15, s * 0.5, 0, 7 ); g.fill(); g.beginPath(); g.arc( 142 + s * 27, 114, 15, 0, 7 ); g.fill(); } for ( const s of [ - 1, 1 ] ) { g.fillStyle = '#f6e3a0'; g.beginPath(); g.arc( 142 + s * 27, 112, 9.5, 0, 7 ); g.fill(); g.fillStyle = '#16211a'; g.beginPath(); g.ellipse( 142 + s * 27, 112, 7, 3.6, 0, 0, 7 ); g.fill(); g.fillStyle = 'rgba(240,240,220,.85)'; g.beginPath(); g.arc( 142 + s * 60, 142, 13, 0, 7 ); g.fill(); } stroke( g, '#3f6b2c', 4, () => { g.moveTo( 108, 140 ); g.quadraticCurveTo( 142, 156, 176, 140 ); } ); },
 	sitzen: g => { skyFill( g, 300, 210, EVENING ); firs( g, 300, 120, 50, 90, '#22332f', 21, 8 ); g.fillStyle = '#2c3a26'; g.fillRect( 0, 118, 300, 92 ); flame( g, 150, 128, 26 ); rug( g, 150, 146, 105, 58, 0.72 ); },
 	liegen: g => { skyFill( g, 300, 210, NIGHT ); dots( g, 300, 130, 55, 22, '#eef2ff', 1.6 ); firs( g, 300, 140, 25, 60, '#0c1a1d', 25, 9 ); rug( g, 150, 146, 120, 60, 0.75 ); g.fillStyle = '#d9caa6'; g.beginPath(); g.roundRect( 112, 172, 76, 25, 12 ); g.fill(); },
 	stamm: g => { skyFill( g, 300, 210, EVENING ); firs( g, 300, 125, 60, 105, '#22332f', 31, 7 ); g.fillStyle = '#2c3a26'; g.fillRect( 0, 122, 300, 90 ); g.fillStyle = '#5a3d28'; g.beginPath(); g.roundRect( 28, 112, 232, 56, 28 ); g.fill(); stroke( g, 'rgba(30,18,10,.55)', 4, () => { for ( const y of [ 127, 140, 153 ] ) { g.moveTo( 52, y ); g.bezierCurveTo( 110, y - 7, 160, y + 7, 222, y - 2 ); } } ); g.fillStyle = '#b98f5e'; g.beginPath(); g.ellipse( 250, 140, 19, 28, 0, 0, 7 ); g.fill(); stroke( g, '#7a5836', 3, () => { g.ellipse( 250, 140, 11, 17, 0, 0, 7 ); g.moveTo( 255, 140 ); g.ellipse( 250, 140, 5, 8, 0, 0, 7 ); } ); g.fillStyle = '#56705f'; g.beginPath(); g.roundRect( 92, 104, 70, 38, 8 ); g.fill(); },
+	steg: g => { skyFill( g, 300, 210, [ '#2b3f5c', '#8a7a78', '#d9a173' ] ); firs( g, 300, 108, 40, 80, '#25352f', 51, 9 ); g.fillStyle = '#3f5563'; g.fillRect( 0, 106, 300, 104 ); g.save(); g.translate( 0, 212 ); g.scale( 1, - 1 ); g.globalAlpha = 0.45; firs( g, 300, 106, 35, 70, '#1b2a2a', 51, 9 ); g.restore(); glow( g, 190, 125, 70, '#ffd9a0', 0.5 ); for ( const [ x, y, r ] of [ [ 52, 140, 20 ], [ 88, 158, 24 ], [ 250, 150, 22 ] ] ) { g.fillStyle = '#4f7a45'; g.beginPath(); g.ellipse( x, y, r, r * 0.36, 0, 0.3, 6.1 ); g.lineTo( x, y ); g.fill(); } g.fillStyle = '#6d5a45'; g.beginPath(); g.moveTo( 128, 146 ); g.lineTo( 172, 146 ); g.lineTo( 216, 210 ); g.lineTo( 84, 210 ); g.fill(); stroke( g, 'rgba(30,20,12,.5)', 3, () => { for ( const [ y, w ] of [ [ 154, 27 ], [ 164, 34 ], [ 177, 43 ], [ 193, 54 ] ] ) { g.moveTo( 150 - w, y ); g.lineTo( 150 + w, y ); } } ); },
 	matte: g => { skyFill( g, 300, 210, [ '#6f8ba0', '#e2b07a', '#f3cd8a' ] ); firs( g, 300, 160, 40, 85, '#7d7a55', 41, 9 ); g.fillStyle = '#3a4a2c'; g.fillRect( 0, 160, 300, 50 ); g.fillStyle = '#e9e2d0'; g.fillRect( 30, 0, 21, 178 ); g.fillStyle = '#4a3423'; g.fillRect( 247, 0, 25, 178 ); g.fillStyle = '#3a3a34'; for ( const y of [ 20, 58, 101, 140 ] ) g.fillRect( 30 + y % 3 * 4, y, 11, 5 ); stroke( g, '#d8c49a', 4, () => { g.moveTo( 48, 66 ); g.lineTo( 88, 104 ); g.moveTo( 250, 66 ); g.lineTo( 212, 104 ); } ); g.fillStyle = '#f0e3c4'; g.beginPath(); g.moveTo( 84, 100 ); g.quadraticCurveTo( 150, 190, 216, 100 ); g.quadraticCurveTo( 150, 146, 84, 100 ); g.fill(); stroke( g, '#2f7472', 7, () => { g.moveTo( 92, 108 ); g.quadraticCurveTo( 150, 176, 208, 108 ); } ); }
 };
 const ICON = { // um den Nullpunkt, Größe etwa ±40
@@ -2609,6 +3178,7 @@ const TILES = [
 	{ row: 1, art: ART.sitzen, label: () => 'Am Feuer sitzen', on: () => isAt( 'decke', false ), act: () => sitDown( 'decke', 'sitzen' ), close: true },
 	{ row: 1, art: ART.liegen, label: () => 'Am Feuer liegen', on: () => isAt( 'decke', true ), act: () => sitDown( 'decke', 'liegen' ), close: true },
 	{ row: 1, art: ART.stamm, label: () => 'Baumstamm', on: () => isAt( 'stamm' ), act: () => sitDown( 'stamm' ), close: true },
+	{ row: 1, art: ART.steg, label: () => 'Am Teich', on: () => isAt( 'steg' ), act: () => sitDown( 'steg', 'sitzen' ), close: true },
 	{ row: 1, art: ART.matte, label: () => 'Hängematte', on: () => isAt( 'matte' ), act: () => sitDown( 'matte' ), close: true },
 	{ row: 2, icon: ICON.timer, label: () => sleep.minutes ? `Schlaf ${ sleep.minutes } min` : 'Schlaf-Timer', on: () => sleep.minutes > 0, act: () => setTimer( TIMES[ ( TIMES.indexOf( sleep.minutes ) + 1 ) % TIMES.length ] ) },
 	{ row: 2, icon: ICON.tag, label: () => params.cycle ? 'Zeit läuft' : 'Zeit steht', on: () => params.cycle, act: () => { params.cycle = ! params.cycle; } },
@@ -2650,7 +3220,7 @@ function drawTile( t ) {
 // In VR: Bogen um den Betrachter; Kacheln wiegen sich leicht und kommen beim Anzeigen entgegen
 const tiles3D = new THREE.Group(), screenMenu = document.getElementById( 'tiles' ), menuBtn = document.getElementById( 'menu' );
 {
-	const R = 1.15, rows = [ [ 0.21, 0.19 ], [ 0.013, 0.19 ], [ - 0.155, 0.122 ], [ - 0.288, 0.122 ] ], grid = screenMenu.firstElementChild; // Höhe, Breite
+	const R = 1.15, rows = [ [ 0.2, 0.175 ], [ 0.018, 0.175 ], [ - 0.155, 0.122 ], [ - 0.288, 0.122 ] ], grid = screenMenu.firstElementChild; // Höhe, Breite
 	for ( const [ r, [ y, w ] ] of rows.entries() ) {
 		const list = TILES.filter( t => t.row === r );
 		list.forEach( ( t, i ) => {
@@ -2868,7 +3438,7 @@ const rnd = ( a, b ) => a + Math.random() * ( b - a );
 const pick = arr => arr[ Math.floor( Math.random() * arr.length ) ];
 
 // Klanglabor: in sich abgeschlossen, damit es als Hintergrundprozess (Worker) laufen kann und kein Bild ruckelt
-function soundLab( SR ) {
+function soundLab( SR, CALLS ) {
 const rnd = ( a, b ) => a + Math.random() * ( b - a );
 const secs = s => new Float32Array( Math.ceil( s * SR ) );
 
@@ -3079,6 +3649,52 @@ const RECIPES = {
 		for ( let i = 0; i <= n; i ++ ) { knock( a, t, [ rnd( 900, 2600 ), rnd( 2600, 5200 ) ], rnd( 0.002, 0.007 ), i === 0 ? 1 : rnd( 0.15, 0.6 ), 1.3 ); t += rnd( 0.008, 0.09 ); }
 		return a;
 	},
+	// Teichfrosch: schnelle Folge winziger Stimmstöße, die Kehle und Schallblasen zum Klingen bringen
+	frosch( v ) {
+		const [ n, gap, len ] = CALLS[ v ], a = secs( n * gap + 0.25 ), f1 = [ 720, 810, 640, 900, 760, 600 ][ v ], pr = [ 78, 92, 66, 105, 84, 58 ][ v ];
+		for ( let i = 0; i < n; i ++ ) {
+			const g = 0.7 + 0.3 * Math.min( 1, i / 2 );
+			for ( let s = 0; s < len; s += 1 / ( pr * ( 1 + 0.25 * s / len ) * rnd( 0.96, 1.04 ) ) ) {
+				const x = s / len, e = Math.min( 1, x / 0.2 ) * Math.min( 1, ( 1 - x ) / 0.35 ), open = 1 + 0.28 * Math.sin( Math.PI * x );
+				knock( a, i * gap + s + 0.005, [ f1 * open, f1 * 2.35 * open, f1 * 3.7 ], 0.0034, e * g, 0.06 );
+			}
+		}
+		let lp = 0; // etwas weicher: der Ruf kommt übers Wasser
+		for ( let i = 0; i < a.length; i ++ ) { lp += ( a[ i ] - lp ) * 0.42; a[ i ] = lp; }
+		return a;
+	},
+	// Bach: hunderte kleiner Luftblasen, jede ein kurzer, steigender Ton, über leisem Rauschen
+	bach( v ) {
+		const a = secs( 7 ), N = a.length, bed = pinkLoop( 7 );
+		for ( let k = 0; k < ( v ? 520 : 380 ); k ++ ) {
+			const i0 = Math.floor( Math.random() * N ), f = ( v ? 520 : 380 ) * Math.pow( 2, 2.3 * Math.random() ), dur = rnd( 9, 26 ) / f, amp = Math.pow( Math.random(), 2.2 ), up = rnd( 0.05, 0.5 );
+			let ph = 0;
+			for ( let i = 0; i < dur * 4 * SR; i ++ ) { const s = i / SR; ph += 6.2832 * f * ( 1 + up * s / dur ) / SR; a[ ( i0 + i ) % N ] += Math.sin( ph ) * amp * Math.min( 1, i / 60 ) * Math.exp( - s / dur ); }
+		}
+		let lp = bed[ N - 1 ];
+		for ( let i = 0; i < N; i ++ ) { lp += ( bed[ i ] - lp ) * 0.3; a[ i ] += lp * ( v ? 1.1 : 0.7 ); }
+		return a;
+	},
+	// Sprung ins Wasser: kurzer Klatsch, dann die Luftblase, dann Tropfen
+	platsch( v ) {
+		const a = secs( 0.9 ), f = [ 310, 380, 260 ][ v % 3 ];
+		rustle( a, x => x < 0.12 ? 5200 * ( 1 - x / 0.12 ) : 120 * Math.exp( - x * 6 ), [ 0.0008, 0.005 ], [ 0.2, 0.6 ], 0.3 );
+		syl( a, 0.035, 0.13, [ [ 0, f ], [ 0.4, f * 1.15 ], [ 1, f * 2.1 ] ], 0.9, { rel: 0.07 } );
+		for ( let i = 0; i < 6; i ++ ) syl( a, rnd( 0.14, 0.7 ), rnd( 0.02, 0.05 ), [ [ 0, rnd( 700, 1500 ) ], [ 1, rnd( 1500, 2600 ) ] ], rnd( 0.05, 0.2 ), { rel: 0.02 } );
+		return a;
+	},
+	// Schritt durch flaches Wasser und auf Holz
+	plitsch() {
+		const a = secs( 0.55 );
+		rustle( a, x => 3000 * Math.sin( Math.PI * Math.min( 1, x / 0.55 ) ) ** 2, [ 0.0008, 0.005 ], [ 0.12, 0.45 ], 0.32 );
+		for ( let i = 0; i < 7; i ++ ) syl( a, rnd( 0.03, 0.4 ), rnd( 0.02, 0.06 ), [ [ 0, rnd( 350, 900 ) ], [ 1, rnd( 900, 1700 ) ] ], rnd( 0.1, 0.4 ), { rel: 0.03 } );
+		return a;
+	},
+	steg() {
+		const a = secs( 0.5 ), f = rnd( 95, 135 );
+		knock( a, 0.004, [ f, f * 2.3, f * 4.1 ], 0.035, 1, 0.12 ); knock( a, rnd( 0.07, 0.1 ), [ f * 1.15, f * 2.7 ], 0.025, 0.45, 0.06 );
+		return a;
+	},
 	// Schritte: weicher Auftritt (Ferse, dann Ballen) + Halme bzw. Nadeln und Zweiglein
 	wiese( v ) { return step( v, true ); },
 	waldboden( v ) { return step( v, false ); },
@@ -3120,7 +3736,7 @@ return ( name, v ) => normalize1( RECIPES[ name ]( v ) );
 const bank = new Map(), pending = new Set();
 let lab = null;
 try {
-	lab = new Worker( URL.createObjectURL( new Blob( [ `const make = ( ${ soundLab } )( ${ SR } ); onmessage = e => { const d = make( ...e.data ), c = d.slice(); postMessage( [ e.data.join( '' ), c ], [ c.buffer ] ); };` ], { type: 'text/javascript' } ) ) );
+	lab = new Worker( URL.createObjectURL( new Blob( [ `const make = ( ${ soundLab } )( ${ SR }, ${ JSON.stringify( FROG_CALLS ) } ); onmessage = e => { const d = make( ...e.data ), c = d.slice(); postMessage( [ e.data.join( '' ), c ], [ c.buffer ] ); };` ], { type: 'text/javascript' } ) ) );
 	lab.onmessage = e => store( ...e.data );
 	lab.onerror = e => { // Fehler hier abfangen, sonst meldet ihn Safari als nichtssagendes „Script error“; Klänge dann ohne Worker
 		e.preventDefault();
@@ -3140,7 +3756,7 @@ function sfx( name, v = 0 ) {
 	const key = name + v, b = bank.get( key );
 	if ( b ) return b;
 	if ( lab ) { if ( ! pending.has( key ) ) { pending.add( key ); lab.postMessage( [ name, v ] ); } return null; }
-	store( key, ( localLab ??= soundLab( SR ) )( name, v ) ); // Notlösung ohne Worker
+	store( key, ( localLab ??= soundLab( SR, FROG_CALLS ) )( name, v ) ); // Notlösung ohne Worker
 	return bank.get( key );
 }
 function play( buf, dest, { t = 0, gain = 1, rate = 1, pan = null, loop = false } = {} ) {
@@ -3154,10 +3770,10 @@ function play( buf, dest, { t = 0, gain = 1, rate = 1, pan = null, loop = false 
 	s.start( t, loop ? Math.random() * buf.duration : 0 );
 	return { src: s, gain: g };
 }
-const VARIANTS = { meise: 4, zilpzalp: 4, fink: 3, rotkehlchen: 5, amsel: 6, taube: 3, kuckuck: 3, specht: 3, kauz: 2, grille: 4, knacks: 9, wiese: 7, waldboden: 7, ast: 2 };
+const VARIANTS = { meise: 4, zilpzalp: 4, fink: 3, rotkehlchen: 5, amsel: 6, taube: 3, kuckuck: 3, specht: 3, kauz: 2, grille: 4, knacks: 9, wiese: 7, waldboden: 7, ast: 2, frosch: FROG_CALLS.length, bach: 2, platsch: 3, plitsch: 4, steg: 4 };
 if ( lab ) setTimeout( () => { // Vorrat anlegen, Wichtiges zuerst
-	for ( const [ n, v ] of [ [ 'rosa', 0 ], [ 'rosa', 1 ], [ 'blaetter', 0 ], [ 'blaetter', 1 ], [ 'glut', 0 ] ] ) sfx( n, v );
-	for ( const n of [ 'wiese', 'waldboden', 'knacks' ] ) for ( let v = 0; v < VARIANTS[ n ]; v ++ ) sfx( n, v );
+	for ( const [ n, v ] of [ [ 'rosa', 0 ], [ 'rosa', 1 ], [ 'blaetter', 0 ], [ 'blaetter', 1 ], [ 'glut', 0 ], [ 'bach', 0 ], [ 'bach', 1 ] ] ) sfx( n, v );
+	for ( const n of [ 'wiese', 'waldboden', 'knacks', 'frosch', 'platsch', 'steg', 'plitsch' ] ) for ( let v = 0; v < VARIANTS[ n ]; v ++ ) sfx( n, v );
 	for ( const n in VARIANTS ) sfx( n, 0 );
 }, 1500 );
 
@@ -3337,13 +3953,13 @@ function updateBee( now ) {
 let lastStepPhase = 0, wasOnGround = true, vrStepDist = 0, foot = 1, lastStepV = - 1;
 const lastRigPos = new THREE.Vector3();
 function footstep( vol, x, z ) {
-	const grass = Math.hypot( x, z ) < CLEARING + 1, name = grass ? 'wiese' : 'waldboden';
+	const grass = Math.hypot( x, z ) < CLEARING + 1, name = onDock( x, z ) ? 'steg' : waterDist( x, z ) < 0 ? 'plitsch' : grass ? 'wiese' : 'waldboden';
 	let v;
 	do v = Math.floor( Math.random() * VARIANTS[ name ] ); while ( v === lastStepV ); // nie zweimal derselbe
 	lastStepV = v; foot = - foot;
 	const t = actx.currentTime + 0.005;
 	play( sfx( name, v ), busSteps, { t, gain: vol * rnd( 0.8, 1.1 ), rate: rnd( 0.9, 1.08 ), pan: foot * 0.14 } );
-	if ( ! grass && Math.random() < 0.045 ) play( sfx( 'ast', v % 2 ), busSteps, { t: t + 0.03, gain: vol * 0.7, rate: rnd( 0.8, 1.2 ) } ); // selten bricht ein Zweig
+	if ( name === 'waldboden' && Math.random() < 0.045 ) play( sfx( 'ast', v % 2 ), busSteps, { t: t + 0.03, gain: vol * 0.7, rate: rnd( 0.8, 1.2 ) } ); // selten bricht ein Zweig
 }
 function updateSteps() {
 	if ( renderer.xr.isPresenting ) {
@@ -3360,6 +3976,34 @@ function updateSteps() {
 	if ( player.onGround && ! wasOnGround ) { footstep( 0.32, x, z ); footstep( 0.22, x, z ); } // Landung nach Sprung
 	wasOnGround = player.onGround;
 }
+
+// --- Bach und Frösche --------------------------------------------------------------
+let brooks = null;
+function updateBrook() {
+	if ( ! brooks ) {
+		if ( ! sfx( 'bach', 0 ) || ! sfx( 'bach', 1 ) ) return;
+		// Mündung: sanftes Plätschern; weiter oben im Wald: lebhafter
+		brooks = [ [ 0.86, 0, 1.6, 1.25, 0.5 ], [ 0.52, 1, 2.2, 1.2, 0.6 ] ].map( ( [ k, v, ref, roll, vol ] ) => {
+			const b = BROOK[ Math.floor( k * BROOK.length ) ], src = spatial( new THREE.Vector3( b.x, b.y + 0.1, b.z ), ref, roll );
+			play( sfx( 'bach', v ), src.input, { loop: true, gain: 0.8, rate: v ? 0.92 : 0.85 } );
+			return { ...src, vol };
+		} );
+	}
+	for ( const b of brooks ) b.setVolume( sound.water * b.vol, 0.12 );
+}
+const frogVoices = frogs.list.map( f => spatial( f.group.position, 3.2, 1 ) );
+frogs.audio.croak = ( f, v, vol ) => {
+	const src = frogVoices[ frogs.list.indexOf( f ) ];
+	src.pa.position.copy( f.group.position );
+	src.setVolume( sound.frogs * 0.42 * vol, 0.35 );
+	if ( sound.on ) play( sfx( 'frosch', v ), src.input, { rate: f.voice } );
+};
+frogs.audio.splash = ( f, power ) => {
+	const src = frogVoices[ frogs.list.indexOf( f ) ];
+	src.pa.position.copy( f.group.position );
+	src.setVolume( sound.water * 0.55 * power, 0.2 );
+	if ( sound.on ) play( sfx( 'platsch', Math.floor( Math.random() * 3 ) ), src.input, { rate: rnd( 0.9, 1.25 ) } );
+};
 
 // --- Lagerfeuer: Fauchen der Flammen, feines Knistern, einzelne Knackser ---------
 let fire = null;
@@ -3463,6 +4107,7 @@ function updateSound( dt ) {
 	updateFire( now, dt );
 	updateBirds( now );
 	updateCrickets( now );
+	updateBrook();
 	updateBee( now );
 	music.update( now );
 }
@@ -3486,7 +4131,7 @@ function updateInfo() {
 	const xr = renderer.xr.isPresenting ? `VR aktiv (${ backend }) – AA: MSAA 4x${ settings.bloom ? ' + Bloom' : '' }` : `AA: ${ settings.aa }`;
 	info.innerHTML = `<b>${ backend }</b>  ·  ${ fps } FPS\n${ xr }\n` +
 		`Schatten: ${ settings.shadowType }, ${ settings.shadowRes }²\n` +
-		( renderer.xr.isPresenting ? `Linker Stick: laufen · Rechter Stick: drehen · A/B/X/Y: Menü · Auf Decke, Stamm oder Hängematte zeigen + Trigger: hinsetzen` : MOBILE ? '' : `Esc: Maus frei für das Menü` );
+		( renderer.xr.isPresenting ? `Linker Stick: laufen · Rechter Stick: drehen · A/B/X/Y: Menü · Auf Decke, Stamm, Steg oder Hängematte zeigen + Trigger: hinsetzen` : MOBILE ? '' : `Esc: Maus frei für das Menü` );
 }
 
 window.addEventListener( 'resize', () => {
@@ -3533,6 +4178,7 @@ function animate() {
 		if ( vrMenuOpen && vrTimeRefresh > 1 ) { vrTimeRefresh = 0; vrTimeCtrl.updateDisplay(); }
 	}
 	campfire.update();
+	if ( ! sleep.asleep ) frogs.update( dt );
 	applyBloom();
 	// Schattenkarte auf schwächeren Geräten nur jedes 2. (VR: 3.) Bild neu zeichnen
 	sun.shadow.autoUpdate = ! LOW && ! MID;
@@ -3568,7 +4214,7 @@ async function bench( n = 25 ) {
 	renderer.setAnimationLoop( animate );
 	return + ms.toFixed( 1 );
 }
-window.__demo = { SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
