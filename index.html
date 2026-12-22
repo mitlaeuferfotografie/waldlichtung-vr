@@ -3517,6 +3517,378 @@ const body = ( () => {
 		} };
 } )();
 
+// ---------------------------------------------------------------------------
+// Kleine Überraschungen: Sternschnuppen, ein Reh am Waldrand, eine Eule. Selten, leise, ohne Aufgabe.
+//   Sie tauchen dort auf, wo man gerade hinschaut, und nur wenn Tageszeit und Wetter passen.
+//   ?ueberraschungen=oft lässt sie zum Ausprobieren viel häufiger kommen.
+// ---------------------------------------------------------------------------
+
+const wild = ( () => {
+	const opts = { on: ( () => { try { return localStorage.getItem( 'waldlichtung-ueberraschungen' ) !== 'aus'; } catch { return true; } } )() };
+	const often = query.get( 'ueberraschungen' ) === 'oft' ? 0.12 : 1;
+	const rnd = ( a, b ) => a + Math.random() * ( b - a ), M = THREE.MathUtils, clamp = M.clamp;
+	const near = ( v, goal, k ) => v + ( goal - v ) * k, turn = a => Math.atan2( Math.sin( a ), Math.cos( a ) );
+	const eye = V3( 0, 0, 0 ), look = V3( 0, 0, - 1 ), lastEye = V3( 0, 0, 0 );
+	let eyeSpeed = 0, viewYaw = 0;
+	const audio = { step: null, owl: null };
+
+	// Körperteile: runder Querschnitt entlang einer weichen Linie. pts = [ x, y, z, halbe Breite, halbe Höhe ]
+	function loft( pts, rings, sides, paint ) {
+		const line = new THREE.CatmullRomCurve3( pts.map( p => V3( p[ 0 ], p[ 1 ], p[ 2 ] ) ), false, 'centripetal' ), P = [], I = [], X = V3( 1, 0, 0 ), t = V3( 0, 0, 0 ), n = V3( 0, 0, 0 ), c = V3( 0, 0, 0 );
+		for ( let r = 0; r <= rings; r ++ ) {
+			const f = r / rings * ( pts.length - 1 ), i = Math.min( pts.length - 2, Math.floor( f ) ), k = M.smoothstep( f - i, 0, 1 ) * 0.5 + ( f - i ) * 0.5;
+			line.getPoint( r / rings, c ); line.getTangent( r / rings, t ); n.crossVectors( t, X ).normalize();
+			const w = M.lerp( pts[ i ][ 3 ], pts[ i + 1 ][ 3 ], k ), h = M.lerp( pts[ i ][ 4 ], pts[ i + 1 ][ 4 ], k );
+			for ( let s = 0; s < sides; s ++ ) {
+				const a = s / sides * 6.28319, x = Math.cos( a ) * w, y = Math.sin( a ) * h;
+				P.push( c.x + x, c.y + n.y * y, c.z + n.z * y );
+				if ( r < rings ) { const q = r * sides + s, q1 = r * sides + ( s + 1 ) % sides; I.push( q, q1, q + sides, q1, q1 + sides, q + sides ); }
+			}
+		}
+		const g = new THREE.BufferGeometry();
+		g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) );
+		g.setIndex( I );
+		g.computeVertexNormals();
+		return tint( g, paint );
+	}
+	function tint( g, paint ) {
+		const p = g.attributes.position, C = new Float32Array( p.count * 3 );
+		for ( let i = 0; i < p.count; i ++ ) C.set( typeof paint === 'function' ? paint( p.getX( i ), p.getY( i ), p.getZ( i ) ) : paint, i * 3 );
+		g.setAttribute( 'color', new THREE.BufferAttribute( C, 3 ) );
+		g.deleteAttribute( 'uv' );
+		return g;
+	}
+	const blend = ( a, b, k ) => a.map( ( v, i ) => v + ( b[ i ] - v ) * clamp( k, 0, 1 ) );
+	const join = list => mergeGeometries( list.map( g => g.index ? g.toNonIndexed() : g ) );
+	const all = [];
+	const part = ( geo, mat, parent, x = 0, y = 0, z = 0 ) => {
+		const pivot = new THREE.Group(), m = new THREE.Mesh( geo, mat );
+		pivot.position.set( x, y, z ); pivot.rotation.order = 'YXZ'; m.castShadow = m.receiveShadow = true;
+		pivot.add( m ); parent.add( pivot ); all.push( m );
+		return pivot;
+	};
+
+	// ----- Sternschnuppe: ein Lichtstrich, der aufblitzt, zieht und verglüht
+	const star = ( () => {
+		const head = uniform( V3( 0, 1, 0 ) ), tail = uniform( V3( 0, 1, 0 ) ), glow = uniform( 0 ), wide = uniform( 1 );
+		const mat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: THREE.AdditiveBlending } );
+		const x = positionGeometry.x, across = normalize( head.cross( tail ).add( vec3( 0, 1e-5, 0 ) ) );
+		mat.positionNode = cameraPosition.add( mix( tail, head, x ).mul( 380 ) ).add( across.mul( positionGeometry.y.mul( wide ).mul( x.mul( 0.8 ).add( 0.2 ) ) ) );
+		const u = varying( x ), v = varying( positionGeometry.y );
+		mat.colorNode = mix( vec3( 0.45, 0.65, 1 ), vec3( 1, 0.97, 0.88 ), u ).mul( u.mul( u ).mul( u ) ).mul( smoothstep( 0, 1, v.abs() ).oneMinus() ).mul( smoothstep( 0.985, 1, u ).oneMinus() ).mul( glow );
+		const g = new THREE.PlaneGeometry( 1, 2, 12, 2 ).translate( 0.5, 0, 0 );
+		const m = new THREE.Mesh( g, mat );
+		m.frustumCulled = false; m.renderOrder = - 0.4; m.visible = false;
+		scene.add( m );
+		const a = V3( 0, 0, 0 ), b = V3( 0, 0, 0 );
+		let t = - 1, dur = 1, power = 1;
+		return { mesh: m, get busy() { return t >= 0; },
+			start() {
+				const pitch = Math.asin( clamp( look.y, - 1, 1 ) ), el = clamp( pitch + rnd( 0.1, 0.4 ), 0.42, 1.2 ), az = viewYaw + rnd( - 0.4, 0.4 ) / Math.max( 0.4, Math.cos( el ) );
+				const dir = ( y, e, o ) => o.set( - Math.sin( y ) * Math.cos( e ), Math.sin( e ), - Math.cos( y ) * Math.cos( e ) );
+				const s = Math.random() < 0.5 ? - 1 : 1, long = rnd( 0.2, 0.42 );
+				dir( az - s * long * 0.5 / Math.cos( el ), el + long * 0.25, a ); dir( az + s * long * 0.5 / Math.cos( el ), el - long * 0.25, b );
+				power = Math.random() < 0.2 ? 2 : 1; dur = rnd( 0.6, 0.95 ) * ( power > 1 ? 1.4 : 1 ); t = 0; // ab und zu eine besonders helle
+			},
+			update( dt ) {
+				if ( t < 0 ) return;
+				t += dt;
+				const k = t / dur;
+				if ( k > 1.35 ) { t = - 1; m.visible = false; return; }
+				const h = Math.min( 1, k ), q = Math.max( 0, k - 0.6 ) / 0.75;
+				head.value.lerpVectors( a, b, h ).normalize(); tail.value.lerpVectors( a, b, Math.min( q, h - 0.002 ) ).normalize();
+				glow.value = 4.5 * power * M.smoothstep( k, 0, 0.18 ) * ( 1 - M.smoothstep( k, 0.75, 1.35 ) );
+				wide.value = 0.42 + 0.2 * power;
+				m.visible = true;
+			} };
+	} )();
+
+	// ----- Reh (Ricke): Blick nach –z, Schulterhöhe etwa 75 cm
+	const deer = ( () => {
+		const FUR = [ 0.27, 0.135, 0.058 ], BACK = [ 0.2, 0.097, 0.042 ], PALE = [ 0.42, 0.31, 0.19 ], WHITE = [ 0.68, 0.62, 0.52 ], DARK = [ 0.012, 0.01, 0.009 ], SHANK = [ 0.2, 0.11, 0.055 ];
+		const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
+		mat.colorNode = attribute( 'color', 'vec3' ).mul( mx_noise_float( positionGeometry.mul( vec3( 95, 95, 32 ) ) ).mul( 0.3 ).add( 1 ) ).mul( mx_noise_float( positionGeometry.mul( 7 ) ).mul( 0.25 ).add( 1 ) );
+		const root = new THREE.Group(), trunk = new THREE.Group();
+		root.add( trunk ); root.visible = false; scene.add( root );
+		const S = LOW ? 12 : 20, R = LOW ? 14 : 26;
+		part( loft( [ [ 0, 0.7, - 0.42, 0.004, 0.006 ], [ 0, 0.695, - 0.39, 0.055, 0.085 ], [ 0, 0.675, - 0.28, 0.095, 0.15 ], [ 0, 0.655, - 0.12, 0.112, 0.158 ], [ 0, 0.662, 0.06, 0.118, 0.148 ], [ 0, 0.685, 0.22, 0.115, 0.142 ], [ 0, 0.7, 0.34, 0.1, 0.125 ], [ 0, 0.705, 0.42, 0.06, 0.08 ], [ 0, 0.705, 0.445, 0.004, 0.006 ] ], R, S,
+			( x, y, z ) => { const c = blend( blend( PALE, FUR, ( y - 0.53 ) / 0.07 ), BACK, ( y - 0.74 ) / 0.07 ); return blend( c, WHITE, ( z - 0.375 ) / 0.02 * ( y > 0.6 ? 1 : 0 ) ); } ), mat, trunk );
+		const neck = part( loft( [ [ 0, - 0.13, 0.12, 0.05, 0.075 ], [ 0, - 0.03, 0.03, 0.078, 0.112 ], [ 0, 0.12, - 0.05, 0.056, 0.078 ], [ 0, 0.26, - 0.115, 0.042, 0.054 ], [ 0, 0.37, - 0.155, 0.04, 0.046 ], [ 0, 0.4, - 0.165, 0.012, 0.014 ] ], LOW ? 9 : 16, S, ( x, y, z ) => blend( FUR, PALE, ( - z - 0.42 * y - 0.045 ) / 0.05 ) ), mat, trunk, 0, 0.76, - 0.3 );
+		const ball = ( r, x, y, z, col ) => tint( new THREE.SphereGeometry( r, 10, 8 ).translate( x, y, z ), col );
+		const head = part( join( [
+			loft( [ [ 0, 0.012, 0.06, 0.004, 0.005 ], [ 0, 0.014, 0.045, 0.034, 0.038 ], [ 0, 0.012, 0, 0.05, 0.054 ], [ 0, 0.004, - 0.055, 0.046, 0.05 ], [ 0, - 0.01, - 0.11, 0.031, 0.036 ], [ 0, - 0.018, - 0.16, 0.024, 0.027 ], [ 0, - 0.02, - 0.19, 0.02, 0.021 ], [ 0, - 0.02, - 0.202, 0.003, 0.004 ] ], LOW ? 12 : 20, S,
+				( x, y, z ) => z < - 0.182 ? DARK : z < - 0.165 ? WHITE : blend( FUR, PALE, ( - y - 0.018 ) / 0.02 ) ),
+			...[ - 1, 1 ].map( s => ball( 0.0125, s * 0.043, 0.022, - 0.045, DARK ) ) ] ), mat, neck, 0, 0.385, - 0.16 );
+		const ears = [ - 1, 1 ].map( s => part( loft( [ [ 0, 0, 0, 0.012, 0.01 ], [ 0, 0.04, 0, 0.03, 0.011 ], [ 0, 0.09, 0, 0.03, 0.009 ], [ 0, 0.135, 0, 0.014, 0.005 ], [ 0, 0.15, 0, 0.002, 0.002 ] ], 9, 8, ( x, y, z ) => z < 0 ? blend( PALE, DARK, Math.abs( x ) > 0.02 ? 0.5 : 0.1 ) : BACK ), mat, head, s * 0.034, 0.045, 0.02 ) );
+		// Beine: Ober- und Unterteil. vorn / hinten
+		const legs = [];
+		for ( const s of [ - 1, 1 ] ) for ( const hind of [ false, true ] ) {
+			const up = hind ? part( loft( [ [ 0, 0.09, 0.02, 0.01, 0.02 ], [ 0, 0.02, 0.01, 0.052, 0.1 ], [ 0, - 0.12, - 0.015, 0.042, 0.07 ], [ 0, - 0.23, 0.01, 0.026, 0.034 ], [ 0, - 0.35, 0.085, 0.0165, 0.02 ], [ 0, - 0.375, 0.095, 0.014, 0.017 ] ], LOW ? 8 : 14, S >> 1, ( x, y ) => blend( FUR, SHANK, - y * 3 - 0.3 ) ), mat, trunk, s * 0.062, 0.68, 0.28 )
+				: part( loft( [ [ 0, 0.08, 0.01, 0.01, 0.02 ], [ 0, 0, 0, 0.04, 0.066 ], [ 0, - 0.13, 0.015, 0.027, 0.036 ], [ 0, - 0.28, 0, 0.0165, 0.0185 ], [ 0, - 0.31, 0, 0.0155, 0.017 ] ], LOW ? 7 : 12, S >> 1, ( x, y ) => blend( FUR, SHANK, - y * 4 - 0.3 ) ), mat, trunk, s * 0.058, 0.62, - 0.25 );
+			const L = hind ? 0.32 : 0.325, low = part( loft( [ [ 0, 0.015, 0, 0.0155, 0.018 ], [ 0, - 0.05, 0, 0.0125, 0.0145 ], [ 0, - L * 0.72, 0, 0.0105, 0.012 ], [ 0, - L * 0.84, - 0.004, 0.014, 0.0155 ], [ 0, - L * 0.94, - 0.016, 0.014, 0.018 ], [ 0, - L, - 0.024, 0.0165, 0.026 ], [ 0, - L - 0.002, - 0.024, 0.002, 0.003 ] ], LOW ? 9 : 15, S >> 1, ( x, y ) => y < - L * 0.92 ? DARK : SHANK ), mat, up, 0, hind ? - 0.36 : - 0.295, hind ? 0.09 : 0 );
+			legs.push( { up, low, hind, side: s, off: ( hind ? 0 : 0.25 ) + ( s > 0 ? 0.5 : 0 ) } );
+		}
+
+		// Plätze am Waldrand mit freiem Weg in den Wald
+		const places = [];
+		for ( let i = 0; i < 72; i ++ ) {
+			const a = i / 72 * 6.28319, x = Math.cos( a ) * 12.6, z = Math.sin( a ) * 12.6;
+			if ( waterDist( x, z ) < 2.2 || onShelter( x, z, 2 ) || Math.hypot( x - HAMMOCK.x, z - HAMMOCK.z ) < 4 ) continue;
+			if ( obstacles.some( o => { const ex = o.bx - o.ax, ez = o.bz - o.az, l = ex * ex + ez * ez, k = l ? clamp( ( ( x - o.ax ) * ex + ( z - o.az ) * ez ) / l, 0, 1 ) : 0; return Math.hypot( x - o.ax - ex * k, z - o.az - ez * k ) < o.r + 1.4; } ) ) continue;
+			let best = null;
+			for ( let k = - 5; k <= 5; k ++ ) { // breiteste Gasse zwischen den Stämmen
+				const b = a + k * 0.07, ox = Math.cos( b ) * 40, oz = Math.sin( b ) * 40, ex = ox - x, ez = oz - z, l = ex * ex + ez * ez;
+				let gap = 9, wet = false;
+				for ( const t of treeSpots ) { const q = clamp( ( ( t.x - x ) * ex + ( t.z - z ) * ez ) / l, 0, 1 ); gap = Math.min( gap, Math.hypot( t.x - x - ex * q, t.z - z - ez * q ) ); }
+				for ( let q = 0; q <= 1; q += 0.04 ) if ( waterDist( x + ex * q, z + ez * q ) < 0.5 ) wet = true;
+				if ( ! wet && ( ! best || gap > best.gap ) ) best = { x, z, ox, oz, gap };
+			}
+			if ( best ) places.push( best );
+		}
+
+		const st = { state: 'off', t: 0, yaw: 0, speed: 0, phase: 0, graze: 0, lookYaw: 0, eating: true, next: 0, stay: 0, place: null, twitch: 0, fear: 0 };
+		const pos = root.position, step = { last: 0 };
+		function start() {
+			const list = places.map( p => { const dx = p.x - eye.x, dz = p.z - eye.z, d = Math.hypot( dx, dz ); return { p, d, a: Math.abs( turn( Math.atan2( - dx, - dz ) - viewYaw ) ) }; } ).filter( o => o.d > 8.5 && o.d < 25 );
+			if ( ! list.length ) return false;
+			const free = p => ! obstacles.some( o => { // freie Sicht: kein Fels dazwischen
+				for ( let i = 1; i < 24; i ++ ) {
+					const x = M.lerp( eye.x, p.x, i / 24 ), z = M.lerp( eye.z, p.z, i / 24 ), ex = o.bx - o.ax, ez = o.bz - o.az, l = ex * ex + ez * ez, k = l ? clamp( ( ( x - o.ax ) * ex + ( z - o.az ) * ez ) / l, 0, 1 ) : 0;
+					if ( Math.hypot( x - o.ax - ex * k, z - o.az - ez * k ) < o.r + 0.5 ) return true;
+				}
+				return false;
+			} );
+			const front = list.filter( o => o.a < 0.55 ), clear = front.filter( o => free( o.p ) ), wider = list.filter( o => o.a < 1.1 && free( o.p ) );
+			const seen = clear.length ? clear : wider.length ? wider : front, pool = seen.length ? seen : list.sort( ( a, b ) => a.a - b.a ).slice( 0, 3 );
+			st.place = pool[ Math.floor( Math.random() * pool.length ) ].p;
+			Object.assign( st, { state: 'come', t: 0, speed: 0.9, graze: 0, lookYaw: 0, eating: true, next: 0, stay: rnd( 55, 100 ), fear: 0, side: Math.random() < 0.5 ? - 1 : 1 } );
+			pos.set( st.place.ox, 0, st.place.oz );
+			st.yaw = Math.atan2( pos.x - st.place.x, pos.z - st.place.z );
+			root.visible = true;
+			return true;
+		}
+		function update( dt ) {
+			if ( st.state === 'off' ) return;
+			st.t += dt;
+			const dx = eye.x - pos.x, dz = eye.z - pos.z, d = Math.hypot( dx, dz ), r = Math.hypot( pos.x, pos.z );
+			let want = st.yaw, speed = 0, graze = 0, watch = 0;
+			// zu nah oder zu hastig: weg ist es
+			if ( st.state !== 'flee' && r < 30 && ( d < ( rest ? 4 : 6 ) || d < 11 && eyeSpeed > 4.5 ) ) { st.state = 'flee'; st.t = 0; audio.step?.( pos, 0.5, 'ast' ); }
+			if ( st.state === 'come' ) {
+				want = Math.atan2( pos.x - st.place.x, pos.z - st.place.z ); speed = 0.9;
+				if ( Math.hypot( pos.x - st.place.x, pos.z - st.place.z ) < 0.4 ) { st.state = 'turn'; st.t = 0; st.goal = st.yaw + st.side * 1.25; }
+				else if ( r < 21 && ! st.cracked ) { st.cracked = true; audio.step?.( pos, 0.35, 'ast' ); } // ein Zweig knackt: dort hinschauen
+			} else if ( st.state === 'turn' ) { // dreht sich zur Seite, zeigt sein Profil
+				want = st.goal; speed = 0.45;
+				if ( Math.abs( turn( want - st.yaw ) ) < 0.12 ) { st.state = 'stay'; st.t = 0; st.next = 3; st.eating = false; }
+			} else if ( st.state === 'stay' ) {
+				if ( ( st.next -= dt ) < 0 ) { st.eating = ! st.eating; st.next = st.eating ? rnd( 6, 14 ) : rnd( 3, 7 ); }
+				watch = st.eating && d > 9 ? 0 : 1; graze = watch ? 0 : 1;
+				if ( st.t > st.stay ) { st.state = 'go'; st.t = 0; }
+			} else if ( st.state === 'go' ) {
+				want = Math.atan2( pos.x - st.place.ox, pos.z - st.place.oz ); speed = 0.95;
+			} else if ( st.state === 'flee' ) {
+				if ( st.t > 0.35 ) { // kurzer Schreck, dann in Sprüngen in den Wald
+					const ax = pos.x / ( r || 1 ) - dx / ( d || 1 ) * 0.7, az = pos.z / ( r || 1 ) - dz / ( d || 1 ) * 0.7;
+					want = Math.atan2( - ax, - az ); speed = 7.5;
+				} else watch = 1;
+			}
+			if ( ( st.state === 'go' || st.state === 'flee' ) && r > 39 ) { st.state = 'off'; root.visible = false; st.cracked = false; return; }
+
+			const run = st.state === 'flee' && speed > 1;
+			st.yaw += clamp( turn( want - st.yaw ), - 1, 1 ) * Math.min( 1, dt * ( run ? 7 : 1.5 ) );
+			st.speed = near( st.speed, speed, Math.min( 1, dt * ( run ? 5 : 3 ) ) );
+			const fx = - Math.sin( st.yaw ), fz = - Math.cos( st.yaw );
+			pos.x += fx * st.speed * dt; pos.z += fz * st.speed * dt;
+			for ( const t of treeSpots ) pushOut( pos, t.x, t.z, 0.5 );
+			st.phase += st.speed * dt / ( run ? 2.7 : 0.92 );
+			const ph = st.phase * 6.28319, go = clamp( st.speed / 0.8, 0, 1 );
+			pos.y = terrainHeight( pos.x, pos.z ) - 0.015 + ( run ? 0.3 * Math.max( 0, Math.sin( ph ) ) : 0.008 * Math.sin( ph * 2 ) * go );
+			root.rotation.y = st.yaw;
+			trunk.rotation.x = run ? 0.16 * Math.cos( ph ) : 0; trunk.rotation.z = run ? 0 : 0.012 * Math.sin( ph ) * go;
+			for ( const l of legs ) {
+				if ( run ) {
+					const a = Math.sin( ph + ( l.hind ? 2.5 : 0.4 ) + l.side * 0.18 );
+					l.up.rotation.x = 0.85 * a; l.low.rotation.x = ( l.hind ? 0.7 : - 0.9 ) * Math.max( 0, Math.cos( ph + ( l.hind ? 2.5 : 0.4 ) ) );
+				} else {
+					const p = ( st.phase + l.off ) % 1, sw = p > 0.62 ? ( p - 0.62 ) / 0.38 : 0, lift = Math.sin( sw * Math.PI ) * go;
+					l.up.rotation.x = ( p < 0.62 ? 0.29 - 0.58 * p / 0.62 : - 0.29 * Math.cos( sw * Math.PI ) ) * go + lift * ( l.hind ? 0.12 : 0.22 );
+					l.low.rotation.x = lift * ( l.hind ? 0.5 : - 0.85 );
+				}
+			}
+			// Hals und Kopf: äsen, aufschauen, zum Betrachter blicken, lauschen
+			st.graze = near( st.graze, graze, Math.min( 1, dt * 2.2 ) );
+			const toYou = clamp( turn( Math.atan2( - dx, - dz ) - st.yaw ), - 1.9, 1.9 );
+			st.lookYaw = near( st.lookYaw, watch * toYou, Math.min( 1, dt * 2.6 ) );
+			const e = M.smoothstep( st.graze, 0, 1 ), nod = go * 0.05 * Math.sin( ph * 2 );
+			neck.rotation.set( - 0.12 - 1.75 * e - 0.35 * go * ( 1 - e ) + nod, st.lookYaw * 0.4 + e * 0.25 * Math.sin( st.t * 0.5 ), 0 );
+			head.rotation.set( 0.02 + 0.62 * e + 0.25 * go * ( 1 - e ) + e * 0.045 * Math.sin( st.t * 7 ), st.lookYaw * 0.6, 0 );
+			if ( Math.random() < dt * 0.5 ) st.twitch = 1;
+			st.twitch = Math.max( 0, st.twitch - dt * 3 );
+			ears.forEach( ( m, i ) => { const s = i ? 1 : - 1; m.rotation.set( 0.25 - 0.15 * watch, s * ( 0.55 - 0.45 * watch ), - s * ( 0.85 + ( i === ( st.t % 9 > 4.5 ? 1 : 0 ) ? 0.4 * Math.sin( st.twitch * 9 ) * st.twitch : 0 ) ) ); } );
+			const beat = Math.floor( st.phase * ( run ? 1 : 2 ) );
+			if ( beat !== step.last && st.speed > 0.2 ) { step.last = beat; audio.step?.( pos, run ? 0.6 : 0.16, r > CLEARING + 1 ? 'waldboden' : 'wiese' ); }
+		}
+		return { root, st, places, start, update, get busy() { return st.state !== 'off'; } };
+	} )();
+
+	// ----- Eule: gleitet lautlos über die Lichtung, setzt sich manchmal kurz hin
+	const owl = ( () => {
+		const BROWN = [ 0.21, 0.155, 0.1 ], CREAM = [ 0.55, 0.49, 0.39 ], FACE = [ 0.71, 0.64, 0.52 ], DARK = [ 0.01, 0.008, 0.007 ], BEAK = [ 0.4, 0.34, 0.18 ], EDGE = [ 0.12, 0.082, 0.05 ];
+		const plain = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } ), barred = new THREE.MeshStandardNodeMaterial( { roughness: 0.95, side: THREE.DoubleSide } );
+		const g = positionGeometry, streak = smoothstep( 0.2, 0.55, mx_noise_float( g.mul( vec3( 75, 24, 45 ) ) ) );
+		plain.colorNode = attribute( 'color', 'vec3' ).mul( streak.mul( smoothstep( 0.69, 0.7, attribute( 'color', 'vec3' ).r ).oneMinus() ).mul( 0.5 ).oneMinus() );
+		barred.colorNode = attribute( 'color', 'vec3' ).mul( smoothstep( 0.1, 0.5, sin( g.z.mul( 95 ).add( g.x.abs().mul( 26 ) ).add( mx_noise_float( g.mul( 40 ) ).mul( 1.4 ) ) ) ).mul( 0.5 ).oneMinus() );
+		const ball = ( r, x, y, z, col, sx = 1, sy = 1, sz = 1 ) => tint( new THREE.SphereGeometry( r, 14, 10 ).scale( sx, sy, sz ).translate( x, y, z ), col );
+		const face = () => [ // runder Kopf mit Gesichtsschleier, Blick nach –z
+			ball( 0.088, 0, 0, 0, ( x, y, z ) => z < - 0.03 ? EDGE : BROWN, 1.1, 0.95, 0.88 ),
+			...[ - 1, 1 ].flatMap( s => [ ball( 0.049, s * 0.034, - 0.001, - 0.0555, FACE, 0.98, 1.16, 0.42 ).rotateY( s * 0.09 ), ball( 0.0125, s * 0.031, 0.009, - 0.0745, DARK, 1, 1, 0.6 ) ] ),
+			tint( new THREE.ConeGeometry( 0.0075, 0.03, 7 ).rotateX( Math.PI + 0.15 ).translate( 0, - 0.018, - 0.08 ), BEAK ) ];
+		const root = new THREE.Group(), fly = new THREE.Group(), sit = new THREE.Group();
+		root.add( fly, sit ); root.visible = false; root.scale.setScalar( 1.25 ); root.rotation.order = fly.rotation.order = 'YXZ'; scene.add( root );
+		const under = ( x, y, z ) => blend( CREAM, BROWN, ( y + 0.012 ) / 0.03 );
+		part( join( [ loft( [ [ 0, 0.008, - 0.15, 0.066, 0.062 ], [ 0, 0, - 0.09, 0.088, 0.08 ], [ 0, - 0.006, 0, 0.09, 0.078 ], [ 0, 0, 0.1, 0.056, 0.042 ], [ 0, 0.004, 0.17, 0.03, 0.014 ], [ 0, 0.004, 0.18, 0.003, 0.003 ] ], 14, 14, under ), ...face().map( q => q.translate( 0, 0.012, - 0.16 ) ) ] ), plain, fly );
+		// Flügel aus zwei Teilen, hinten einzeln auslaufende Federn
+		function wing( s, x0, x1, tip ) {
+			const nx = 18, nz = 4, P = [], C = [], I = [];
+			for ( let i = 0; i <= nx; i ++ ) for ( let j = 0; j <= nz; j ++ ) {
+				const u = i / nx, v = j / nz, x = x0 + ( x1 - x0 ) * u, round = tip ? Math.sqrt( Math.max( 0, 1 - u ** 3.2 ) ) : 1;
+				const lead = - 0.075 - ( tip ? 0.01 * ( 1 - u ) : 0.01 * u ) + ( tip ? 0.05 * u ** 3 : 0 ), chord = ( tip ? 0.29 : 0.25 + 0.04 * u ) * ( 0.25 + 0.75 * round ) - v * 0.024 * Math.abs( Math.sin( u * Math.PI * ( tip ? 5 : 4 ) ) );
+				P.push( s * ( x - x0 - ( tip ? 0.025 * ( 1 - u ) : 0 ) ), 0.022 * Math.sin( v * Math.PI ) * ( 1 - 0.5 * u ), lead + chord * v );
+				C.push( ...blend( blend( BROWN, CREAM, v * 0.55 ), EDGE, tip ? ( u - 0.75 ) * 3 : 0 ) );
+				if ( i < nx && j < nz ) { const a = i * ( nz + 1 ) + j, b = a + nz + 1; I.push( ...( s > 0 ? [ a, a + 1, b, a + 1, b + 1, b ] : [ a, b, a + 1, a + 1, b, b + 1 ] ) ); }
+			}
+			const w = new THREE.BufferGeometry();
+			w.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); w.setAttribute( 'color', new THREE.Float32BufferAttribute( C, 3 ) ); w.setIndex( I ); w.computeVertexNormals();
+			return w;
+		}
+		const wings = [ - 1, 1 ].map( s => { const inner = part( wing( s, 0.03, 0.24, false ), barred, fly, s * 0.045, 0.028, - 0.03 ); return { s, inner, outer: part( wing( s, 0.24, 0.5, true ), barred, inner, s * 0.21, 0, 0 ) }; } );
+		const fan = new THREE.CircleGeometry( 0.17, 12, - Math.PI / 2 - 0.42, 0.84 ).rotateX( - Math.PI / 2 );
+		part( tint( fan, BROWN ), barred, fly, 0, 0.004, 0.1 );
+		// sitzend: aufrechter, eiförmiger Körper mit angelegten Flügeln
+		part( join( [ loft( [ [ 0, 0.005, 0.03, 0.02, 0.02 ], [ 0, 0.045, 0.012, 0.074, 0.07 ], [ 0, 0.13, 0, 0.102, 0.094 ], [ 0, 0.22, - 0.002, 0.096, 0.088 ], [ 0, 0.285, 0, 0.076, 0.07 ], [ 0, 0.33, 0, 0.01, 0.01 ] ], 16, 18, ( x, y, z ) => blend( CREAM, BROWN, ( z + 0.045 ) / 0.02 ) ),
+			...[ - 1, 1 ].map( s => ball( 0.1, s * 0.08, 0.135, 0.022, BROWN, 0.36, 1.25, 0.8 ) ),
+			tint( new THREE.BoxGeometry( 0.085, 0.13, 0.014 ).rotateX( - 0.3 ).translate( 0, - 0.005, 0.07 ), EDGE ),
+			...[ - 1, 1 ].map( s => ball( 0.02, s * 0.033, 0.004, - 0.018, BEAK, 0.8, 0.6, 1.4 ) ) ] ), plain, sit );
+		const head = part( join( face() ), plain, sit, 0, 0.325, - 0.008 );
+
+		const [ lx, lz ] = [ - 3.5 - Math.cos( 0.5 ) * 2.6, - 3 + Math.sin( 0.5 ) * 2.6 ];
+		const perches = [ [ 1.75, 0 ], [ - 1.75, 0 ] ].map( ( [ v, u ] ) => { const [ x, z ] = shelterPoint( v, u ); return V3( x, SHELTER.y + SHELTER.ridgeY + 0.085, z ); } );
+		perches.push( V3( lx, terrainHeight( - 3.5, - 3 ) + 0.3 + 0.41, lz ) );
+		{ const s = DOCK.half + 0.035, l = DOCK.len - 0.14; perches.push( V3( DOCK.x + DOCK.dx * l - DOCK.dz * s, DOCK.y + 0.135, DOCK.z + DOCK.dz * l + DOCK.dx * s ) ); }
+		const edge = treeSpots.filter( t => t.type && Math.hypot( t.x, t.z ) < 20 );
+
+		const st = { state: 'off', t: 0, u: 0, len: 1, curve: null, land: null, yaw: 0, roll: 0, ph: 0, headYaw: 0, headGoal: 0, next: 0, stay: 0, call: 0 };
+		const pos = root.position, tan = V3( 0, 0, 0 );
+		const treeAt = ( from, a0, a1 ) => { // ein Baum am Rand in dieser Blickrichtung
+			const l = edge.filter( t => { const a = turn( Math.atan2( - ( t.x - from.x ), - ( t.z - from.z ) ) - viewYaw ); return a > a0 && a < a1; } ), t = ( l.length ? l : edge )[ Math.floor( Math.random() * ( l.length || edge.length ) ) ];
+			return V3( t.x, terrainHeight( t.x, t.z ) + rnd( 4.8, 6 ), t.z );
+		};
+		const roofFree = c => { // Bahn führt nicht durch die Hütte
+			for ( let i = 0; i <= 60; i ++ ) {
+				const p = c.getPoint( i / 60 ), dx = p.x - SHELTER.x, dz = p.z - SHELTER.z, u = Math.abs( dx * SHELTER.fx + dz * SHELTER.fz ), v = Math.abs( dx * SHELTER.fz - dz * SHELTER.fx );
+				if ( u < SHELTER.eaveZ + 0.35 && v < SHELTER.roofX + 0.35 && p.y < SHELTER.y + SHELTER.ridgeY + 0.03 - u * ( SHELTER.ridgeY - SHELTER.eaveY ) / SHELTER.eaveZ ) return false;
+			}
+			return true;
+		};
+		const path = pts => { st.curve = new THREE.CatmullRomCurve3( pts, false, 'centripetal' ); st.len = st.curve.getLength(); st.u = 0; if ( ! roofFree( st.curve ) ) return false; st.state = 'fly'; root.visible = true; fly.visible = true; sit.visible = false; return true; };
+		const safe = p => { p.y = Math.max( p.y, terrainHeight( p.x, p.z ) + 2.3, onShelter( p.x, p.z, 1.3 ) ? SHELTER.y + 3.9 : - 9 ); return p; };
+		function start( perch ) { for ( let i = 0; i < 25; i ++ ) if ( launch( perch ) ) return true; return false; }
+		function launch( perch ) {
+			const s = Math.random() < 0.5 ? - 1 : 1, A = s > 0 ? treeAt( eye, 0.5, 1.5 ) : treeAt( eye, - 1.5, - 0.5 );
+			const ahead = V3( eye.x - Math.sin( viewYaw ) * 6.5, eye.y + rnd( 1.1, 1.7 ), eye.z - Math.cos( viewYaw ) * 6.5 ), r = Math.hypot( ahead.x, ahead.z );
+			if ( r > 10.5 ) { ahead.x *= 10.5 / r; ahead.z *= 10.5 / r; }
+			safe( ahead );
+			const spots = perches.filter( p => { const d = p.distanceTo( eye ), a = Math.abs( turn( Math.atan2( - ( p.x - eye.x ), - ( p.z - eye.z ) ) - viewYaw ) ); return d > 4 && d < 16 && a < 0.8 && ! ( onShelter( eye.x, eye.z ) && onShelter( p.x, p.z, 0.5 ) ); } );
+			st.land = ( perch ?? Math.random() < 0.5 ) && spots.length ? spots[ Math.floor( Math.random() * spots.length ) ] : null;
+			st.t = 0;
+			let ok;
+			if ( st.land ) {
+				const L = st.land, d = V3( L.x - A.x, 0, L.z - A.z ).normalize();
+				ok = path( [ A, safe( A.clone().lerp( L, 0.45 ).setY( M.lerp( A.y, L.y, 0.75 ) ) ), V3( L.x - d.x * 1.6, L.y + ( L.y > 2 ? 0.2 : - 0.05 ), L.z - d.z * 1.6 ), L.clone() ] );
+			} else {
+				const B = s > 0 ? treeAt( eye, - 1.5, - 0.5 ) : treeAt( eye, 0.5, 1.5 );
+				ok = path( [ A, safe( A.clone().lerp( ahead, 0.55 ).setY( M.lerp( A.y, ahead.y, 0.7 ) ) ), ahead, safe( ahead.clone().lerp( B, 0.5 ).setY( M.lerp( ahead.y, B.y, 0.4 ) ) ), B ] );
+			}
+			st.curve.getTangent( 0, tan ); st.yaw = Math.atan2( - tan.x, - tan.z ); st.roll = 0;
+			return ok;
+		}
+		function leave() { for ( let i = 0; i < 25; i ++ ) if ( takeOff() ) return; }
+		function takeOff() {
+			const s = Math.random() < 0.5 ? - 1 : 1, B = treeAt( pos, s > 0 ? 0.2 : - 1.6, s > 0 ? 1.6 : - 0.2 ), a = pos.clone();
+			st.land = null; st.t = 0;
+			const ok = path( [ a, safe( a.clone().lerp( B, 0.35 ).setY( a.y + 0.5 ) ), safe( a.clone().lerp( B, 0.7 ).setY( M.lerp( a.y, B.y, 0.6 ) ) ), B ] );
+			st.curve.getTangent( 0, tan ); st.yaw = Math.atan2( - tan.x, - tan.z );
+			return ok;
+		}
+		function update( dt ) {
+			if ( st.state === 'off' ) return;
+			st.t += dt;
+			if ( st.state === 'fly' ) {
+				const left = ( 1 - st.u ) * st.len, brake = st.land ? M.smoothstep( left, 0, 3 ) : 1, off = M.smoothstep( st.u * st.len, 0, 2.5 );
+				st.u += dt * ( 1.4 + 4.2 * brake * ( 0.4 + 0.6 * off ) ) / st.len;
+				if ( st.u >= 1 ) {
+					if ( ! st.land ) { st.state = 'off'; root.visible = false; return; }
+					pos.copy( st.land ); st.state = 'sit'; st.t = 0; st.stay = rnd( 25, 50 ); st.next = 1.2; st.call = rnd( 6, 14 );
+					fly.visible = false; sit.visible = true; st.headYaw = st.headGoal = 0; st.yaw = Math.atan2( pos.x - eye.x, pos.z - eye.z ) + rnd( - 0.6, 0.6 );
+					root.rotation.set( 0, st.yaw, 0 );
+					return;
+				}
+				st.curve.getPointAt( st.u, pos ); st.curve.getTangentAt( st.u, tan );
+				const y = Math.atan2( - tan.x, - tan.z ), dy = turn( y - st.yaw );
+				st.yaw = y; st.roll = near( st.roll, clamp( dy / Math.max( dt, 0.004 ) * 0.55, - 0.6, 0.6 ), Math.min( 1, dt * 4 ) );
+				root.rotation.set( Math.asin( clamp( tan.y, - 1, 1 ) ) * 0.8 + 0.75 * ( 1 - brake ), st.yaw, st.roll );
+				// ein paar ruhige Schläge, dann gleiten
+				const work = Math.max( M.smoothstep( Math.sin( st.t * 1.5 + 0.9 ), - 0.1, 0.5 ), 1 - brake, 1 - off );
+				st.ph += dt * ( 17 + 9 * ( 1 - brake ) );
+				for ( const w of wings ) {
+					w.inner.rotation.set( 0, 0, w.s * ( 0.16 + work * 0.62 * Math.sin( st.ph ) ) );
+					w.outer.rotation.set( 0, - w.s * 0.12, w.s * ( - 0.1 + work * 0.5 * Math.sin( st.ph - 1 ) ) );
+				}
+				return;
+			}
+			// sitzt, dreht ruckartig den Kopf, schaut herüber, ruft vielleicht einmal
+			if ( ( st.next -= dt ) < 0 ) { st.next = rnd( 1.5, 5 ); st.headGoal = Math.random() < 0.45 ? clamp( turn( Math.atan2( pos.x - eye.x, pos.z - eye.z ) - st.yaw ), - 2.2, 2.2 ) : rnd( - 2, 2 ); }
+			st.headYaw = near( st.headYaw, st.headGoal, 1 - Math.exp( - 9 * dt ) );
+			head.rotation.set( clamp( Math.atan2( eye.y - pos.y - 0.4, Math.hypot( pos.x - eye.x, pos.z - eye.z ) ), - 0.6, 0.3 ) * 0.6, st.headYaw, 0 );
+			sit.scale.y = 1 + 0.008 * Math.sin( st.t * 2 );
+			if ( st.call && st.t > st.call ) { st.call = 0; audio.owl?.( pos ); }
+			if ( st.t > st.stay || pos.distanceTo( eye ) < 2.6 || eyeSpeed > 4.5 && pos.distanceTo( eye ) < 7 ) leave();
+		}
+		return { root, st, perches, start, update, get busy() { return st.state !== 'off'; } };
+	} )();
+
+	// ----- Zeitplan: jede Überraschung zählt nur, solange die Bedingungen passen
+	const plan = {
+		stern: { it: star, first: [ 12, 45 ], gap: [ 35, 130 ], ok: () => U.night.value > 0.8 && weather.k < 0.2 },
+		reh: { it: deer, first: [ 45, 120 ], gap: [ 200, 420 ], ok: () => params.sunElevation > - 9 && weather.k < 0.2 },
+		eule: { it: owl, first: [ 40, 110 ], gap: [ 170, 380 ], ok: () => params.sunElevation < 5 && weather.k < 0.2 }
+	};
+	for ( const p of Object.values( plan ) ) p.wait = rnd( ...p.first ) * often;
+	// Einmal unter der Erde mitzeichnen: dann sind alle Shader fertig, und nichts stockt beim ersten Auftritt
+	let warm = 4;
+	const show = on => { for ( const o of [ deer, owl ] ) if ( ! o.busy ) { o.root.visible = on; o.root.position.y = - 60; } if ( ! star.busy ) star.mesh.visible = on; owl.root.children.forEach( c => { if ( on && ! owl.busy ) c.visible = true; } ); for ( const m of all ) m.frustumCulled = ! on; };
+	renderer.xr.addEventListener( 'sessionstart', () => { warm = 4; } );
+	renderer.xr.addEventListener( 'sessionend', () => { warm = 4; } );
+
+	return { opts, star, deer, owl, plan, audio,
+		set( on ) { opts.on = on; try { localStorage.setItem( 'waldlichtung-ueberraschungen', on ? 'an' : 'aus' ); } catch { /* Speicher gesperrt */ } },
+		update( dt ) {
+			if ( sleep.asleep ) return;
+			if ( warm > 0 ) { show( -- warm > 0 ); return; }
+			const m = inVR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld;
+			eye.setFromMatrixPosition( m ); look.set( 0, 0, - 1 ).transformDirection( m );
+			if ( Math.hypot( look.x, look.z ) > 0.25 ) viewYaw = Math.atan2( - look.x, - look.z ); else if ( rest ) viewYaw = rest.pose.yaw;
+			const v = Math.hypot( eye.x - lastEye.x, eye.z - lastEye.z ) / Math.max( dt, 0.001 );
+			eyeSpeed = v > 20 ? 0 : near( eyeSpeed, v, Math.min( 1, dt * 6 ) ); lastEye.copy( eye );
+			if ( opts.on && transition.t < 0 ) for ( const p of Object.values( plan ) ) {
+				if ( p.it.busy || ! p.ok() || ( p.wait -= dt ) > 0 ) continue;
+				p.it.start(); p.wait = rnd( ...p.gap ) * often;
+			}
+			star.update( dt ); deer.update( dt ); owl.update( dt );
+		} };
+} )();
+
 function updateHammock( dt, now ) { // schaukelt leise; in VR ruhig, sobald man darin liegt (sonst Schwindel)
 	const goal = rest?.spot === SPOTS.matte ? ( inVR ? 0 : 0.022 ) : 0.03;
 	hammock.userData.a = THREE.MathUtils.lerp( hammock.userData.a ?? 0.03, goal, Math.min( 1, dt * 2 ) );
@@ -3562,6 +3934,7 @@ gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onCh
 } );
 function savedQualityBlocked() { try { return ! localStorage.getItem( 'waldlichtung-grafik' ); } catch { return true; } }
 
+gui.add( wild.opts, 'on' ).name( 'Kleine Überraschungen' ).onChange( v => wild.set( v ) );
 gui.add( body.opts, 'on' ).name( 'Eigene Beine zeigen' ).onChange( v => body.set( v ) );
 const fAA = gui.addFolder( 'Kantenglättung' ).close();
 fAA.add( settings, 'aa', [ 'Aus', 'MSAA 4x', 'FXAA', 'SMAA', 'TRAA (temporal)' ] ).name( 'Verfahren' ).onChange( () => { buildPipeline(); updateInfo(); } );
@@ -3676,6 +4049,7 @@ vFx.add( U.translucency, 'value', 0, 1.5, 0.05 ).name( 'Blatt-Transluzenz' );
 vFx.add( params, 'fireflies', 0, 20, 0.5 ).name( 'Glühwürmchen' ).onChange( updateSun );
 
 const vLa = vrGui.addFolder( 'Licht in der Nacht' );
+vLi.add( wild.opts, 'on' ).name( 'Kleine Überraschungen' ).onChange( v => wild.set( v ) );
 vLa.add( params, 'campfire' ).name( 'Lagerfeuer' );
 vFx.add( settings, 'bloom' ).name( 'Bloom' );
 vFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChange( applyBloom );
@@ -4668,6 +5042,19 @@ function updateRainSound( now ) {
 	play( sfx( 'tropfen', Math.floor( Math.random() * 4 ) ), drip.input, { gain: rnd( 0.2, 0.8 ), rate: rnd( 0.8, 1.25 ) } );
 }
 
+// --- Reh und Eule: leise Hinweise, wohin man schauen könnte
+const wildVoice = spatial( new THREE.Vector3(), 5, 1 ), owlVoice = spatial( new THREE.Vector3(), 9, 0.9 );
+wild.audio.step = ( pos, vol, name ) => {
+	wildVoice.pa.position.copy( pos );
+	wildVoice.setVolume( sound.steps * 1.4 * vol, 0.25 );
+	if ( sound.on ) play( sfx( name, Math.floor( Math.random() * VARIANTS[ name ] ) ), wildVoice.input, { rate: rnd( 1.05, 1.3 ) } );
+};
+wild.audio.owl = pos => {
+	owlVoice.pa.position.copy( pos );
+	owlVoice.setVolume( sound.birds * 0.3, 0.7 );
+	if ( sound.on ) play( sfx( 'kauz', Math.floor( Math.random() * VARIANTS.kauz ) ), owlVoice.input );
+};
+
 // --- Lagerfeuer: Fauchen der Flammen, feines Knistern, einzelne Knackser ---------
 let fire = null;
 function updateFire( now, dt ) {
@@ -4857,11 +5244,13 @@ function animate() {
 	if ( renderer.xr.isPresenting ) {
 		vrLocomotion( dt );
 		body.update( dt );
+		wild.update( dt );
 		updateSound( dt );
 		renderer.render( scene, camera ); // in VR direkt rendern (MSAA des XR-Framebuffers)
 	} else {
 		desktopMove( dt );
 		body.update( dt );
+		wild.update( dt );
 		updateSound( dt );
 		pipeline.render();
 	}
@@ -4881,7 +5270,7 @@ async function bench( n = 25 ) {
 	renderer.setAnimationLoop( animate );
 	return + ms.toFixed( 1 );
 }
-window.__demo = { rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
