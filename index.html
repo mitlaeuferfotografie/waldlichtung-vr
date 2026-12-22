@@ -343,6 +343,17 @@ const windAt = Fn( ( [ p, freq ] ) => {
 	return gust.add( flutter.mul( gust.add( 0.3 ) ) ).mul( U.windStrength );
 } );
 
+// Druckstellen: Hände, Füße, (bessere Geräte) Trittspur. x, z, Stärke für Gras, Stärke für Schilf und Farn
+const PUSH = Array.from( { length: LOW ? 4 : 8 }, () => uniform( new THREE.Vector4( 0, 0, 0, 0 ) ) );
+function pushAt( root, tall ) { // wohin ein Halm mit diesem Fußpunkt ausweicht (x, z) und wie weit er sich duckt; ohne Wurzeln, läuft je Eckpunkt
+	let v = vec3( 0, 0, 0 );
+	PUSH.forEach( ( u, i ) => {
+		const r = i < 2 ? 0.34 : 0.36, d = root.sub( u.xy ), k = max( dot( d, d ).mul( - 1 / ( r * r ) ).add( 1 ), 0 ).mul( tall ? u.w : u.z );
+		v = v.add( vec3( d.mul( tall ? 2.1 : 2.5 ), tall ? 0.06 : i < 2 ? 0.15 : 0.2 ).mul( k ) );
+	} );
+	return v.toVar();
+}
+
 // ---------------------------------------------------------------------------
 // Himmel & Licht
 // ---------------------------------------------------------------------------
@@ -815,7 +826,8 @@ const grass = ( () => {
 	const aWind = attribute( 'aWind', 'vec3' );
 	const h = uv().y;
 	const bend = h.mul( h ).mul( windAt( aWind.xy, 3.1 ) ).mul( 0.26 );
-	mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ), bend.mul( bend ).mul( - 0.5 ), U.windDir.y.mul( bend ) ) );
+	const give = pushAt( aWind.xy, false ).mul( h ).toVar();
+	mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ).add( give.x ), bend.mul( bend ).mul( - 0.5 ).sub( give.z ), U.windDir.y.mul( bend ).add( give.y ) ) );
 	// Normale nach oben (beide Seiten gleich): weiches Licht, keine schwarzen Halmrückseiten mehr.
 	// Leicht zur Halmseite gekippt, damit Halme rund wirken.
 	mat.normalNode = transformNormalToView( normalize( vec3( sin( aWind.z.mul( 40 ) ).mul( 0.35 ), 1, cos( aWind.z.mul( 40 ) ).mul( 0.35 ) ) ) );
@@ -966,7 +978,8 @@ function foliageMaterial( tex, dark, light, warm, flutter, tree = true, farBoost
 	const tx = texture( tex, uv() );
 	const aShade = attribute( 'aShade', 'float' ), aRnd = attribute( 'aRnd', 'float' );
 
-	const p0 = tree ? swayAt( 1 ) : positionLocal;
+	const give = tree ? null : pushAt( positionLocal.xz, true ).mul( smoothstep( 0.4, 1, aShade ) );
+	const p0 = tree ? swayAt( 1 ) : positionLocal.add( vec3( give.x, give.z.negate(), give.y ) );
 	const ft = time.mul( U.windSpeed ).mul( 4.5 );
 	const fl = vec3( sin( ft.add( positionLocal.x.mul( 3.1 ) ).add( positionLocal.y.mul( 2.3 ) ) ), sin( ft.mul( 1.3 ).add( positionLocal.z.mul( 3.7 ) ) ), 0 );
 	mat.positionNode = p0.add( fl.mul( aShade.mul( aShade ).mul( U.windStrength ).mul( flutter ) ) );
@@ -1215,7 +1228,8 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 	const mat = new THREE.MeshStandardNodeMaterial( { vertexColors: true, roughness: 0.7, side: THREE.DoubleSide } );
 	const aWind = attribute( 'aWind', 'vec3' );
 	const bend = aWind.z.mul( aWind.z ).mul( windAt( aWind.xy, 3.1 ) ).mul( 0.3 );
-	mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ), 0, U.windDir.y.mul( bend ) ) );
+	const give = pushAt( aWind.xy, false ).mul( aWind.z.mul( 1.4 ).clamp( 0, 1 ) );
+	mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ).add( give.x ), give.z.negate(), U.windDir.y.mul( bend ).add( give.y ) ) );
 	mat.normalNode = transformNormalToView( vec3( 0, 1, 0 ) );
 	const flowers = new THREE.Mesh( geo, mat );
 	flowers.receiveShadow = true;
@@ -1748,7 +1762,7 @@ const pond = ( () => {
 	} )();
 
 	// --- Ringe auf dem Wasser: Ort (x, z), Startzeit, Stärke
-	const rings = Array.from( { length: 5 }, () => uniform( new THREE.Vector4( 0, 0, - 99, 0 ) ) );
+	const rings = Array.from( { length: LOW ? 5 : 8 }, () => uniform( new THREE.Vector4( 0, 0, - 99, 0 ) ) );
 	const clock = uniform( 0 );
 	let ringNext = 0;
 	const ring = ( x, z, power = 1 ) => { rings[ ringNext ++ % rings.length ].value.set( x, z, clock.value, power ); };
@@ -1884,6 +1898,7 @@ const pond = ( () => {
 	}
 
 	// --- Schilf und Rohrkolben
+	const reeds = [];
 	const inletA = Math.atan2( BROOK.at( - 4 ).z - POND.z, BROOK.at( - 4 ).x - POND.x ), dockA = Math.atan2( - DOCK.dz, - DOCK.dx );
 	const angDiff = ( a, b ) => Math.abs( Math.atan2( Math.sin( a - b ), Math.cos( a - b ) ) );
 	{
@@ -1904,6 +1919,7 @@ const pond = ( () => {
 			if ( da < 0.62 || angDiff( a, inletA ) < 0.3 || ( angDiff( a, lookA ) < 0.55 && q0() < 0.75 ) ) continue;
 			c ++;
 			const l = pondRadius( a ) + q( - 0.42, 0.08 ), cx = POND.x + Math.cos( a ) * l, cz = POND.z + Math.sin( a ) * l, big = q( 0.7, 1.15 ) * ( da < 1.1 ? 0.65 : 1 );
+			reeds.push( { x: cx, z: cz } );
 			for ( let i = 0; i < ( LOW ? 11 : 17 ); i ++ ) {
 				const x = cx + q( - 0.2, 0.2 ), z = cz + q( - 0.2, 0.2 ), dry = q0() < 0.16, f = q( 0.75, 1.15 );
 				blade( x, z, terrainHeight( x, z ) - 0.02, big * q( 0.75, 1.4 ), q( 0.006, 0.0105 ), q( 0, 6.283 ), q( 0.08, 0.42 ), ( dry ? [ 0.3, 0.24, 0.11 ] : [ 0.11, 0.2, 0.045 ] ).map( n => n * f ) );
@@ -1922,7 +1938,8 @@ const pond = ( () => {
 		g.setAttribute( 'aWind', new THREE.Float32BufferAttribute( W, 3 ) );
 		const mat = new THREE.MeshStandardNodeMaterial( { vertexColors: true, roughness: 0.75, side: THREE.DoubleSide } );
 		const aw = attribute( 'aWind', 'vec3' ), bend = aw.z.mul( aw.z ).mul( windAt( aw.xy, 2.1 ) ).mul( 0.2 );
-		mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ), bend.mul( bend ).mul( - 0.4 ), U.windDir.y.mul( bend ) ) );
+		const give = pushAt( aw.xy, true ).mul( smoothstep( 0, 0.75, aw.z ) );
+		mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ).add( give.x ), bend.mul( bend ).mul( - 0.4 ).sub( give.z ), U.windDir.y.mul( bend ).add( give.y ) ) );
 		mat.normalNode = transformNormalToView( vec3( 0, 1, 0 ) );
 		const back = pow( max( dot( normalize( positionWorld.sub( cameraPosition ) ), U.sunDir ), 0 ), 5 );
 		mat.emissiveNode = attribute( 'color', 'vec3' ).mul( U.sunColor ).mul( back.mul( U.translucency ).mul( 1.4 ) );
@@ -2001,7 +2018,7 @@ const pond = ( () => {
 		m.castShadow = m.receiveShadow = true;
 		scene.add( m );
 	}
-	return { pads, ring, clock, angDiff };
+	return { pads, reeds, ring, clock, angDiff };
 } )();
 
 // ---------------------------------------------------------------------------
@@ -4170,8 +4187,9 @@ const pastime = ( () => {
 	const emberMat = new THREE.MeshBasicNodeMaterial( { fog: false } ); emberMat.colorNode = vec3( 4.2, 1.35, 0.22 );
 	const drops = bits( LOW ? 26 : 44, 0.0075, dropMat ), embers = bits( LOW ? 26 : 44, 0.0055, emberMat );
 	const _p = V3( 0, 0, 0 ), _v = V3( 0, 0, 0 );
-	function splash( x, z, power, dir ) {
-		for ( let i = 0; i < 5 + power * 11; i ++ ) { const a = rnd( 0, 6.283 ), s = rnd( 0.25, 0.75 ) * power; drops.emit( _p.set( x + Math.cos( a ) * 0.03, POND.level + 0.01, z + Math.sin( a ) * 0.03 ), _v.set( Math.cos( a ) * s + dir.x * 0.12, rnd( 0.7, 2.1 ) * Math.sqrt( power ), Math.sin( a ) * s + dir.z * 0.12 ), 0.7 ); }
+	const drip = p => drops.emit( p, _v.set( 0, 0, 0 ), 0.8 );
+	function splash( x, z, power, dir, y = POND.level ) {
+		for ( let i = 0; i < 5 + power * 11; i ++ ) { const a = rnd( 0, 6.283 ), s = rnd( 0.25, 0.75 ) * power; drops.emit( _p.set( x + Math.cos( a ) * 0.03, y + 0.01, z + Math.sin( a ) * 0.03 ), _v.set( Math.cos( a ) * s + dir.x * 0.12, rnd( 0.7, 2.1 ) * Math.sqrt( power ), Math.sin( a ) * s + dir.z * 0.12 ), 0.7 ); }
 	}
 
 	// --- Flug
@@ -4419,7 +4437,135 @@ const pastime = ( () => {
 		}
 		drops.update( dt, G, POND.level - 0.01 ); embers.update( dt, - 0.5, - 99 );
 	}
-	return { audio, things, pile, cairn, breath, held, word, update, grab, release, hintVR, offer, offerText, act, breathe, holding: i => !! held[ i ], fling, take };
+	return { audio, splash, drip, things, pile, cairn, breath, held, word, update, grab, release, hintVR, offer, offerText, act, breathe, holding: i => !! held[ i ], fling, take };
+} )();
+
+// ---------------------------------------------------------------------------
+// Spürbare Welt: Gras, Blumen, Schilf und Farne weichen Händen und Beinen aus, Hände machen Ringe im Wasser,
+//   Regen tippt auf die Hand. Controller vibrieren dabei leicht (abschaltbar), freie Hände hören es nur.
+// ---------------------------------------------------------------------------
+
+const touch = ( () => {
+	const opts = { buzz: ( () => { try { return localStorage.getItem( 'waldlichtung-vibration' ) !== 'aus'; } catch { return true; } } )() };
+	const M = THREE.MathUtils, V = () => new THREE.Vector3(), rnd = ( a, b ) => a + Math.random() * ( b - a );
+	const audio = {}, _p = V(), _w = V(), _v = V(), _tip = V();
+	const slots = PUSH.map( () => ( { grass: 0, reed: 0, vg: 0, vr: 0, on: false } ) );
+	const state = [ 0, 1 ].map( () => ( { was: V(), seen: false, wet: false, way: 0, ringT: 0, drip: 0, dripT: 0, tick: 0, quiet: 0, rainT: 0 } ) );
+	const feet = [ { x: 0, z: 0, wet: false, way: 0 }, { x: 0, z: 0, wet: false, way: 0 } ];
+
+	function buzz( i, power, ms ) {
+		const src = inputs[ i ];
+		if ( opts.buzz && src && ! src.hand ) src.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( M.clamp( power, 0, 1 ), ms );
+	}
+	// Halme federn zurück und schwingen kurz über
+	function press( n, x, z, grass, reed, dt ) {
+		const s = slots[ n ], u = PUSH[ n ].value, any = grass > 0.02 || reed > 0.02;
+		if ( any ) {
+			const far = ! s.on && Math.abs( s.grass ) + Math.abs( s.reed ) < 0.15, k = far ? 1 : 1 - Math.exp( - 22 * dt );
+			u.x += ( x - u.x ) * k; u.y += ( z - u.y ) * k;
+		}
+		s.on = any;
+		const h = Math.min( dt, 0.033 );
+		for ( const [ key, vel, goal ] of [ [ 'grass', 'vg', grass ], [ 'reed', 'vr', reed ] ] ) {
+			const stiff = goal > s[ key ] ? 420 : 95, damp = goal > s[ key ] ? 34 : 7;
+			for ( let i = 0; i < 2; i ++ ) { s[ vel ] += ( ( goal - s[ key ] ) * stiff - s[ vel ] * damp ) * h / 2; s[ key ] += s[ vel ] * h / 2; }
+		}
+		u.z = s.grass; u.w = s.reed;
+	}
+	const grassHere = ( x, z ) => Math.hypot( x, z ) < CLEARING * 1.6 && ! nearFire( x, z, 1.1 ) && ! onBlanket( x, z, 0.02 ) && waterDist( x, z ) > 0.12 && ! onDock( x, z, 0.02 ) && ! onShelter( x, z, 0.1 );
+	const reedHere = ( x, y, z ) => y < POND.level + 1.25 && y > POND.level - 0.1 && pond.reeds.some( r => ( r.x - x ) ** 2 + ( r.z - z ) ** 2 < 0.13 );
+	const surface = ( x, z ) => { // Wasserspiegel oder null
+		if ( onDock( x, z ) ) return null;
+		if ( pondDist( x, z ) < - 0.03 ) return { y: POND.level, brook: false };
+		const b = brookDist( x, z );
+		return b.s < - 0.03 ? { y: b.y, brook: true } : null;
+	};
+
+	function hand( i, dt ) {
+		const src = inputs[ i ], h = src && hands[ src.handedness ], n = i, st = state[ i ];
+		if ( ! inVR || ! h?.seen || sleep.k > 0 || transition.t >= 0 ) { st.seen = false; st.wet = false; press( n, 0, 0, 0, 0, dt ); return; }
+		_tip.copy( h.bones[ 'middle-finger-tip' ].position ).applyMatrix4( rig.matrixWorld );
+		_p.copy( h.bones.wrist.position ).applyMatrix4( rig.matrixWorld ).lerp( _tip, 0.6 ); // Handfläche
+		const low = Math.min( _tip.y, h.tip.y, _p.y );
+		if ( ! st.seen || _p.distanceTo( st.was ) > 0.6 ) { st.seen = true; st.was.copy( _p ); st.wet = false; }
+		const moved = _p.distanceTo( st.was ), speed = moved / Math.max( dt, 0.004 ), drop = ( st.was.y - _p.y ) / Math.max( dt, 0.004 );
+		st.was.copy( _p );
+
+		// Halme
+		const up = low - terrainHeight( _p.x, _p.z ), inGrass = up < 0.42 && grassHere( _p.x, _p.z ), inReed = reedHere( _p.x, low, _p.z );
+		press( n, _p.x, _p.z, 1 - M.smoothstep( up, 0.26, 0.46 ), 1 - M.smoothstep( low - POND.level, 1.1, 1.4 ), dt );
+		st.quiet -= dt;
+		if ( inGrass || inReed ) {
+			st.tick += moved;
+			if ( st.tick > ( inReed ? 0.045 : 0.06 ) && speed > 0.12 ) { // einzelne Halme streifen vorbei
+				st.tick = 0; buzz( i, ( inReed ? 0.13 : 0.06 ) + rnd( 0, 0.08 ) + Math.min( 0.1, speed * 0.04 ), 14 );
+				if ( st.quiet < 0 ) { st.quiet = rnd( 0.16, 0.3 ); audio.rub?.( _p, Math.min( 1, 0.25 + speed * 0.4 ), inReed ); }
+			}
+		} else st.tick = 0;
+
+		// Wasser
+		const s = surface( _tip.x, _tip.z ), wet = !! s && low < s.y - ( st.wet ? - 0.01 : 0 );
+		st.ringT -= dt;
+		if ( wet && ! st.wet ) { // eintauchen
+			const power = M.clamp( 0.3 + Math.max( drop, speed * 0.4 ) * 0.45, 0.3, 1.3 );
+			if ( ! s.brook ) pond.ring( _tip.x, _tip.z, power );
+			if ( power > 0.45 ) pastime.splash( _tip.x, _tip.z, power * 0.6, _v.set( 0, 0, 0 ), s.y );
+			buzz( i, 0.2 + power * 0.35, 45 ); audio.dip?.( _tip, power );
+			st.way = 0; st.ringT = 0.35;
+		} else if ( wet ) {
+			st.way += moved;
+			if ( s.brook ) { // Strömung kribbelt an den Fingern
+				if ( st.ringT < 0 ) { st.ringT = rnd( 0.05, 0.12 ); buzz( i, rnd( 0.07, 0.2 ), 30 ); if ( Math.random() < 0.25 ) pastime.splash( _tip.x, _tip.z, 0.12, _v.set( 0, 0, 0 ), s.y ); }
+				if ( st.quiet < 0 ) { st.quiet = rnd( 0.35, 0.7 ); audio.dip?.( _tip, 0.12 ); }
+			} else if ( st.way > 0.1 && st.ringT < 0 ) { // Finger durchs Wasser ziehen
+				const power = M.clamp( 0.18 + speed * 0.3, 0.2, 0.7 );
+				st.way = 0; st.ringT = 0.3; pond.ring( _tip.x, _tip.z, power ); buzz( i, 0.08 + power * 0.25, 30 );
+				if ( st.quiet < 0 ) { st.quiet = rnd( 0.35, 0.6 ); audio.dip?.( _tip, power * 0.45 ); }
+			}
+		} else if ( st.wet ) { st.drip = 2.6; st.dripT = 0; } // herausgezogen: es tropft nach
+		st.wet = wet;
+		if ( ! wet && st.drip > 0 ) {
+			st.drip -= dt; st.dripT -= dt;
+			if ( st.dripT < 0 ) {
+				st.dripT = rnd( 0.08, 0.2 ) + ( 2.6 - st.drip ) * 0.16;
+				const t = h.bones[ [ 'index', 'middle', 'ring', 'pinky' ][ Math.floor( Math.random() * 4 ) ] + '-finger-tip' ];
+				if ( t ) { _w.copy( t.position ).applyMatrix4( rig.matrixWorld ); pastime.drip( _w ); if ( s && ! s.brook && Math.random() < 0.35 ) pond.ring( _w.x, _w.z, 0.16 ); }
+			}
+		}
+
+		// Regentropfen auf der Hand
+		if ( U.rain.value > 0.05 && ! ( onShelter( _p.x, _p.z, 0.3 ) && _p.y < SHELTER.ridgeY + SHELTER.y ) && ( st.rainT -= dt ) < 0 ) { st.rainT = rnd( 0.08, 0.5 ) / U.rain.value; buzz( i, rnd( 0.04, 0.16 ), 9 ); }
+	}
+
+	const mark = V(); let next = 4;
+	function legs( dt ) {
+		const seen = body.inner.visible && transition.t < 0;
+		for ( let k = 0; k < 2; k ++ ) {
+			let x, y, z; const f = feet[ k ];
+			if ( seen ) ( { x, y, z } = body.legs[ k ].ankle ); else { const e = U.eye.value; x = e.x + ( k - 0.5 ) * 0.2; z = e.z; y = rest ? 9 : inVR ? rig.position.y : player.y; }
+			const up = y - terrainHeight( x, z );
+			press( 2 + k, x, z, 1 - M.smoothstep( up, 0.2, 0.42 ), 1 - M.smoothstep( up, 0.4, 0.9 ), dt );
+			if ( rest ) { f.wet = false; f.x = x; f.z = z; continue; } // am Steg macht das schon der Körper
+			const s = surface( x, z ), wet = !! s && ! s.brook && y - 0.08 < s.y, moved = Math.hypot( x - f.x, z - f.z );
+			f.x = x; f.z = z; f.way = moved < 1 ? f.way + moved : 0;
+			if ( wet && ( ! f.wet || f.way > 0.4 ) ) { f.way = 0; pond.ring( x, z, f.wet ? 0.5 : 0.8 ); }
+			f.wet = wet;
+		}
+		// Spur: hinter einem richtet sich das Gras erst nach und nach wieder auf
+		const e = U.eye.value, down = ! rest && ( inVR ? true : player.onGround );
+		if ( PUSH.length > 4 ) {
+			if ( down && Math.hypot( e.x - mark.x, e.z - mark.z ) > 0.42 ) {
+				if ( Math.hypot( e.x - mark.x, e.z - mark.z ) < 1.5 && ! onDock( mark.x, mark.z ) && ! onShelter( mark.x, mark.z ) ) { PUSH[ next ].value.set( mark.x, mark.z, 0.95, 0.6 ); next = next + 1 < PUSH.length ? next + 1 : 4; }
+				mark.copy( e );
+			}
+			const k = Math.exp( - dt / 1.1 );
+			for ( let n = 4; n < PUSH.length; n ++ ) { PUSH[ n ].value.z *= k; PUSH[ n ].value.w *= k; }
+		}
+	}
+
+	return { opts, audio, slots, state, grassHere, reedHere, surface, buzz,
+		set( on ) { opts.buzz = on; try { localStorage.setItem( 'waldlichtung-vibration', on ? 'an' : 'aus' ); } catch { /* Speicher gesperrt */ } },
+		update( dt ) { if ( sleep.asleep ) return; hand( 0, dt ); hand( 1, dt ); legs( dt ); } };
 } )();
 
 function updateHammock( dt, now ) { // schaukelt leise; in VR ruhig, sobald man darin liegt (sonst Schwindel)
@@ -4590,6 +4736,7 @@ vFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChang
 const vMo = vrGui.addFolder( 'Bewegung' );
 vMo.add( vrOpts, 'walkSpeed', 0.5, 6, 0.1 ).name( 'Laufgeschwindigkeit m/s' );
 vMo.add( vrOpts, 'snapDeg', 15, 90, 15 ).name( 'Drehschritt °' );
+vMo.add( touch.opts, 'buzz' ).name( 'Vibration' ).onChange( v => touch.set( v ) );
 vMo.add( body.opts, 'on' ).name( 'Eigene Beine zeigen' ).onChange( v => body.set( v ) );
 const skinBtn = vMo.add( { next: () => { const n = Object.keys( SKIN ); setSkin( n[ ( n.indexOf( handOpts.skin ) + 1 ) % n.length ] ); skinBtn.name( `Hautton: ${ handOpts.skin }` ); } }, 'next' ).name( `Hautton: ${ handOpts.skin }` );
 
@@ -5220,6 +5367,10 @@ const RECIPES = {
 	},
 	// Schritte: weicher Auftritt (Ferse, dann Ballen) + Halme bzw. Nadeln und Zweiglein
 	wiese( v ) { return step( v, true ); },
+	streif( v ) { // Hand fährt durch Halme: nur Rascheln, kein Auftritt
+		const len = 0.32 + 0.07 * ( v % 3 );
+		return rustle( secs( len + 0.15 ), x => x < 0.8 ? 900 * Math.sin( Math.PI * x / 0.8 ) ** 1.5 : 0, [ 0.001, 0.005 ], [ 0.12, 0.36 ], 0.32 );
+	},
 	waldboden( v ) { return step( v, false ); },
 	ast() { const a = secs( 0.35 ); knock( a, 0.002, [ 1100, 2300, 3900 ], 0.006, 1, 1.4 ); knock( a, 0.03, [ 800, 1900 ], 0.005, 0.5, 1 ); return a; },
 	// Regen auf Laub und Wiese: Tausende einzelner Tropfen, dahinter ein leises Rauschen aus der Ferne
@@ -5314,10 +5465,10 @@ function play( buf, dest, { t = 0, gain = 1, rate = 1, pan = null, loop = false 
 	s.start( t, loop ? Math.random() * buf.duration : 0 );
 	return { src: s, gain: g };
 }
-const VARIANTS = { meise: 4, zilpzalp: 4, fink: 3, rotkehlchen: 5, amsel: 6, taube: 3, kuckuck: 3, specht: 3, kauz: 2, grille: 4, knacks: 9, wiese: 7, waldboden: 7, ast: 2, frosch: FROG_CALLS.length, bach: 2, platsch: 3, plitsch: 4, steg: 4, regen: 2, dach: 1, tropfen: 4 };
+const VARIANTS = { meise: 4, zilpzalp: 4, fink: 3, rotkehlchen: 5, amsel: 6, taube: 3, kuckuck: 3, specht: 3, kauz: 2, grille: 4, knacks: 9, wiese: 7, streif: 4, waldboden: 7, ast: 2, frosch: FROG_CALLS.length, bach: 2, platsch: 3, plitsch: 4, steg: 4, regen: 2, dach: 1, tropfen: 4 };
 if ( lab ) setTimeout( () => { // Vorrat anlegen, Wichtiges zuerst
 	for ( const [ n, v ] of [ [ 'rosa', 0 ], [ 'rosa', 1 ], [ 'blaetter', 0 ], [ 'blaetter', 1 ], [ 'glut', 0 ], [ 'bach', 0 ], [ 'bach', 1 ] ] ) sfx( n, v );
-	for ( const n of [ 'wiese', 'waldboden', 'knacks', 'frosch', 'platsch', 'steg', 'plitsch' ] ) for ( let v = 0; v < VARIANTS[ n ]; v ++ ) sfx( n, v );
+	for ( const n of [ 'wiese', 'streif', 'waldboden', 'knacks', 'frosch', 'platsch', 'steg', 'plitsch' ] ) for ( let v = 0; v < VARIANTS[ n ]; v ++ ) sfx( n, v );
 	for ( const n in VARIANTS ) sfx( n, 0 );
 }, 1500 );
 
@@ -5596,6 +5747,9 @@ const toss = ( pos, vol, wet ) => { tossVoice.pa.position.copy( pos ); tossVoice
 pastime.audio.plop = ( p, power ) => { if ( toss( p, sound.water * 0.75, 0.25 ) ) play( anyOf( 'platsch' ), tossVoice.input, { gain: 0.5 + 0.5 * power, rate: power > 0.8 ? rnd( 0.6, 0.75 ) : rnd( 0.95, 1.2 ) } ); };
 pastime.audio.skip = p => { if ( toss( p, sound.water * 0.75, 0.25 ) ) play( anyOf( 'plitsch' ), tossVoice.input, { gain: 0.4, rate: rnd( 1.5, 1.8 ) } ); };
 pastime.audio.land = ( p, kind, power ) => { if ( toss( p, sound.steps * 1.2, 0.1 ) ) play( anyOf( kind === 'holz' ? 'steg' : 'wiese' ), tossVoice.input, { gain: 0.3 + 0.6 * power, rate: kind === 'holz' ? rnd( 1.1, 1.3 ) : rnd( 1.3, 1.6 ) } ); };
+const touchVoice = spatial( new THREE.Vector3(), 0.6, 1.2 ), touching = ( p, v ) => { touchVoice.pa.position.copy( p ); touchVoice.setVolume( v, 0.06 ); return sound.on; };
+touch.audio.rub = ( p, power, reed ) => { if ( touching( p, sound.steps * 0.7 ) ) play( anyOf( 'streif' ), touchVoice.input, { gain: ( reed ? 0.55 : 0.65 ) * power, rate: reed ? rnd( 0.75, 0.95 ) : rnd( 1, 1.25 ) } ); };
+touch.audio.dip = ( p, power ) => { if ( touching( p, sound.water * 0.7 ) ) play( anyOf( 'plitsch' ), touchVoice.input, { gain: 0.12 + 0.4 * Math.min( 1, power ), rate: rnd( 0.95, 1.35 ) } ); };
 pastime.audio.wood = () => {
 	if ( ! sound.on || ! fire ) return;
 	const now = actx.currentTime;
@@ -5806,6 +5960,7 @@ function animate() {
 		body.update( dt );
 		wild.update( dt );
 		pastime.update( dt );
+		touch.update( dt );
 		updateSound( dt );
 		renderer.render( scene, camera ); // in VR direkt rendern (MSAA des XR-Framebuffers)
 	} else {
@@ -5813,6 +5968,7 @@ function animate() {
 		body.update( dt );
 		wild.update( dt );
 		pastime.update( dt );
+		touch.update( dt );
 		updateSound( dt );
 		pipeline.render();
 	}
@@ -5832,7 +5988,7 @@ async function bench( n = 25 ) {
 	renderer.setAnimationLoop( animate );
 	return + ms.toFixed( 1 );
 }
-window.__demo = { distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
