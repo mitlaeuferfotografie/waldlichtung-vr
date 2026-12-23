@@ -220,7 +220,7 @@ import {
 	positionLocal, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
 	atan, asin, cross, step, min, hash, instanceIndex, pass, mrt, output, velocity, renderOutput, texture, screenUV,
 	normalViewGeometry, positionGeometry, transformNormalToView, varying, select, positionView, fog, reference,
-	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix
+	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix, specularColor, specularColorBlended, specularF90
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
@@ -1316,6 +1316,10 @@ function foliageMaterial( tex, dark, light, warm, flutter, tree = true, farBoost
 	const fl = vec3( sin( ft.add( positionLocal.x.mul( 3.1 ) ).add( positionLocal.y.mul( 2.3 ) ) ), sin( ft.mul( 1.3 ).add( positionLocal.z.mul( 3.7 ) ) ), 0 );
 	mat.positionNode = p0.add( fl.mul( aShade.mul( aShade ).mul( U.windStrength ).mul( flutter ) ) );
 	mat.normalNode = normalViewGeometry; // beidseitig gleich beleuchtet
+	mat.setupSpecular = () => { // Nadeln und Blätter glänzen kaum: sonst spiegeln sie im Gegenlicht weiß und sehen verschneit aus
+		const g = mix( float( 0.12 ), float( 1 ), U.winter );
+		specularColor.assign( vec3( 0.04 ).mul( g ) ); specularColorBlended.assign( vec3( 0.04 ).mul( g ) ); specularF90.assign( g );
+	};
 
 	// Maske; in der Ferne etwas großzügiger, sonst dünnen die Kronen durch Mip-Mapping aus
 	const dist = positionView.z.negate();
