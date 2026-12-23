@@ -3106,7 +3106,7 @@ buildPipeline();
 // ---------------------------------------------------------------------------
 
 let xrBloom = null;
-const vrOpts = { walkSpeed: 2.2, smoothTurn: true, bendView: true, turnSpeed: 80, snapDeg: 30, glow: false, sharp: ( () => { try { return localStorage.getItem( 'waldlichtung-vrschaerfe' ); } catch { return null; } } )() }; // im VR-Menü einstellbar
+const vrOpts = { walkSpeed: 2.2, smoothTurn: true, bendView: true, aimDip: 8, turnSpeed: 80, snapDeg: 30, glow: false, sharp: ( () => { try { return localStorage.getItem( 'waldlichtung-vrschaerfe' ); } catch { return null; } } )() }; // im VR-Menü einstellbar
 
 // Direkt in den Bildspeicher der Brille zeichnen: Farbumrechnung schon im Material statt über ein Zwischenbild.
 // Die Grafikkarte der Quest glättet dann fast umsonst und spart am Bildrand; mit Zwischenbild geht beides nicht.
@@ -3477,7 +3477,12 @@ const sleeveGeo = ( () => {
 		p.setXYZ( i, p.getX( i ) * f, p.getY( i ), p.getZ( i ) * f * 0.8 );
 	}
 	g.computeVertexNormals();
-	return g.rotateX( - Math.PI / 2 ).translate( 0, 0, 0.085 ); // Bündchen am Handgelenk, Ärmel nach +z
+	g.rotateX( - Math.PI / 2 ).translate( 0, 0, 0.085 ); // Bündchen am Handgelenk, Ärmel nach +z
+	// Innen geschlossen: Bei gestrecktem Arm schaut man von hinten hinein und sähe sonst das offene Handgelenk
+	const cap = new THREE.SphereGeometry( 1, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2 ).rotateX( Math.PI / 2 ).scale( 0.0405, 0.0325, 0.05 ).translate( 0, 0, 0.045 ), u = cap.attributes.uv;
+	for ( let i = 0; i < u.count; i ++ ) u.setY( i, 0.7 + 0.2 * u.getY( i ) );
+	cap.computeVertexNormals();
+	return mergeGeometries( [ cap, g ] ); // Kappe zuerst zeichnen: das durchsichtige Ärmelende davor würde sie sonst verdecken
 } )();
 const sleeveMat = new THREE.MeshStandardNodeMaterial( { roughness: 1, transparent: true } );
 {
@@ -3599,6 +3604,12 @@ function armLine( side, wrist, end, dt ) { // Richtung Schulter → end; r.s = w
 	r.s = torso.flat ? 0 : THREE.MathUtils.smoothstep( l / r.len, 0.82, 0.96 );
 	return r;
 }
+try { const a = parseFloat( localStorage.getItem( 'waldlichtung-zeigertiefe' ) ); if ( a >= - 10 && a <= 25 ) vrOpts.aimDip = a; } catch {}
+function dip( dir ) { // Strahl um einige Grad senken: Die geschätzte Schulter sitzt etwas zu tief, sonst läge der Punkt zu weit oben
+	const flat = Math.hypot( dir.x, dir.z ); if ( flat < 0.05 ) return dir;
+	const a = Math.max( - 1.5, Math.atan2( dir.y, flat ) - THREE.MathUtils.degToRad( vrOpts.aimDip ) ), k = Math.cos( a ) / flat;
+	return dir.set( dir.x * k, Math.sin( a ), dir.z * k );
+}
 function alongArm( dir, r, pull, from ) { // dir zur Armlinie ziehen, aber nicht, wenn die Hand bewusst woandershin zeigt
 	return dir.lerp( r.line, pull * r.s * ( 1 - THREE.MathUtils.smoothstep( dir.angleTo( r.line ), from, from * 2 ) ) ).normalize();
 }
@@ -3626,6 +3637,7 @@ function updateHands( dt ) {
 				const arm = armLine( src.handedness, w, w, dt );
 				_pt.set( 0, 0, - 1 ).applyQuaternion( h.bones.wrist.quaternion );
 				if ( ! torso.flat ) _pt.lerp( arm.line, ( 0.78 + 0.14 * arm.s ) * THREE.MathUtils.smoothstep( _ts.distanceTo( w ), 0.12, 0.28 ) ).normalize(); // dicht an der Schulter ist die Linie unbrauchbar
+				if ( ! torso.flat ) dip( _pt );
 				h.rayD.lerp( _pt, h.rayOn ? 1 - Math.exp( - dt * ( 14 + 600 * h.rayD.angleTo( _pt ) ) ) : 1 ).normalize(); // Zittern dämpfen, schnellen Bewegungen sofort folgen
 				h.rayO.copy( w ).addScaledVector( h.rayD, 0.15 ); h.fore.copy( h.rayD ); h.rayOn = true;
 			}
@@ -3651,8 +3663,8 @@ function updateHands( dt ) {
 					_pt.copy( arm.off ).lerp( _pv.copy( arm.line ).applyQuaternion( _pq.copy( c.quaternion ).invert() ), 1 - Math.exp( - 1.2 * dt ) ).normalize();
 					if ( _pt.z < - 0.75 ) arm.off.copy( _pt );
 				}
-				alongArm( h.rayD, arm, 0.6, 0.4 );
-				h.fore.copy( h.rayD ).lerp( arm.line, arm.s * 0.5 ).normalize();
+				alongArm( h.rayD, arm, 0.6, 0.4 ); if ( ! torso.flat ) dip( h.rayD );
+				h.fore.copy( h.rayD );
 			}
 			if ( c.visible && h.point > 0.01 ) {
 				_pt.copy( h.aim ??= new THREE.Vector3( 0, - 0.27, - 0.96 ).normalize() ).applyQuaternion( h.bones.wrist.quaternion ); // Richtung des Zeigefingers, siehe unten
@@ -4180,7 +4192,7 @@ function sitDown( key, poseName ) {
 		rest = { spot, pose };
 		player.vel.set( 0, 0, 0 ); player.vy = 0; player.onGround = true;
 		player.pos.set( exit.x, 0, exit.z ); player.y = exit.y; glide.floor = exit.y;
-		if ( inVR ) showVRLabel( usingHands() ? 'Mach es dir bequem.\nFinger zusammenhalten: rechte Hand dreht und beugt, hoch = aufstehen' : 'Mach es dir bequem.\nTrigger: Blick ausrichten · Stick drücken: aufstehen', 9 );
+		if ( inVR ) showVRLabel( usingHands() ? 'Mach es dir bequem.\nFinger zusammenhalten: rechts drehen und beugen · linke Hand hoch: aufstehen' : 'Mach es dir bequem.\nTrigger: Blick ausrichten · Stick drücken: aufstehen', 9 );
 		hint.style.display = 'none';
 		restChanged();
 		return { dur: pose.lie ? 2.6 : 1.9, path: bow( from, mid, pose.eye ), yaw: pose.yaw, pitch: pose.pitch, lie: pose.lie };
@@ -4396,7 +4408,7 @@ function updateVRRest( dt ) {
 	}
 	if ( ! handHintShown && ! vrMenuOpen && usingHands() ) { // beim ersten Weglegen der Controller
 		handHintShown = labelHint = true;
-		showVRLabel( 'Finger zusammenhalten, Hand bewegen\nlinke Hand: gehen · rechte Hand: drehen, beugen\nHandgelenk antippen: Menü', 12 );
+		showVRLabel( 'Finger zusammenhalten, Hand bewegen\nlinke Hand: gehen · rechte Hand: drehen, runter/hoch: beugen\nHandgelenk antippen: Menü', 12 );
 	}
 	if ( ! ctlHintShown && ! vrMenuOpen && ! usingHands() && inputs.some( s => s?.gamepad ) ) { // einmal erklären, denn einen Dauerstrahl gibt es nicht
 		ctlHintShown = labelHint = true;
@@ -4432,7 +4444,7 @@ function labelBeforeEyes( xrCam ) { // gerade vor dem Blick, unterhalb der Mitte
 }
 
 // Luft-Joysticks für freie Hände: Wo sich Daumen und Zeigefinger schließen, sitzt die Mitte. Linke Hand vor, zurück oder zur Seite = gehen,
-// rechte Hand zur Seite = stufenlos drehen, vor oder zurück = beugen, je weiter weg, desto mehr. Im Sitzen eine Hand deutlich nach oben = aufstehen
+// rechte Hand zur Seite = stufenlos drehen, nach unten = vorbeugen, nach oben = zurücklehnen, je weiter weg, desto mehr. Im Sitzen die linke Hand deutlich nach oben = aufstehen
 const knobs = [ 0, 1 ].map( () => {
 	const mat = op => { const m = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, depthTest: false, fog: false } ); m.colorNode = vec3( 1.0, 0.82, 0.5 ).mul( mix( float( 1 ), float( 0.5 ), U.night ) ); m.opacityNode = op; return m; };
 	const r = positionLocal.xy.length(), ring = new THREE.Mesh( new THREE.CircleGeometry( 0.04, 40 ), mat( smoothstep( 0.031, 0.034, r ).mul( smoothstep( 0.036, 0.039, r ).oneMinus() ).mul( 0.7 ) ) );
@@ -4464,11 +4476,11 @@ function updateKnobs( dt ) { // liefert Gehen (–1 zurück … 1 vor), Drehen, 
 		// linke Hand: in jede Richtung gehen; ein kleiner Schlenker quer zur Hauptrichtung zählt nicht
 		const own = ( a, b ) => Math.sign( a ) * Math.max( 0, Math.abs( a ) - 0.25 * Math.abs( b ) ), gx = turns || rest ? 0 : own( across, along ), gz = turns || rest ? 0 : own( along, across ), g = Math.hypot( gx, gz );
 		const soft = l => THREE.MathUtils.smoothstep( l, 0.02, 0.14 ), k = Math.min( 1, dt * 10 ), f = g > 1e-4 ? soft( g ) / g : 0;
-		n.out += ( ( turns ? Math.sign( d ) * soft( Math.max( 0, Math.abs( d ) - 0.2 * Math.abs( along ) ) ) : gz * f ) - n.out ) * k;
-		// rechte Hand vor oder zurück = beugen; beim Drehen beschreibt der Arm einen Bogen, der zählt nicht mit
-		const b = turns ? Math.sign( along ) * Math.max( 0, Math.abs( along ) - 0.5 * Math.abs( across ) ) : 0;
+		n.out += ( ( turns ? Math.sign( d ) * soft( Math.max( 0, Math.abs( d ) - 0.2 * Math.abs( v.y ) ) ) : gz * f ) - n.out ) * k;
+		// rechte Hand nach unten = vorbeugen, nach oben = zurücklehnen; der Bogen, den der Arm beim Drehen beschreibt, zählt nicht mit
+		const b = turns ? - Math.sign( v.y ) * Math.max( 0, Math.abs( v.y ) - 0.5 * Math.abs( across ) ) : 0;
 		n.side += ( ( turns ? Math.sign( b ) * THREE.MathUtils.smoothstep( Math.abs( b ), 0.03, 0.15 ) : gx * f ) - n.side ) * k;
-		if ( rest && v.y > 0.16 && v.y > Math.max( Math.abs( d ), turns ? Math.abs( along ) : 0 ) && n.age > 0.25 ) { stopKnob( 0 ); stopKnob( 1 ); standUp(); return [ 0, 0, 0, 0 ]; }
+		if ( rest && ! turns && v.y > 0.16 && v.y > Math.hypot( across, along ) && n.age > 0.25 ) { stopKnob( 0 ); stopKnob( 1 ); standUp(); return [ 0, 0, 0, 0 ]; }
 		if ( turns ) { sum[ 1 ] = n.out; sum[ 3 ] = n.side; } else { sum[ 0 ] = n.out; sum[ 2 ] = n.side; }
 		rig.worldToLocal( _v2.setFromMatrixPosition( renderer.xr.getCamera().matrixWorld ) );
 		n.ring.visible = n.ball.visible = n.age > 0.12;
@@ -7334,6 +7346,7 @@ vFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChang
 const vMo = vrGui.addFolder( 'Bewegung' );
 vMo.add( vrOpts, 'walkSpeed', 0.5, 6, 0.1 ).name( 'Laufgeschwindigkeit m/s' );
 vMo.add( vrOpts, 'smoothTurn' ).name( 'Stufenlos drehen' );
+vMo.add( vrOpts, 'aimDip', - 10, 25, 1 ).name( 'Zeiger tiefer °' ).onChange( v => { try { localStorage.setItem( 'waldlichtung-zeigertiefe', v ); } catch {} } );
 vMo.add( vrOpts, 'bendView' ).name( 'Blick neigt sich beim Beugen mit' );
 vMo.add( vrOpts, 'turnSpeed', 30, 160, 10 ).name( 'Drehtempo °/s' );
 vMo.add( vrOpts, 'snapDeg', 15, 90, 15 ).name( 'Drehschritt ° (wenn nicht stufenlos)' );
