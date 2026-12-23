@@ -3502,7 +3502,7 @@ const sleeveMat = new THREE.MeshStandardNodeMaterial( { roughness: 1, transparen
 		group.add( root, sleeve );
 		group.visible = false;
 		rig.add( group );
-		hands[ side ] = { group, bones, rel, sleeve, curl: [ 0.3, 0.4, 0.45, 0.5, 0.5 ], tip: new THREE.Vector3(), tracked: false };
+		hands[ side ] = { group, bones, rel, sleeve, curl: [ 0.3, 0.4, 0.45, 0.5, 0.5 ], tip: new THREE.Vector3(), rayO: new THREE.Vector3(), rayD: new THREE.Vector3( 0, 0, - 1 ), rayOn: false, fore: new THREE.Vector3(), tracked: false };
 	}, undefined, () => console.warn( 'Handmodell konnte nicht geladen werden' ) );
 }
 for ( let i = 0; i < 2; i ++ ) {
@@ -3573,8 +3573,37 @@ function bendFingers( h, goal, k ) {
 	} );
 }
 
+const _fwdZ = new THREE.Vector3( 0, 0, - 1 );
 const _pt = new THREE.Vector3(), _pv = new THREE.Vector3(), _pq = new THREE.Quaternion(), _pr = new THREE.Quaternion();
+// Der Zeiger verlängert den Arm: Grundlage ist der ausgestreckte Zeigefinger (freie Hand) oder der Griff (Controller). Je weiter der
+// Arm gestreckt ist, desto mehr zählt die Linie Schulter–Hand; wie jemand den Controller dabei hält, merkt sich reach.off
+const ARM0 = 0.52, torso = { yaw: 0, set: false, flat: false, head: new THREE.Vector3() };
+const reach = Object.fromEntries( [ 'left', 'right' ].map( s => [ s, { len: ARM0, off: new THREE.Vector3( 0, 0, - 1 ), s: 0, line: new THREE.Vector3() } ] ) );
+try { const o = JSON.parse( localStorage.getItem( 'waldlichtung-zeiger' ) ); for ( const s in reach ) if ( o?.[ s ]?.length === 4 && o[ s ].every( Number.isFinite ) && o[ s ][ 2 ] < - 0.7 ) { reach[ s ].off.fromArray( o[ s ] ).normalize(); reach[ s ].len = THREE.MathUtils.clamp( o[ s ][ 3 ], ARM0, 0.68 ); } } catch {}
+renderer.xr.addEventListener( 'sessionend', () => { torso.set = false; try { localStorage.setItem( 'waldlichtung-zeiger', JSON.stringify( Object.fromEntries( Object.entries( reach ).map( ( [ s, r ] ) => [ s, [ ...r.off.toArray(), r.len ].map( v => + v.toFixed( 4 ) ) ] ) ) ) ); } catch {} } );
+const _tm = new THREE.Matrix4(), _tv = new THREE.Vector3(), _ts = new THREE.Vector3();
+function updateTorso( dt ) { // Oberkörper aus der Kopfhaltung geschätzt: folgt dem Blick etwas träge
+	_tm.copy( rig.matrixWorld ).invert().multiply( renderer.xr.getCamera().matrixWorld );
+	torso.head.setFromMatrixPosition( _tm );
+	const e = _tm.elements; torso.flat = e[ 5 ] < 0.55; // im Liegen sitzt die Schulter woanders
+	if ( Math.hypot( e[ 8 ], e[ 10 ] ) < 0.3 ) return;
+	const yaw = Math.atan2( e[ 8 ], e[ 10 ] ), d = yaw - torso.yaw;
+	torso.yaw += Math.atan2( Math.sin( d ), Math.cos( d ) ) * ( torso.set ? 1 - Math.exp( - 2.5 * dt ) : 1 ); torso.set = true;
+}
+function armLine( side, wrist, end, dt ) { // Richtung Schulter → end; r.s = wie gestreckt der Arm ist (0 … 1)
+	const r = reach[ side ];
+	_ts.set( side === 'right' ? 0.17 : - 0.17, - 0.22, 0.05 ).applyAxisAngle( UP, torso.yaw ).add( torso.head );
+	const l = _ts.distanceTo( wrist );
+	if ( l > r.len ) r.len += ( Math.min( l, 0.68 ) - r.len ) * Math.min( 1, dt * 3 );
+	r.line.copy( end ).sub( _ts ).normalize();
+	r.s = torso.flat ? 0 : THREE.MathUtils.smoothstep( l / r.len, 0.82, 0.96 );
+	return r;
+}
+function alongArm( dir, r, pull, from ) { // dir zur Armlinie ziehen, aber nicht, wenn die Hand bewusst woandershin zeigt
+	return dir.lerp( r.line, pull * r.s * ( 1 - THREE.MathUtils.smoothstep( dir.angleTo( r.line ), from, from * 2 ) ) ).normalize();
+}
 function updateHands( dt ) {
+	updateTorso( dt );
 	for ( const h of Object.values( hands ) ) { h.seen = false; h.group.position.set( 0, 0, 0 ); h.group.quaternion.identity(); }
 	for ( let i = 0; i < 2; i ++ ) {
 		const src = inputs[ i ], h = src && hands[ src.handedness ];
@@ -3593,6 +3622,18 @@ function updateHands( dt ) {
 				h.pinch = at( 'thumb-tip' ).distanceTo( at( 'index-finger-tip' ) );
 				h.fist = ( w.distanceTo( at( 'middle-finger-tip' ) ) + w.distanceTo( at( 'ring-finger-tip' ) ) + w.distanceTo( at( 'pinky-finger-tip' ) ) ) / 3 / palm;
 				h.index = w.distanceTo( at( 'index-finger-tip' ) ) / palm; // gestreckt = zeigt nur
+				// Richtung und Spitze des Zeigefingers im Raum des Handgelenks: beim Zugreifen krümmt er sich, der Strahl bleibt dann stehen
+				const wq = h.bones.wrist.quaternion, first = ! h.aimH;
+				h.aimH ??= new THREE.Vector3( 0, - 0.12, - 1 ).normalize(); h.fromH ??= new THREE.Vector3();
+				_pq.copy( wq ).invert();
+				if ( h.pinch > 0.045 || first ) h.fromH.lerp( _pt.copy( at( 'index-finger-tip' ) ).sub( w ).applyQuaternion( _pq ), first ? 1 : 1 - Math.exp( - 14 * dt ) );
+				if ( h.pinch > 0.045 && h.index > 1.65 ) h.aimH.lerp( _pt.copy( at( 'index-finger-tip' ) ).sub( at( 'index-finger-phalanx-proximal' ) ).applyQuaternion( _pq ).normalize(), first ? 1 : 1 - Math.exp( - 10 * dt ) ).normalize();
+				h.rayO.copy( h.fromH ).applyQuaternion( wq ).add( w );
+				const arm = armLine( src.handedness, w, h.rayO, dt );
+				alongArm( _pt.copy( h.aimH ).applyQuaternion( wq ), arm, 0.3, 0.15 ); // der echte Finger geht vor
+				h.rayD.lerp( _pt, h.rayOn ? 1 - Math.exp( - dt * ( 14 + 600 * h.rayD.angleTo( _pt ) ) ) : 1 ).normalize(); // Zittern dämpfen, schnellen Bewegungen sofort folgen
+				h.rayOn = true;
+				h.fore.set( 0, 0, - 1 ).applyQuaternion( wq ).lerp( arm.line, arm.s ).normalize();
 			}
 			if ( pastime.heldId( i ) === 'tasse' ) bendFingers( h, mugGrip( h, src.handedness ), 1 );
 			h.tracked = true;
@@ -3609,20 +3650,37 @@ function updateHands( dt ) {
 			// Leere Hand zeigt genau dorthin, wohin der Controller zielt: um den Griff drehen, bis Hand und Strahl in dieselbe Richtung gehen
 			h.point = ( h.point ?? 1 ) + ( ( pastime.holding( i ) ? 0 : 1 ) - ( h.point ?? 1 ) ) * k;
 			const c = renderer.xr.getController( i );
+			if ( c.visible ) {
+				const arm = armLine( src.handedness, grip.position, grip.position, dt );
+				h.rayD.copy( arm.off ).applyQuaternion( c.quaternion );
+				if ( arm.s > 0.8 && h.rayD.angleTo( arm.line ) < 0.7 ) { // gestreckter Arm: so liegt der Controller in der Hand
+					_pt.copy( arm.off ).lerp( _pv.copy( arm.line ).applyQuaternion( _pq.copy( c.quaternion ).invert() ), 1 - Math.exp( - 1.2 * dt ) ).normalize();
+					if ( _pt.z < - 0.75 ) arm.off.copy( _pt );
+				}
+				alongArm( h.rayD, arm, 0.6, 0.4 );
+				h.fore.copy( h.rayD ).lerp( arm.line, arm.s * 0.5 ).normalize();
+			}
 			if ( c.visible && h.point > 0.01 ) {
 				_pt.copy( h.aim ??= new THREE.Vector3( 0, - 0.27, - 0.96 ).normalize() ).applyQuaternion( h.bones.wrist.quaternion ); // Richtung des Zeigefingers, siehe unten
-				_pq.identity().slerp( _pr.setFromUnitVectors( _pt, _pv.set( 0, 0, - 1 ).applyQuaternion( c.quaternion ) ), h.point );
+				_pq.identity().slerp( _pr.setFromUnitVectors( _pt, h.rayD ), h.point );
 				h.bones.wrist.position.sub( grip.position ).applyQuaternion( _pq ).add( grip.position );
 				h.bones.wrist.quaternion.premultiply( _pq );
 			}
 			h.curl.forEach( ( c, f ) => { h.curl[ f ] += ( goal[ f ] - c ) * k; } );
-			bendFingers( h, pastime.heldId( i ) === 'tasse' ? mugGrip( h, src.handedness ) : h.curl.map( ( c, f ) => ( f ? [ 0, 1.2, 1.65, 1.05, 0 ] : [ 0.1, 0.5, 0.75, 0, 0, 0 ] ).map( b => b * c ) ), k );
+			bendFingers( h, pastime.heldId( i ) === 'tasse' ? mugGrip( h, src.handedness ) : h.curl.map( ( c, f ) => ( f ? [ 0, 1.2, 1.65, 1.05, 0 ] : [ 0.1, 0.5, 0.75, 0, 0, 0 ] ).map( ( b, j ) => b * c - ( f === 1 && j === 1 ? 0.16 * h.point * ( 1 - trig ) : 0 ) ) ), k ); // Zeigefinger ganz gerade
 			h.tracked = false;
 			// gemessen am Modell (Knöchel bis Spitze, im Raum des Handgelenks), solange der Finger nicht am Trigger zieht
 			if ( h.aim && trig < 0.05 && h.point > 0.95 && h.curl[ 1 ] < 0.08 ) h.aim.lerp( _pt.copy( h.bones[ 'index-finger-tip' ].position ).sub( h.bones[ 'index-finger-phalanx-proximal' ].position ).applyQuaternion( _pq.copy( h.bones.wrist.quaternion ).invert() ).normalize(), 0.3 ).normalize();
 		}
 		h.sleeve.position.copy( h.bones.wrist.position );
 		h.sleeve.quaternion.copy( h.bones.wrist.quaternion );
+		if ( h.fore.lengthSq() > 0.5 && ( h.tracked ? h.live : h.point > 0.01 ) ) h.sleeve.quaternion.premultiply( _pq.identity().slerp( _pr.setFromUnitVectors( _pv.set( 0, 0, - 1 ).applyQuaternion( h.bones.wrist.quaternion ), h.fore ), h.tracked ? 1 : h.point ) ); // Unterarm, Hand und Finger auf einer Linie
+		if ( ! h.tracked ) { // Beginn des Strahls im Raum des Handgelenks merken: krümmt sich der Finger am Trigger, darf der Strahl nicht vom Ziel rutschen
+			const wq = h.bones.wrist.quaternion, w = h.bones.wrist.position, first = ! h.fromC;
+			h.fromC ??= new THREE.Vector3();
+			if ( first || h.curl[ 1 ] < 0.06 ) h.fromC.copy( h.bones[ 'index-finger-tip' ].position ).sub( w ).applyQuaternion( _pq.copy( wq ).invert() );
+			h.rayO.copy( h.fromC ).applyQuaternion( wq ).add( w ); h.rayOn = false;
+		}
 		h.tip.copy( h.bones[ 'index-finger-tip' ].position ).applyMatrix4( rig.matrixWorld );
 		h.seen = true;
 	}
@@ -4218,11 +4276,11 @@ function showVRLabel( text, seconds ) {
 }
 const _o = new THREE.Vector3(), _ground = new THREE.Vector3(), _end = new THREE.Vector3();
 let pointHand = 1, seatAim = null, seatFor = 0;
-function pointer( i, o, dir ) { // Zeigestrahl einer Hand: mit Controller aus der Spitze des sichtbaren Zeigefingers, damit Finger, Strahl und Punkt auf einer Linie liegen
-	const c = renderer.xr.getController( i ), src = inputs[ i ], h = src && ! src.hand && hands[ src.handedness ];
+function pointer( i, o, dir ) { // Zeigestrahl einer Hand aus der Spitze des Zeigefingers: Arm, Finger, Strahl und Punkt liegen auf einer Linie (updateHands)
+	const c = renderer.xr.getController( i ), src = inputs[ i ], h = src && hands[ src.handedness ];
 	if ( ! c.visible ) return false;
-	if ( h?.seen ) o.copy( h.bones[ 'index-finger-tip' ].position ).applyMatrix4( rig.matrixWorld ); else o.setFromMatrixPosition( c.matrixWorld );
-	dir.set( 0, 0, - 1 ).transformDirection( c.matrixWorld );
+	if ( h?.seen ) { o.copy( h.rayO ).applyMatrix4( rig.matrixWorld ); dir.copy( h.rayD ).transformDirection( rig.matrixWorld ); return true; }
+	o.setFromMatrixPosition( c.matrixWorld ); dir.set( 0, 0, - 1 ).transformDirection( c.matrixWorld );
 	return true;
 }
 function aimRay( i ) { // wohin zeigt diese Hand wirklich? Platz, Bodenpunkt und Länge des Strahls
@@ -5404,7 +5462,7 @@ const pastime = ( () => {
 	let warm = 4; // die ersten Bilder unter der Erde mitzeichnen: Shader sind fertig, bevor man wirft
 	const take = kind => {
 		const list = things.filter( t => t.kind === kind && t.state !== 'hand' ), t = list.find( t => t.state === 'idle' ) || list.sort( ( a, b ) => b.t - a.t )[ 0 ];
-		if ( t ) { t.t = 0; t.hops = 0; t.size = 1; t.mesh.visible = true; t.mesh.scale.setScalar( 1 ); t.trail.length = 0; }
+		if ( t ) { t.t = 0; t.hops = 0; t.size = 1; t.calm = 0; t.heard = - 1; t.mesh.visible = true; t.mesh.scale.setScalar( 1 ); t.trail.length = 0; }
 		return t;
 	};
 	const idle = t => { t.state = 'idle'; t.mesh.visible = false; t.hand = - 1; };
@@ -5441,7 +5499,7 @@ const pastime = ( () => {
 	function step( t, dt ) {
 		const p = t.mesh.position, v = t.vel;
 		v.y -= G * dt; p.addScaledVector( v, dt );
-		t.mesh.rotation.x += t.spin.x * dt; t.mesh.rotation.y += t.spin.y * dt; t.mesh.rotation.z += t.spin.z * dt;
+		const w = t.spin.length(); if ( w > 1e-3 ) t.mesh.quaternion.premultiply( _dq.setFromAxisAngle( _d1.copy( t.spin ).divideScalar( w ), w * dt ) );
 		if ( t.kind === 'holz' && v.y < 0 && p.y < FIRE.y + 0.42 && Math.hypot( p.x - FIRE.x, p.z - FIRE.z ) < 0.55 ) return intoFire( t );
 		if ( inPond( p.x, p.z ) ) {
 			if ( p.y > POND.level ) return;
@@ -5450,21 +5508,72 @@ const pastime = ( () => {
 			if ( t.kind === 'stein' && vh > ( t.hops ? 1.15 : 2 ) && - v.y / vh < ( t.hops ? 1.4 : 1.05 ) && t.hops < 7 ) { // flach genug: springt übers Wasser
 				t.hops ++;
 				pond.ring( p.x, p.z, 0.65 ); splash( p.x, p.z, 0.35, v ); audio.skip?.( p, 0.75 );
-				p.y += 0.02; v.x *= 0.63; v.z *= 0.63; v.y = 1.65 * Math.pow( 0.86, t.hops - 1 ); // sichtbare Bögen: 14, 10, 8 cm t.mesh.rotation.x = t.mesh.rotation.z = 0;
+				p.y += 0.02; v.x *= 0.63; v.z *= 0.63; v.y = 1.65 * Math.pow( 0.86, t.hops - 1 ); // sichtbare Bögen: 14, 10, 8 cm
 				return;
 			}
 			pond.ring( p.x, p.z, t.kind === 'holz' ? 1.6 : 1.15 ); splash( p.x, p.z, t.kind === 'holz' ? 1.3 : 0.8, v ); audio.plop?.( p, t.kind === 'holz' ? 1 : 0.6 );
 			t.state = t.kind === 'holz' ? 'float' : 'sink'; t.t = 0; v.multiplyScalar( 0.12 );
 			return;
 		}
-		const r = t.kind === 'holz' ? 0.045 : 0.014, ice = season.now === 'winter' && pondDist( p.x, p.z ) < - 0.02 && ! onDock( p.x, p.z ), y = ( ice ? POND.level : walkHeight( p.x, p.z ) ) + r;
-		if ( p.y > y ) return;
-		p.y = y;
-		if ( v.y < - 0.9 ) audio.land?.( p, ice ? 'eis' : t.kind, Math.min( 1, - v.y / 5 ) );
-		const k = t.kind === 'holz' ? 0.18 : 0.32;
-		v.y = - v.y * k; v.x *= ice ? 0.93 : 0.55; v.z *= ice ? 0.93 : 0.55; t.spin.multiplyScalar( 0.35 );
-		if ( t.kind === 'holz' ) t.mesh.rotation.z = Math.PI / 2; else { t.mesh.rotation.x *= 0.3; t.mesh.rotation.z *= 0.3; }
-		if ( v.length() < 0.45 ) { t.state = 'lie'; t.t = 0; }
+		// Boden: Stoß an der Stelle, die wirklich aufkommt. Ein Scheit setzt mit einem Ende auf, kippt um und rollt aus
+		const wood = t.kind === 'holz', r = wood ? 0.045 : 0.014, half = wood ? LOG_L / 2 - r : 0, ice = season.now === 'winter' && pondDist( p.x, p.z ) < - 0.02 && ! onDock( p.x, p.z );
+		_ax.set( 0, 1, 0 ).applyQuaternion( t.mesh.quaternion );
+		let hit = 0, deep = 0;
+		for ( const e of wood ? [ 1, - 1 ] : [ 0 ] ) {
+			_rc.copy( _ax ).multiplyScalar( half * e );
+			const x = p.x + _rc.x, z = p.z + _rc.z, under = ( ice ? POND.level : walkHeight( x, z ) ) + r - p.y - _rc.y;
+			if ( under <= 0 ) continue;
+			hit ++; deep = Math.max( deep, under ); _rc.y -= r;
+			_vc.copy( t.spin ).cross( _rc ).add( v ); // Tempo des Aufsetzpunkts
+			if ( _vc.y >= 0 ) continue;
+			if ( _vc.y < - 0.9 && t.t - ( t.heard ?? - 1 ) > 0.08 ) { t.heard = t.t; audio.land?.( p, ice ? 'eis' : t.kind, Math.min( 1, - _vc.y / 5 ) ); }
+			const spring = _vc.y < - 0.6 ? ice ? 0.4 : wood ? 0.24 : 0.32 : 0, down = - _vc.y;
+			const jn = down * ( 1 + spring ) / give( _d1.set( 0, 1, 0 ), wood, half, r );
+			push( t, _d1.set( 0, 1, 0 ), jn, wood, half, r );
+			_vc.copy( t.spin ).cross( _rc ).add( v ).setY( 0 ); const slip = _vc.length();
+			if ( slip > 1e-3 ) { _d1.copy( _vc ).divideScalar( - slip ); push( t, _d1, Math.min( ( ice ? 0.06 : 0.6 ) * jn, slip / give( _d1, wood, half, r ) ), wood, half, r ); }
+		}
+		if ( ! hit ) { t.calm = 0; return; }
+		p.y += deep;
+		const drag = Math.exp( - dt * ( ice ? 0.5 : wood ? 2.2 : 5 ) ); v.x *= drag; v.z *= drag; t.spin.multiplyScalar( Math.exp( - dt * ( ice ? 1 : wood ? 4 : 9 ) ) ).clampLength( 0, 40 ); // Gras bremst
+		if ( ! wood ) t.mesh.quaternion.premultiply( _dq.identity().slerp( _dq2.setFromUnitVectors( _ax, _d1.set( 0, _ax.y < 0 ? - 1 : 1, 0 ) ), Math.min( 1, dt * 9 ) ) ); // flache Kiesel legen sich hin
+		t.calm = Math.hypot( v.x, v.z ) < 0.12 && Math.abs( v.y ) < 0.3 && t.spin.length() < ( wood ? 1.2 : 9 ) && ( wood ? Math.abs( _ax.y ) < 0.25 : Math.abs( _ax.y ) > 0.97 ) ? ( t.calm || 0 ) + dt : 0;
+		if ( t.calm > 0.15 || t.t > 6 ) { t.state = 'lie'; t.t = 0; }
+	}
+	// Starrer Körper mit Masse 1: Scheit = Stab, Kiesel = Kugel. _rc zeigt vom Schwerpunkt zum Aufsetzpunkt, _ax ist die Längsachse
+	const _ax = V3( 0, 0, 0 ), _rc = V3( 0, 0, 0 ), _vc = V3( 0, 0, 0 ), _d1 = V3( 0, 0, 0 ), _tq = V3( 0, 0, 0 ), _al = V3( 0, 0, 0 ), _dq = new THREE.Quaternion(), _dq2 = new THREE.Quaternion();
+	function turn( dir, wood, half, r ) { // Drehantwort auf einen Einheitsstoß
+		_tq.copy( _rc ).cross( dir );
+		if ( ! wood ) return _tq.divideScalar( 0.4 * r * r );
+		const a = _tq.dot( _ax ); _al.copy( _ax ).multiplyScalar( a );
+		return _tq.sub( _al ).divideScalar( half * half / 3 + r * r / 4 ).addScaledVector( _al, 2 / ( r * r ) );
+	}
+	const give = ( dir, wood, half, r ) => 1 + turn( dir, wood, half, r ).cross( _rc ).dot( dir );
+	const push = ( t, dir, j, wood, half, r ) => { t.vel.addScaledVector( dir, j ); t.spin.addScaledVector( turn( dir, wood, half, r ), j ); };
+	const _from = V3( 0, 0, 0 ), _n = V3( 0, 0, 0 );
+	function bounce( t, n, k ) { // prallt an Stamm oder Fels ab
+		const vn = t.vel.dot( n ); if ( vn >= 0 ) return;
+		audio.land?.( t.mesh.position, t.kind, Math.min( 1, - vn / 6 ) );
+		t.vel.addScaledVector( n, - vn ).multiplyScalar( 0.75 ).addScaledVector( n, - vn * k );
+		t.spin.multiplyScalar( 0.5 ).add( _vc.copy( n ).cross( t.vel ).multiplyScalar( t.kind === 'holz' ? 2 : 6 ) ).clampLength( 0, 30 );
+	}
+	function obstacles3( t, from ) {
+		const p = t.mesh.position, k = t.kind === 'holz' ? 0.25 : 0.42, R = 0.2 + ( t.kind === 'holz' ? 0.06 : 0.02 );
+		const dx = p.x - from.x, dz = p.z - from.z, l2 = dx * dx + dz * dz;
+		if ( l2 > 1e-8 ) for ( const s of treeSpots ) {
+			const u = M.clamp( ( ( s.x - from.x ) * dx + ( s.z - from.z ) * dz ) / l2, 0, 1 ), x = from.x + dx * u - s.x, z = from.z + dz * u - s.z, d = Math.hypot( x, z );
+			if ( d > R || p.y > terrainHeight( s.x, s.z ) + 7 ) continue;
+			_n.set( from.x - s.x, 0, from.z - s.z ).normalize(); p.x = s.x + _n.x * ( R + 0.01 ); p.z = s.z + _n.z * ( R + 0.01 );
+			return bounce( t, _n, k );
+		}
+		if ( ! dotList.length ) dotList.push( ...solids, ...pointables );
+		_vc.copy( p ).sub( from ); const far = _vc.length(); if ( far < 1e-4 ) return;
+		dotRay.set( from, _vc.divideScalar( far ) ); dotRay.far = far + 0.04;
+		const h = dotRay.intersectObjects( dotList, false )[ 0 ]; if ( ! h?.face ) return;
+		_n.copy( h.face.normal ).transformDirection( h.object.matrixWorld ); if ( _n.dot( _vc ) > 0 ) _n.negate();
+		p.copy( h.point ).addScaledVector( _n, 0.045 );
+		bounce( t, _n, k );
+		if ( _n.y > 0.6 && t.vel.length() < 0.5 ) { t.state = 'lie'; t.t = 0; } // bleibt oben liegen
 	}
 	function intoFire( t ) {
 		idle( t );
@@ -5475,17 +5584,42 @@ const pastime = ( () => {
 	}
 	const toward = ( from, to, T, v ) => v.set( ( to.x - from.x ) / T, ( to.y - from.y ) / T + G * T / 2, ( to.z - from.z ) / T );
 	const hearth = V3( FIRE.x, FIRE.y + 0.3, FIRE.z );
-	function fling( t, late = 0 ) { // losgelassen: Schwung der Hand, beim Holz mit etwas Hilfe ins Feuer; late: so lange ist die Hand schon offen
-		const p = t.mesh.position, tr = t.trail, b = tr.findLast( x => x.t <= t.t - late + 1e-3 ) ?? tr.at( - 1 ), a = b && tr.find( x => x.t >= b.t - 0.09 && x.t < b.t ) || tr[ 0 ];
-		t.vel.set( 0, 0, 0 );
-		if ( a && b && b.t - a.t > 0.01 ) t.vel.copy( b.p ).sub( a.p ).multiplyScalar( 1.3 / ( b.t - a.t ) ).clampLength( 0, 12 );
-		if ( t.kind === 'holz' ) {
-			const h = p.y - hearth.y, T = ( t.vel.y + Math.sqrt( Math.max( 0, t.vel.y ** 2 + 2 * G * Math.max( 0, h ) ) ) ) / G, off = Math.hypot( p.x + t.vel.x * T - FIRE.x, p.z + t.vel.z * T - FIRE.z );
-			const dx = FIRE.x - p.x, dz = FIRE.z - p.z, D = Math.hypot( dx, dz ), vh = Math.hypot( t.vel.x, t.vel.z ), aim = vh > 0.7 && D < 4.5 && ( t.vel.x * dx + t.vel.z * dz ) / ( vh * D ) > 0.8; // grob in die Richtung reicht
-			if ( off < 1.3 || aim ) toward( p, hearth, M.clamp( T, 0.35 + D * 0.09, 1.2 ), t.vel );
-			t.spin.set( rnd( - 2, 2 ), rnd( - 1, 1 ), rnd( - 3, 3 ) );
-		} else t.spin.set( 0, 18, 0 );
-		t.state = 'fly'; t.t = 0; t.hand = - 1;
+	const _tv1 = V3( 0, 0, 0 ), _tw = V3( 0, 0, 0 ), _sq = new THREE.Quaternion();
+	function sample( t ) { // Bewegung der Hand mitschreiben: Tempo möglichst von der Brille selbst, sonst aus dem Weg
+		const g = renderer.xr.getControllerGrip( t.hand ), a = t.trail.at( - 1 ), s = { t: t.t, p: _hp.clone(), q: _hq.clone(), rig: rig.position.clone(), v: V3( 0, 0, 0 ), w: V3( 0, 0, 0 ) }, dt = a ? s.t - a.t : 0;
+		if ( dt > 1e-4 ) {
+			const real = ! inputs[ t.hand ]?.hand && g.visible;
+			if ( real && g.hasLinearVelocity ) {
+				s.v.copy( g.linearVelocity ).applyQuaternion( rig.quaternion );
+				_v.copy( s.rig ).sub( a.rig ).divideScalar( dt ); if ( _v.length() < 4 ) s.v.add( _v ); // Schwung vom Gehen
+			} else s.v.copy( s.p ).sub( a.p ).divideScalar( dt );
+			if ( real && g.hasAngularVelocity ) s.w.copy( g.angularVelocity ).applyQuaternion( rig.quaternion );
+			else { _sq.copy( a.q ).invert().premultiply( s.q ); if ( _sq.w < 0 ) _sq.set( - _sq.x, - _sq.y, - _sq.z, - _sq.w ); s.w.set( _sq.x, _sq.y, _sq.z ).multiplyScalar( 2 / dt ); }
+		}
+		t.trail.push( s );
+		while ( t.trail.length > 2 && t.trail[ 0 ].t < t.t - 0.35 ) t.trail.shift();
+	}
+	function swing( t, late, v, w ) { // Schwung im Moment des Loslassens: kurz um das höchste Tempo gemittelt, denn die Finger öffnen immer etwas zu spät
+		const end = t.t - late + 1e-3, list = t.trail.filter( ( s, k ) => k && s.t <= end && s.t > end - 0.14 );
+		v.set( 0, 0, 0 ); w.set( 0, 0, 0 );
+		if ( ! list.length ) return 0;
+		let m = 0; list.forEach( ( s, k ) => { if ( s.v.lengthSq() > list[ m ].v.lengthSq() ) m = k; } );
+		if ( list.at( - 1 ).v.length() < 0.4 * list[ m ].v.length() ) m = list.length - 1; // Hand schon wieder ruhig: nur abgelegt
+		let sum = 0; for ( const [ k, f ] of [ [ m - 1, 1 ], [ m, 2 ], [ m + 1, 1 ] ] ) if ( list[ k ] && ( k === m || list[ k ].v.length() > 0.5 * list[ m ].v.length() ) ) { v.addScaledVector( list[ k ].v, f ); w.addScaledVector( list[ k ].w, f ); sum += f; }
+		v.divideScalar( sum ); w.divideScalar( sum );
+		return v.length();
+	}
+	function fling( t, late = 0 ) { // losgelassen; late: so lange ist die Hand schon offen oder verschwunden
+		const p = t.mesh.position, wood = t.kind === 'holz', b = t.trail.findLast( x => x.t <= t.t - late + 1e-3 ), h = hands[ inputs[ t.hand ]?.handedness ];
+		swing( t, late, t.vel, t.spin );
+		if ( h?.seen && ! h.tracked && t.vel.length() > 0.8 ) t.vel.add( _tw.copy( t.spin ).clampLength( 0, 18 ).cross( _tv1.copy( h.tip ).sub( _hp ).multiplyScalar( 0.45 ) ) ); // Handgelenk: es verlässt die Hand an den Fingern
+		t.vel.multiplyScalar( wood ? 1.08 : 1.2 ).clampLength( 0, wood ? 9 : 16 ); t.spin.clampLength( 0, wood ? 9 : 25 );
+		if ( late && b && t.t > 0.3 ) p.copy( b.p ).addScaledVector( t.vel, Math.min( late, 0.1 ) ); // ab dem Öffnen der Finger ist es schon unterwegs
+		if ( wood ) { // knapp daneben gezielt: unmerklich ins Feuer lenken, sonst fliegt es, wie es geworfen wurde
+			const T = ( t.vel.y + Math.sqrt( Math.max( 0, t.vel.y ** 2 + 2 * G * Math.max( 0, p.y - hearth.y ) ) ) ) / G;
+			if ( T > 0.12 ) { toward( p, hearth, T, _tv1 ); if ( _tv1.distanceTo( t.vel ) < 0.35 + 0.22 * t.vel.length() ) t.vel.copy( _tv1 ); }
+		}
+		t.state = 'fly'; t.t = 0; t.heard = - 1; t.calm = 0; t.hand = - 1;
 	}
 
 	// --- VR: zeigen oder hinfassen, halten, werfen
@@ -5557,6 +5691,7 @@ const pastime = ( () => {
 			if ( ! h ) { if ( held[ i ] && by[ i ] === 'finger' ) letGo( i ); g.shut = g.signal = false; continue; }
 			if ( held[ i ] ) {
 				if ( by[ i ] !== 'finger' || src.handedness !== g.side ) { letGo( i ); continue; }
+				if ( ! h.live && ! held[ i ].x && g.gone > 0.05 && g.gone < 0.25 && swing( held[ i ], g.gone, _tv1, _tw ) > 2.2 ) { const t = held[ i ]; held[ i ] = null; g.shut = g.signal = false; fling( t, g.gone ); g.gone = 0; continue; } // mitten im Schwung aus den Augen verloren: das war der Wurf
 				if ( ! h.live ) { if ( ( g.gone += dt ) > 2 ) { letGo( i ); g.shut = g.signal = false; if ( ! [ ...renderer.xr.getSession()?.inputSources || [] ].includes( src ) ) inputs[ i ] = null; } continue; } // verdeckt: zwei Sekunden Geduld
 				if ( g.gone ) { g.back = 0.3; g.gone = 0; } // gerade wieder aufgetaucht: die ersten Bilder sind unsicher
 				g.back -= dt;
@@ -5705,10 +5840,11 @@ const pastime = ( () => {
 				const k = M.smoothstep( t.t, 0, 0.22 );
 				p.lerpVectors( t.from, _hp, k );
 				t.mesh.quaternion.copy( _hq ); if ( t.kind === 'holz' ) t.mesh.quaternion.multiply( _lay );
-				t.trail.push( { t: t.t, p: _hp.clone() } );
-				while ( t.trail.length > 2 && t.trail[ 0 ].t < t.t - 0.3 ) t.trail.shift();
+				sample( t );
 			} else if ( t.state === 'fly' ) {
+				_from.copy( p );
 				for ( let left = Math.min( dt, 0.1 ); left > 0 && t.state === 'fly'; left -= 0.012 ) step( t, Math.min( left, 0.012 ) );
+				if ( t.state === 'fly' ) obstacles3( t, _from );
 				if ( t.kind === 'stein' && t.state !== 'idle' ) t.mesh.scale.setScalar( t.size = Math.max( t.size, farScale( p ) ) );
 				if ( t.t > 8 ) idle( t );
 			} else if ( t.state === 'sink' ) {
@@ -6490,7 +6626,7 @@ const heaven = ( () => {
 			const clear = U.night.value > 0.01 && weather.k < 0.995; dots3.visible = clear || warm > 0;
 			let pick3 = - 1, fast = false;
 			if ( opts.on && U.night.value > 0.7 && weather.k < 0.3 && ! vrMenuOpen && transition.t < 0 && ! ( inVR && onShelter( eye.x, eye.z ) && look.y > 0.9 ) ) {
-				if ( inVR ) for ( let i = 0; i < 2 && pick3 < 0; i ++ ) { const c = renderer.xr.getController( i ); if ( ! c.visible ) continue; aim.set( 0, 0, - 1 ).transformDirection( c.matrixWorld ); if ( aim.y > 0.3 ) { pick3 = find( aim ); fast = pick3 >= 0; } }
+				if ( inVR ) for ( let i = 0; i < 2 && pick3 < 0; i ++ ) { if ( ! pointer( i, _pt, aim ) ) continue; if ( aim.y > 0.3 ) { pick3 = find( aim ); fast = pick3 >= 0; } }
 				if ( pick3 < 0 && look.y > 0.22 ) pick3 = find( look );
 			}
 			if ( pick3 !== want ) { want = pick3; dwell = 0; } else dwell += dt;
@@ -7417,7 +7553,6 @@ function updateTiles3D( dt ) {
 		const c = renderer.xr.getController( i );
 		if ( ! c.visible ) continue;
 		pointer( i, _o, _d2 );
-		if ( ! tiles3D.parent ) _o.setFromMatrixPosition( c.matrixWorld ); // die Einstellseite rechnet selbst ab dem Controller
 		tileRay.set( _o, _d2 );
 		const hit = tileRay.intersectObjects( active, false )[ 0 ];
 		if ( hit ) {
@@ -7460,7 +7595,15 @@ function showVRPage( page ) {
 vrMenuMesh.scale.setScalar( 1.2 );
 vrMenuMesh.position.set( 0, - 0.02, - 1.05 );
 vrMenuAnchor.add( vrMenu );
-for ( let i = 0; i < 2; i ++ ) vrMenu.listenToXRControllerEvents( renderer.xr.getController( i ) );
+for ( let i = 0; i < 2; i ++ ) { // die Einstellseite bekommt denselben Strahl wie alles andere
+	const c = renderer.xr.getController( i ), aimer = new THREE.Object3D(), o = new THREE.Vector3(), d = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3( 1, 1, 1 );
+	for ( const type of [ 'move', 'select', 'selectstart', 'selectend' ] ) c.addEventListener( type, () => {
+		if ( ! vrMenuOpen || tiles3D.parent || ! pointer( i, o, d ) ) return;
+		aimer.matrixWorld.compose( o, q.setFromUnitVectors( _fwdZ, d ), one );
+		aimer.dispatchEvent( { type } );
+	} );
+	vrMenu.listenToXRControllerEvents( aimer );
+}
 
 let vrMenuOpen = false;
 function setVRMenu( open ) {
@@ -8621,7 +8764,7 @@ function setSeason( name ) {
 	} );
 }
 natur?.capture();
-window.__demo = { batch, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { batch, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
