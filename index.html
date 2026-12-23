@@ -3106,7 +3106,7 @@ buildPipeline();
 // ---------------------------------------------------------------------------
 
 let xrBloom = null;
-const vrOpts = { walkSpeed: 2.2, smoothTurn: true, turnSpeed: 80, snapDeg: 30, glow: false, sharp: ( () => { try { return localStorage.getItem( 'waldlichtung-vrschaerfe' ); } catch { return null; } } )() }; // im VR-Menü einstellbar
+const vrOpts = { walkSpeed: 2.2, smoothTurn: true, bendView: true, turnSpeed: 80, snapDeg: 30, glow: false, sharp: ( () => { try { return localStorage.getItem( 'waldlichtung-vrschaerfe' ); } catch { return null; } } )() }; // im VR-Menü einstellbar
 
 // Direkt in den Bildspeicher der Brille zeichnen: Farbumrechnung schon im Material statt über ein Zwischenbild.
 // Die Grafikkarte der Quest glättet dann fast umsonst und spart am Bildrand; mit Zwischenbild geht beides nicht.
@@ -3424,7 +3424,7 @@ renderer.xr.addEventListener( 'sessionend', onSessionEnd );
 
 // ---------------------------------------------------------------------------
 // Fortbewegung
-//   VR:  linker Stick = laufen (in Blickrichtung), rechter Stick = drehen
+//   VR:  linker Stick = laufen (in Blickrichtung), rechter Stick = drehen, vor/zurück = beugen
 //   PC:  W/A/S/D oder Pfeiltasten, Shift = schneller
 // ---------------------------------------------------------------------------
 
@@ -3575,7 +3575,7 @@ function bendFingers( h, goal, k ) {
 
 const _fwdZ = new THREE.Vector3( 0, 0, - 1 );
 const _pt = new THREE.Vector3(), _pv = new THREE.Vector3(), _pq = new THREE.Quaternion(), _pr = new THREE.Quaternion();
-// Der Zeiger verlängert den Arm: Grundlage ist der ausgestreckte Zeigefinger (freie Hand) oder der Griff (Controller). Je weiter der
+// Der Zeiger verlängert den Arm: Grundlage ist die Linie Schulter–Hand (freie Hand) oder der Griff (Controller), nie die Haltung der Finger. Je weiter der
 // Arm gestreckt ist, desto mehr zählt die Linie Schulter–Hand; wie jemand den Controller dabei hält, merkt sich reach.off
 const ARM0 = 0.52, torso = { yaw: 0, set: false, flat: false, head: new THREE.Vector3() };
 const reach = Object.fromEntries( [ 'left', 'right' ].map( s => [ s, { len: ARM0, off: new THREE.Vector3( 0, 0, - 1 ), s: 0, line: new THREE.Vector3() } ] ) );
@@ -3622,18 +3622,12 @@ function updateHands( dt ) {
 				h.pinch = at( 'thumb-tip' ).distanceTo( at( 'index-finger-tip' ) );
 				h.fist = ( w.distanceTo( at( 'middle-finger-tip' ) ) + w.distanceTo( at( 'ring-finger-tip' ) ) + w.distanceTo( at( 'pinky-finger-tip' ) ) ) / 3 / palm;
 				h.index = w.distanceTo( at( 'index-finger-tip' ) ) / palm; // gestreckt = zeigt nur
-				// Richtung und Spitze des Zeigefingers im Raum des Handgelenks: beim Zugreifen krümmt er sich, der Strahl bleibt dann stehen
-				const wq = h.bones.wrist.quaternion, first = ! h.aimH;
-				h.aimH ??= new THREE.Vector3( 0, - 0.12, - 1 ).normalize(); h.fromH ??= new THREE.Vector3();
-				_pq.copy( wq ).invert();
-				if ( h.pinch > 0.045 || first ) h.fromH.lerp( _pt.copy( at( 'index-finger-tip' ) ).sub( w ).applyQuaternion( _pq ), first ? 1 : 1 - Math.exp( - 14 * dt ) );
-				if ( h.pinch > 0.045 && h.index > 1.65 ) h.aimH.lerp( _pt.copy( at( 'index-finger-tip' ) ).sub( at( 'index-finger-phalanx-proximal' ) ).applyQuaternion( _pq ).normalize(), first ? 1 : 1 - Math.exp( - 10 * dt ) ).normalize();
-				h.rayO.copy( h.fromH ).applyQuaternion( wq ).add( w );
-				const arm = armLine( src.handedness, w, h.rayO, dt );
-				alongArm( _pt.copy( h.aimH ).applyQuaternion( wq ), arm, 0.3, 0.15 ); // der echte Finger geht vor
+				// Der Zeiger hängt fest am Arm: Linie Schulter–Handgelenk, das Handgelenk lenkt nur ein wenig mit. Wie die Finger stehen, spielt keine Rolle
+				const arm = armLine( src.handedness, w, w, dt );
+				_pt.set( 0, 0, - 1 ).applyQuaternion( h.bones.wrist.quaternion );
+				if ( ! torso.flat ) _pt.lerp( arm.line, ( 0.78 + 0.14 * arm.s ) * THREE.MathUtils.smoothstep( _ts.distanceTo( w ), 0.12, 0.28 ) ).normalize(); // dicht an der Schulter ist die Linie unbrauchbar
 				h.rayD.lerp( _pt, h.rayOn ? 1 - Math.exp( - dt * ( 14 + 600 * h.rayD.angleTo( _pt ) ) ) : 1 ).normalize(); // Zittern dämpfen, schnellen Bewegungen sofort folgen
-				h.rayOn = true;
-				h.fore.set( 0, 0, - 1 ).applyQuaternion( wq ).lerp( arm.line, arm.s ).normalize();
+				h.rayO.copy( w ).addScaledVector( h.rayD, 0.15 ); h.fore.copy( h.rayD ); h.rayOn = true;
 			}
 			if ( pastime.heldId( i ) === 'tasse' ) bendFingers( h, mugGrip( h, src.handedness ), 1 );
 			h.tracked = true;
@@ -3755,17 +3749,62 @@ function vrLocomotion( dt ) {
 	updateWristButton();
 	updateTiles3D( dt );
 	pollMenuButton( session );
-	let move = [ 0, 0 ], turn = 0;
+	let move = [ 0, 0 ], turn = 0, bend = 0;
 	for ( const src of session.inputSources ) {
 		if ( ! src.gamepad ) continue;
 		if ( vrAwake( src ) ) return;
 		if ( src.handedness === 'left' ) move = stickOf( src );
-		else if ( src.handedness === 'right' ) turn = stickOf( src )[ 0 ];
+		else if ( src.handedness === 'right' ) {
+			const [ x, y ] = stickOf( src ); turn = x;
+			if ( Math.abs( y ) > Math.abs( x ) ) bend = - Math.sign( y ) * THREE.MathUtils.smoothstep( Math.abs( y ), 0.3, 1 );
+		}
 	}
 
-	const [ go, swing ] = updateKnobs( dt );
-	if ( go ) move = [ 0, - go ];
+	const [ go, swing, side, tilt ] = updateKnobs( dt );
+	if ( tilt ) bend = tilt;
+	if ( go || side ) move = [ side, - go ];
 
+	_head.setFromMatrixPosition( renderer.xr.getCamera().matrixWorld );
+	pastime.grips( dt );
+	updateVRRest( dt );
+	if ( rest && Math.hypot( ...move ) > 0.8 ) standUp(); // kräftig drücken = aufstehen
+	bendOff(); // Gehen, Drehen und Augenhöhe rechnen mit aufrechtem Körper
+	vrMove( dt, move, turn, swing );
+	bendOn( dt, bend );
+}
+
+// Vorbeugen und Zurücklehnen: Der Kopf wandert auf einem Bogen um die Hüfte, der Blick neigt sich nur knapp halb so stark mit
+// (das verträgt der Magen besser). Es hält, solange man die Hand hält, danach richtet man sich wieder auf
+const bow3 = { k: 0, on: false, fwd: new THREE.Vector3( 0, 0, - 1 ), pos: new THREE.Vector3(), q: new THREE.Quaternion(), putP: new THREE.Vector3(), putQ: new THREE.Quaternion() };
+const _bp = new THREE.Vector3(), _bx = new THREE.Vector3(), _bh = new THREE.Vector3();
+const rigBase = () => bow3.on ? bow3.pos : rig.position; // wo man aufrecht stünde
+function bendOff() {
+	if ( ! bow3.on ) return;
+	bow3.on = false;
+	if ( transition.t >= 0 || ! rig.position.equals( bow3.putP ) || ! rig.quaternion.equals( bow3.putQ ) ) { bow3.k = 0; return; } // inzwischen woanders hingesetzt: von dort geht es weiter
+	rig.position.copy( bow3.pos ); rig.quaternion.copy( bow3.q );
+	rig.updateMatrixWorld(); renderer.xr.updateCamera( camera );
+}
+function bendOn( dt, want ) {
+	if ( transition.t >= 0 ) { bow3.k = 0; return; }
+	if ( vrMenuOpen || torso.flat || rest && ( rest.pose.lie || rest.spot === SPOTS.matte ) ) want = 0;
+	bow3.k += ( want - bow3.k ) * ( 1 - Math.exp( - dt * 4 ) );
+	if ( Math.abs( bow3.k ) < 0.004 ) { if ( ! want ) bow3.k = 0; return; }
+	const n = knobs.find( ( n, i ) => n.on && inputs[ i ]?.handedness === 'right' );
+	if ( n ) bow3.fwd.copy( n.fwd ); else if ( want ) bow3.fwd.set( - Math.sin( torso.yaw ), 0, - Math.cos( torso.yaw ) );
+	bow3.pos.copy( rig.position ); bow3.q.copy( rig.quaternion );
+	const a = - bow3.k * THREE.MathUtils.degToRad( bow3.k > 0 ? 55 : 32 ), L = 0.65;
+	_bx.set( - bow3.fwd.z, 0, bow3.fwd.x ).applyQuaternion( rig.quaternion ).setY( 0 ).normalize();
+	_bh.copy( torso.head ).applyQuaternion( rig.quaternion ).add( rig.position ); // Kopf aufrecht
+	_bp.set( 0, L, 0 ).applyAxisAngle( _bx, a ).add( _bh ); _bp.y -= L;
+	_bp.y = Math.max( _bp.y, Math.min( _bh.y, walkHeight( _bp.x, _bp.z ) + 0.3 ) );
+	if ( vrOpts.bendView ) rig.quaternion.premultiply( _turnQ.setFromAxisAngle( _bx, a * 0.45 ) );
+	rig.position.copy( _bp ).sub( _bh.copy( torso.head ).applyQuaternion( rig.quaternion ) );
+	bow3.putP.copy( rig.position ); bow3.putQ.copy( rig.quaternion ); bow3.on = true;
+	rig.updateMatrixWorld(); renderer.xr.updateCamera( camera );
+}
+
+function vrMove( dt, move, turn, swing ) {
 	const xrCam = renderer.xr.getCamera();
 	// matrixWorld der XR-Kamera enthält schon das Rig (Position + Drehung); getWorldPosition() würde sie ohne Rig neu berechnen
 	_head.setFromMatrixPosition( xrCam.matrixWorld );
@@ -3773,10 +3812,6 @@ function vrLocomotion( dt ) {
 	_fwd.set( 0, 0, - 1 ).transformDirection( xrCam.matrixWorld );
 	lastVRYaw = Math.atan2( - _fwd.x, - _fwd.z );
 	const rx0 = rig.position.x, rz0 = rig.position.z;
-
-	pastime.grips( dt );
-	updateVRRest( dt );
-	if ( rest && Math.hypot( ...move ) > 0.8 ) standUp(); // kräftig drücken = aufstehen
 	const still = rest || transition.t >= 0;
 	const mx = still ? 0 : dead( move[ 0 ] ), my = still ? 0 : dead( move[ 1 ] );
 	if ( mx || my ) {
@@ -4074,7 +4109,7 @@ function nextGlide() {
 	glide.t = glide.e = 0; glide.dur = s.dur; glide.eye.copy( from );
 	if ( ! inVR ) return;
 	const h = vrHead();
-	s.h = h.pos.clone(); s.q0 = rig.quaternion.clone(); s.q1 = rig.quaternion.clone();
+	s.h = h.pos.clone(); s.q0 = rig.quaternion.clone(); s.q1 = ( bow3.on ? bow3.q : rig.quaternion ).clone(); // wer sich gerade beugt, richtet sich unterwegs auf
 	if ( s.yaw !== undefined ) s.q1.setFromAxisAngle( UP, s.yaw ).multiply( _q1.setFromAxisAngle( XAXIS, s.lie ? THREE.MathUtils.clamp( s.pitch + 0.15 - h.pitch, - 1.2, 1.2 ) : 0 ) ).multiply( _q2.setFromAxisAngle( UP, - h.yaw ) );
 }
 function updateGlide( dt ) {
@@ -4145,7 +4180,7 @@ function sitDown( key, poseName ) {
 		rest = { spot, pose };
 		player.vel.set( 0, 0, 0 ); player.vy = 0; player.onGround = true;
 		player.pos.set( exit.x, 0, exit.z ); player.y = exit.y; glide.floor = exit.y;
-		if ( inVR ) showVRLabel( usingHands() ? 'Mach es dir bequem.\nFinger zusammenhalten: rechte Hand dreht, hoch = aufstehen' : 'Mach es dir bequem.\nTrigger: Blick ausrichten · Stick drücken: aufstehen', 9 );
+		if ( inVR ) showVRLabel( usingHands() ? 'Mach es dir bequem.\nFinger zusammenhalten: rechte Hand dreht und beugt, hoch = aufstehen' : 'Mach es dir bequem.\nTrigger: Blick ausrichten · Stick drücken: aufstehen', 9 );
 		hint.style.display = 'none';
 		restChanged();
 		return { dur: pose.lie ? 2.6 : 1.9, path: bow( from, mid, pose.eye ), yaw: pose.yaw, pitch: pose.pitch, lie: pose.lie };
@@ -4276,7 +4311,7 @@ function showVRLabel( text, seconds ) {
 }
 const _o = new THREE.Vector3(), _ground = new THREE.Vector3(), _end = new THREE.Vector3();
 let pointHand = 1, seatAim = null, seatFor = 0;
-function pointer( i, o, dir ) { // Zeigestrahl einer Hand aus der Spitze des Zeigefingers: Arm, Finger, Strahl und Punkt liegen auf einer Linie (updateHands)
+function pointer( i, o, dir ) { // Zeigestrahl einer Hand: gerade Verlängerung des Arms (updateHands)
 	const c = renderer.xr.getController( i ), src = inputs[ i ], h = src && hands[ src.handedness ];
 	if ( ! c.visible ) return false;
 	if ( h?.seen ) { o.copy( h.rayO ).applyMatrix4( rig.matrixWorld ); dir.copy( h.rayD ).transformDirection( rig.matrixWorld ); return true; }
@@ -4361,11 +4396,11 @@ function updateVRRest( dt ) {
 	}
 	if ( ! handHintShown && ! vrMenuOpen && usingHands() ) { // beim ersten Weglegen der Controller
 		handHintShown = labelHint = true;
-		showVRLabel( 'Finger zusammenhalten, Hand bewegen\nlinks: vor/zurück · rechts: drehen · Handgelenk: Menü', 12 );
+		showVRLabel( 'Finger zusammenhalten, Hand bewegen\nlinke Hand: gehen · rechte Hand: drehen, beugen\nHandgelenk antippen: Menü', 12 );
 	}
 	if ( ! ctlHintShown && ! vrMenuOpen && ! usingHands() && inputs.some( s => s?.gamepad ) ) { // einmal erklären, denn einen Dauerstrahl gibt es nicht
 		ctlHintShown = labelHint = true;
-		showVRLabel( 'Linker Stick: laufen · rechter Stick: drehen\nTrigger: hinsetzen, nehmen · A/B/X/Y: Menü', 8 );
+		showVRLabel( 'Linker Stick: laufen · rechter Stick: drehen, beugen\nTrigger: hinsetzen, nehmen · A/B/X/Y: Menü', 8 );
 	}
 	let key = null;
 	// Kein Strahl im Alltag: Zeigt eine leere Hand kurz auf einen Platz, erscheint nur dessen Schild
@@ -4396,28 +4431,28 @@ function labelBeforeEyes( xrCam ) { // gerade vor dem Blick, unterhalb der Mitte
 	vrLabel.position.set( 0, - 0.28, - 1.3 ).applyMatrix4( xrCam.matrixWorld );
 }
 
-// Luft-Joysticks für freie Hände: Wo sich Daumen und Zeigefinger schließen, sitzt die Mitte. Linke Hand vor oder zurück = gehen,
-// rechte Hand zur Seite = stufenlos drehen, je weiter weg, desto schneller. Im Sitzen eine Hand deutlich nach oben = aufstehen
+// Luft-Joysticks für freie Hände: Wo sich Daumen und Zeigefinger schließen, sitzt die Mitte. Linke Hand vor, zurück oder zur Seite = gehen,
+// rechte Hand zur Seite = stufenlos drehen, vor oder zurück = beugen, je weiter weg, desto mehr. Im Sitzen eine Hand deutlich nach oben = aufstehen
 const knobs = [ 0, 1 ].map( () => {
 	const mat = op => { const m = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, depthTest: false, fog: false } ); m.colorNode = vec3( 1.0, 0.82, 0.5 ).mul( mix( float( 1 ), float( 0.5 ), U.night ) ); m.opacityNode = op; return m; };
 	const r = positionLocal.xy.length(), ring = new THREE.Mesh( new THREE.CircleGeometry( 0.04, 40 ), mat( smoothstep( 0.031, 0.034, r ).mul( smoothstep( 0.036, 0.039, r ).oneMinus() ).mul( 0.7 ) ) );
 	const ball = new THREE.Mesh( new THREE.CircleGeometry( 0.012, 24 ), mat( smoothstep( 0.007, 0.012, r ).oneMinus().mul( 0.9 ) ) );
 	for ( const m of [ ring, ball ] ) { m.visible = m.frustumCulled = false; m.renderOrder = 956; rig.add( m ); }
-	return { ring, ball, on: false, age: 0, moved: 0, out: 0, seat: null, from: new THREE.Vector3(), centre: new THREE.Vector3(), fwd: new THREE.Vector3(), v: new THREE.Vector3() };
+	return { ring, ball, on: false, age: 0, moved: 0, out: 0, side: 0, seat: null, from: new THREE.Vector3(), centre: new THREE.Vector3(), fwd: new THREE.Vector3(), v: new THREE.Vector3() };
 } );
 const knobHand = i => { const h = inputs[ i ]?.hand && hands[ inputs[ i ].handedness ]; return h?.seen ? h : null; };
 function startKnob( i, seat ) {
 	const h = knobHand( i ), n = knobs[ i ]; if ( ! h ) return;
-	Object.assign( n, { on: true, age: 0, moved: 0, out: 0, seat } );
+	Object.assign( n, { on: true, age: 0, moved: 0, out: 0, side: 0, seat } );
 	n.from.copy( h.bones.wrist.position );
 	n.centre.copy( h.bones[ 'thumb-tip' ].position ).add( h.bones[ 'index-finger-tip' ].position ).multiplyScalar( 0.5 );
 	n.fwd.set( 0, 0, - 1 ).transformDirection( renderer.xr.getCamera().matrixWorld ).applyQuaternion( _turnQ.copy( rig.quaternion ).invert() ).setY( 0 ); // vorn = Blick beim Schließen der Finger
 	if ( n.fwd.lengthSq() < 0.01 ) n.fwd.set( 0, 0, - 1 );
 	n.fwd.normalize();
 }
-function stopKnob( i ) { const n = knobs[ i ]; n.on = false; n.out = 0; n.ring.visible = n.ball.visible = false; }
-function updateKnobs( dt ) { // liefert Gehen (–1 zurück … 1 vor) und Drehen (–1 links … 1 rechts)
-	const sum = [ 0, 0 ];
+function stopKnob( i ) { const n = knobs[ i ]; n.on = false; n.out = n.side = 0; n.ring.visible = n.ball.visible = false; }
+function updateKnobs( dt ) { // liefert Gehen (–1 zurück … 1 vor), Drehen, Seitwärtsgehen (–1 links … 1 rechts) und Beugen (–1 zurück … 1 vor)
+	const sum = [ 0, 0, 0, 0 ];
 	for ( let i = 0; i < 2; i ++ ) {
 		const n = knobs[ i ]; if ( ! n.on ) continue;
 		const h = knobHand( i );
@@ -4425,10 +4460,16 @@ function updateKnobs( dt ) { // liefert Gehen (–1 zurück … 1 vor) und Drehe
 		n.age += dt;
 		const v = n.v.copy( h.bones.wrist.position ).sub( n.from ), turns = inputs[ i ].handedness === 'right';
 		n.moved = Math.max( n.moved, v.length() );
-		const d = turns ? v.z * n.fwd.x - v.x * n.fwd.z : rest ? 0 : v.dot( n.fwd ); // rechts: Weg zur Seite, links: Weg nach vorn
-		n.out += ( Math.sign( d ) * THREE.MathUtils.smoothstep( Math.abs( d ), 0.02, 0.14 ) - n.out ) * Math.min( 1, dt * 10 );
-		if ( rest && v.y > 0.16 && v.y > Math.abs( d ) && n.age > 0.25 ) { stopKnob( 0 ); stopKnob( 1 ); standUp(); return [ 0, 0 ]; }
-		sum[ turns ? 1 : 0 ] = n.out;
+		const across = v.z * n.fwd.x - v.x * n.fwd.z, along = v.dot( n.fwd ), d = turns ? across : 0; // rechte Hand: nur der Weg zur Seite zählt
+		// linke Hand: in jede Richtung gehen; ein kleiner Schlenker quer zur Hauptrichtung zählt nicht
+		const own = ( a, b ) => Math.sign( a ) * Math.max( 0, Math.abs( a ) - 0.25 * Math.abs( b ) ), gx = turns || rest ? 0 : own( across, along ), gz = turns || rest ? 0 : own( along, across ), g = Math.hypot( gx, gz );
+		const soft = l => THREE.MathUtils.smoothstep( l, 0.02, 0.14 ), k = Math.min( 1, dt * 10 ), f = g > 1e-4 ? soft( g ) / g : 0;
+		n.out += ( ( turns ? Math.sign( d ) * soft( Math.max( 0, Math.abs( d ) - 0.2 * Math.abs( along ) ) ) : gz * f ) - n.out ) * k;
+		// rechte Hand vor oder zurück = beugen; beim Drehen beschreibt der Arm einen Bogen, der zählt nicht mit
+		const b = turns ? Math.sign( along ) * Math.max( 0, Math.abs( along ) - 0.5 * Math.abs( across ) ) : 0;
+		n.side += ( ( turns ? Math.sign( b ) * THREE.MathUtils.smoothstep( Math.abs( b ), 0.03, 0.15 ) : gx * f ) - n.side ) * k;
+		if ( rest && v.y > 0.16 && v.y > Math.max( Math.abs( d ), turns ? Math.abs( along ) : 0 ) && n.age > 0.25 ) { stopKnob( 0 ); stopKnob( 1 ); standUp(); return [ 0, 0, 0, 0 ]; }
+		if ( turns ) { sum[ 1 ] = n.out; sum[ 3 ] = n.side; } else { sum[ 0 ] = n.out; sum[ 2 ] = n.side; }
 		rig.worldToLocal( _v2.setFromMatrixPosition( renderer.xr.getCamera().matrixWorld ) );
 		n.ring.visible = n.ball.visible = n.age > 0.12;
 		n.ring.position.copy( n.centre ); n.ball.position.copy( n.centre ).addScaledVector( v, Math.min( 1, 0.14 / Math.max( 0.001, v.length() ) ) );
@@ -4938,7 +4979,7 @@ const body = ( () => {
 			const h = vrHead(); // im Raum des Spielers, dann mit der aktuellen Stellung verrechnet: läuft nicht hinterher
 			eyeW.copy( h.pos ).applyQuaternion( rig.quaternion ).add( rig.position );
 			headYaw = h.yaw + _e.setFromQuaternion( rig.quaternion ).y; down = Math.max( 0, - Math.sin( h.pitch ) );
-			base = glide.on ? glide.floor : rig.position.y - stature.lift;
+			base = glide.on ? glide.floor : rigBase().y - stature.lift;
 		} else {
 			eyeW.copy( camera.position ); headYaw = player.yaw; down = Math.max( 0, - Math.sin( player.pitch ) );
 			base = glide.on ? glide.floor : player.y; grounded = glide.on || player.onGround;
@@ -6327,7 +6368,7 @@ const touch = ( () => {
 		const seen = body.inner.visible && transition.t < 0;
 		for ( let k = 0; k < 2; k ++ ) {
 			let x, y, z; const f = feet[ k ];
-			if ( seen ) ( { x, y, z } = body.legs[ k ].ankle ); else { const e = U.eye.value; x = e.x + ( k - 0.5 ) * 0.2; z = e.z; y = rest ? 9 : inVR ? rig.position.y - stature.lift : player.y; }
+			if ( seen ) ( { x, y, z } = body.legs[ k ].ankle ); else { const e = U.eye.value; x = e.x + ( k - 0.5 ) * 0.2; z = e.z; y = rest ? 9 : inVR ? rigBase().y - stature.lift : player.y; }
 			const up = y - terrainHeight( x, z );
 			press( 2 + k, x, z, 1 - M.smoothstep( up, 0.2, 0.42 ), 1 - M.smoothstep( up, 0.4, 0.9 ), dt );
 			if ( rest ) { f.wet = false; f.x = x; f.z = z; continue; } // am Steg macht das schon der Körper
@@ -7293,6 +7334,7 @@ vFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChang
 const vMo = vrGui.addFolder( 'Bewegung' );
 vMo.add( vrOpts, 'walkSpeed', 0.5, 6, 0.1 ).name( 'Laufgeschwindigkeit m/s' );
 vMo.add( vrOpts, 'smoothTurn' ).name( 'Stufenlos drehen' );
+vMo.add( vrOpts, 'bendView' ).name( 'Blick neigt sich beim Beugen mit' );
 vMo.add( vrOpts, 'turnSpeed', 30, 160, 10 ).name( 'Drehtempo °/s' );
 vMo.add( vrOpts, 'snapDeg', 15, 90, 15 ).name( 'Drehschritt ° (wenn nicht stufenlos)' );
 vMo.add( touch.opts, 'buzz' ).name( 'Vibration' ).onChange( v => touch.set( v ) );
@@ -8249,9 +8291,9 @@ function footstep( vol, x, z ) {
 }
 function updateSteps() {
 	if ( renderer.xr.isPresenting ) {
-		const d = Math.hypot( rig.position.x - lastRigPos.x, rig.position.z - lastRigPos.z );
+		const at = rigBase(), d = Math.hypot( at.x - lastRigPos.x, at.z - lastRigPos.z ); // Beugen ist kein Schritt
 		if ( d < 1 ) vrStepDist += d; // große Sprünge (Snap-Turn/Start) nicht zählen
-		lastRigPos.copy( rig.position );
+		lastRigPos.copy( at );
 		if ( vrStepDist > 0.75 ) { vrStepDist = 0; footstep( 0.2, rig.position.x, rig.position.z ); }
 		return;
 	}
@@ -8764,7 +8806,7 @@ function setSeason( name ) {
 	} );
 }
 natur?.capture();
-window.__demo = { batch, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
