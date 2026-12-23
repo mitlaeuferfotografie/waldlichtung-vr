@@ -12,6 +12,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js">
 <title>Waldlichtung – WebGPU / WebXR Demo</title>
 <style>
 	html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
@@ -66,6 +69,42 @@
 		color: #fff; background: rgba(160,20,20,.85); padding: 8px 12px; border-radius: 8px;
 		font: 12px/1.4 monospace; white-space: pre-wrap;
 	}
+	/* Ladebild: Nacht über der Lichtung, langsam wird es hell. Nur transform/opacity, damit es weiterläuft, während der Wald gebaut wird */
+	#lade { position: fixed; inset: 0; z-index: 50; overflow: hidden; background: linear-gradient(#081226, #16294a 45%, #35536b 78%, #4d6a74); color: #f4ead2; transition: opacity 2.2s ease; cursor: default; -webkit-user-select: none; user-select: none; }
+	#lade.fertig { opacity: 0; pointer-events: none; }
+	#lade > * { position: absolute; will-change: transform, opacity; }
+	#lade .morgen { inset: 0; opacity: 0; background: linear-gradient(#46699a, #b99a94 48%, #f0bd86 72%, #f7dcae); animation: ladeMorgen 34s 5s ease-in-out forwards; }
+	#lade .sterne { inset: 0; animation: ladeSterne 22s 6s ease-in forwards; }
+	#lade .mond { left: 50%; top: 21%; width: min(92px, 19vw); aspect-ratio: 1; margin: calc(min(92px, 19vw) / -2); border-radius: 50%; background: radial-gradient(circle at 42% 40%, #fffbea 0 38%, #f1e4bd 62%, #dccb9c); box-shadow: 0 0 44px 12px rgba(255,240,196,.4), 0 0 130px 50px rgba(255,236,190,.16); animation: ladeAtem 9s ease-in-out infinite; }
+	#lade .wald { left: -6%; width: 112%; bottom: 0; transform-origin: 50% 100%; }
+	#lade .wald svg { display: block; width: 100%; height: 100%; }
+	#lade .w1 { height: 52%; animation: ladeNah 60s ease-out forwards; --z: 1.05; }
+	#lade .w2 { height: 64%; animation: ladeNah 60s ease-out forwards; --z: 1.13; }
+	#lade .w3 { height: 100%; animation: ladeNah 60s ease-out forwards; --z: 1.3; }
+	#lade .dunst { left: -50%; width: 200%; height: 26%; background: radial-gradient(closest-side, rgba(214,226,232,.5), rgba(214,226,232,0)); animation: ladeDunst 26s ease-in-out infinite alternate; }
+	#lade .d1 { bottom: 17%; } #lade .d2 { bottom: 4%; animation-duration: 34s; animation-direction: alternate-reverse; }
+	#lade .fl { width: 0; height: 0; animation: ladeFlug var(--t) ease-in-out infinite alternate; }
+	#lade .fl i { position: absolute; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #ffe9a0; box-shadow: 0 0 12px 4px rgba(255,208,96,.6); opacity: 0; will-change: opacity; animation: ladeGlimm var(--p) var(--d) ease-in-out infinite; }
+	#lade .fall { top: -6vh; animation: ladeFall var(--t) var(--d) linear infinite; }
+	#lade .fall i { display: block; width: 11px; height: 8px; border-radius: 80% 10% 80% 10%; background: var(--c); will-change: transform; animation: ladeTaumeln 2.6s ease-in-out infinite alternate; }
+	#lade .schnee i { width: 6px; height: 6px; border-radius: 50%; opacity: .85; }
+	#lade .titel { left: 0; right: 0; top: 39%; text-align: center; font: 300 clamp(30px, 6vw, 58px)/1.1 Georgia, 'Times New Roman', serif; letter-spacing: .06em; text-shadow: 0 2px 26px rgba(6,14,26,.75); animation: ladeEin 3s ease-out both; }
+	#lade .satz { left: 20px; right: 20px; top: calc(39% + clamp(52px, 9vw, 88px)); text-align: center; font: italic 400 clamp(17px, 2.4vw, 23px)/1.4 Georgia, 'Times New Roman', serif; text-shadow: 0 1px 14px rgba(6,14,26,.95); opacity: 0; animation: ladeSatz 28s infinite; }
+	#lade .weg { left: 50%; bottom: calc(34px + env(safe-area-inset-bottom)); width: min(240px, 60vw); height: 3px; margin-left: calc(min(240px, 60vw) / -2); border-radius: 2px; background: rgba(255,240,205,.2); overflow: hidden; }
+	#lade .weg i { display: block; height: 100%; border-radius: 2px; background: #ffdf9a; transform: scaleX(.03); transform-origin: 0 50%; transition: transform 1.6s ease-out; will-change: transform; }
+	@keyframes ladeMorgen { to { opacity: .82; } }
+	@keyframes ladeSterne { to { opacity: 0; } }
+	@keyframes ladeAtem { 50% { transform: scale(1.09); } }
+	@keyframes ladeNah { to { transform: scale(var(--z)); } }
+	@keyframes ladeDunst { from { transform: translateX(-12%); } to { transform: translateX(12%); } }
+	@keyframes ladeFlug { 33% { transform: translate(var(--x1), var(--y1)); } 66% { transform: translate(var(--x2), var(--y2)); } to { transform: translate(var(--x3), var(--y3)); } }
+	@keyframes ladeGlimm { 0%, 100% { opacity: 0; } 45%, 60% { opacity: 1; } }
+	@keyframes ladeFall { to { transform: translate(var(--x1), 114vh); } }
+	@keyframes ladeTaumeln { from { transform: translateX(-14px) rotate(-40deg); } to { transform: translateX(14px) rotate(70deg); } }
+	@keyframes ladeEin { from { opacity: 0; transform: translateY(12px); } }
+	@keyframes ladeSatz { 0%, 25%, 100% { opacity: 0; } 5%, 20% { opacity: .95; } }
+	@media (prefers-reduced-motion: reduce) { #lade .wald, #lade .dunst, #lade .fl, #lade .mond, #lade .fall i { animation: none; } #lade .fall { display: none; } }
+	#errlog { z-index: 60 !important; }
 	#error {
 		position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
 		color: #fff; background: #222; padding: 2em; text-align: center; font-size: 18px;
@@ -83,6 +122,57 @@
 </script>
 </head>
 <body>
+<div id="lade" role="status" aria-label="Die Waldlichtung wird geladen"></div>
+<script>
+	// Ladebild malen, bevor irgendetwas anderes lädt. __lade( 0…1 ) = Fortschritt, __lade( 'fertig' ) blendet zur Lichtung über
+	( function () {
+		const box = document.getElementById( 'lade' ), W = 1600, q = new URLSearchParams( location.search );
+		let zeit = ( q.get( 'jahreszeit' ) || '' ).replace( 'ü', 'ue' );
+		try { zeit = zeit || localStorage.getItem( 'waldlichtung-jahreszeit' ); } catch ( e ) { /* Sommer */ }
+		let s = 11; const z = ( a, b ) => { s = ( s * 16807 ) % 2147483647; return a + ( b - a ) * s / 2147483647; };
+		const tanne = ( x, y, h ) => { // Umriss: Zweigetagen links hinunter, rechts wieder hinauf
+			const n = Math.round( 7 + h / 70 ), L = [], R = [];
+			for ( let i = 1; i <= n; i ++ ) {
+				const t = i / n, w = h * ( 0.03 + 0.2 * Math.pow( t, 0.85 ) ), yy = y - h + h * 0.94 * t;
+				L.push( [ x - w * z( 0.8, 1.15 ), yy + h * 0.02 ], [ x - w * 0.42, yy - h * 0.01 ] ); R.push( [ x + w * z( 0.8, 1.15 ), yy + h * 0.02 ], [ x + w * 0.42, yy - h * 0.01 ] );
+			}
+			return 'M' + [ [ x, y - h ], ...L, [ x - h * 0.015, y ], [ x + h * 0.015, y ], ...R.reverse() ].map( p => p[ 0 ].toFixed( 1 ) + ' ' + p[ 1 ].toFixed( 1 ) ).join( 'L' ) + 'Z';
+		};
+		const wald = ( H, farbe, boden, baeume ) => `<svg viewBox="0 0 ${ W } ${ H }" preserveAspectRatio="xMidYMax slice" fill="${ farbe }">${ baeume.map( b => `<path d="${ tanne( ...b ) }"/>` ).join( '' ) }<path d="M0 ${ H }V${ H - boden }Q${ W / 2 } ${ H - boden * 1.5 } ${ W } ${ H - boden }V${ H }Z"/></svg>`;
+		const reihe = ( n, H, b, h0, h1, frei ) => Array.from( { length: n }, ( _, i ) => { const x = ( i + z( 0.2, 0.8 ) ) / n * W, m = Math.abs( x / W - 0.5 ) * 2; return m < frei ? null : [ x, H - b, z( h0, h1 ) * ( 0.62 + 0.5 * m ) ]; } ).filter( Boolean );
+		const kalt = zeit === 'winter';
+		const schmal = innerWidth < innerHeight, rand = schmal ? 0.17 : 0.4; // im Hochformat rücken die vorderen Bäume in den sichtbaren Ausschnitt
+		const sterne = Array.from( { length: 90 }, () => `<circle cx="${ z( 0, 1600 ) | 0 }" cy="${ z( 0, 520 ) | 0 }" r="${ z( 0.5, 1.8 ).toFixed( 1 ) }" opacity="${ z( 0.3, 0.95 ).toFixed( 2 ) }"/>` ).join( '' );
+		let teile = '';
+		if ( zeit === 'herbst' || zeit === 'fruehling' || kalt ) {
+			const farben = kalt ? [ '#fff' ] : zeit === 'herbst' ? [ '#e0a030', '#c8662a', '#a33c24', '#d9b545' ] : [ '#ffe3ea', '#fff4f2', '#f7bfd0' ];
+			for ( let i = 0; i < ( kalt ? 34 : 18 ); i ++ ) teile += `<div class="fall${ kalt ? ' schnee' : '' }" style="left:${ z( -5, 100 ).toFixed( 1 ) }%;--t:${ z( 9, 17 ).toFixed( 1 ) }s;--d:${ z( 0, 14 ).toFixed( 1 ) }s;--x1:${ z( -8, 14 ).toFixed( 1 ) }vw;--c:${ farben[ i % farben.length ] }"><i></i></div>`;
+		} else for ( let i = 0; i < 20; i ++ ) { // erst eines, dann immer mehr
+			const v = k => `--x${ k }:${ z( -9, 9 ).toFixed( 1 ) }vmin;--y${ k }:${ z( -8, 6 ).toFixed( 1 ) }vmin;`;
+			teile += `<div class="fl" style="left:${ z( 6, 94 ).toFixed( 1 ) }%;top:${ z( 56, 93 ).toFixed( 1 ) }%;${ v( 1 ) }${ v( 2 ) }${ v( 3 ) }--t:${ z( 11, 20 ).toFixed( 1 ) }s;--p:${ z( 2.6, 5 ).toFixed( 1 ) }s;--d:${ ( 0.6 + i * 0.75 ).toFixed( 1 ) }s"><i></i></div>`;
+		}
+		box.innerHTML = `<div class="sterne"><svg width="100%" height="100%" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMin slice" fill="#fff">${ sterne }</svg></div><div class="mond"></div><div class="morgen"></div>
+			<div class="wald w1">${ wald( 470, kalt ? '#8296a8' : '#38566a', 90, reihe( 30, 470, 80, 150, 260, 0 ) ) }</div><div class="dunst d1"></div>
+			<div class="wald w2">${ wald( 580, kalt ? '#4d6274' : '#1b343d', 60, reihe( 19, 580, 50, 260, 400, schmal ? 0.12 : 0.3 ) ) }</div><div class="dunst d2"></div>
+			<div class="wald w3">${ wald( 900, kalt ? '#1c2a36' : '#0a1815', 34, [ [ W * ( 0.5 - rand ) - 90, 880, 860 ], [ W * ( 0.5 - rand ) + 60, 890, 560 ], [ W * ( 0.5 + rand ) + 100, 880, 900 ], [ W * ( 0.5 + rand ) - 50, 890, 480 ] ] ) }</div>
+			${ teile }<div class="titel">Waldlichtung</div>` +
+			[ 'Der Wald erwacht …', 'Atme tief ein …', '… und langsam wieder aus.', 'Gleich bist du da.' ].map( ( t, i ) => `<div class="satz" style="animation-delay:${ 1.5 + i * 7 }s">${ t }</div>` ).join( '' ) + '<div class="weg"><i></i></div>';
+		// Klicks und Tasten während des Ladens zurückhalten: die Lichtung ist noch nicht bereit dafür
+		const arten = [ 'pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'mousemove', 'click', 'touchstart', 'touchmove', 'touchend', 'wheel', 'keydown', 'keyup', 'resize' ];
+		const halt = e => e.stopImmediatePropagation();
+		for ( const a of arten ) window.addEventListener( a, halt, true );
+		let offen = true;
+		window.__lade = p => {
+			if ( ! offen ) return;
+			if ( p !== 'fertig' ) { box.querySelector( '.weg i' ).style.transform = `scaleX(${ p })`; return; }
+			offen = false;
+			for ( const a of arten ) window.removeEventListener( a, halt, true );
+			window.dispatchEvent( new Event( 'resize' ) );
+			box.querySelector( '.weg i' ).style.transform = 'none';
+			box.classList.add( 'fertig' ); setTimeout( () => box.remove(), 2600 );
+		};
+	} )();
+</script>
 <div id="info">Lade …</div>
 <div id="error"></div>
 <div id="errlog"></div>
@@ -105,6 +195,7 @@
 			const box = document.getElementById( 'errlog' );
 			box.style.display = 'block';
 			box.textContent += ( box.textContent ? '\n' : '' ) + '⚠ ' + msg;
+			window.__lade( 'fertig' ); // Fehler nie hinter dem Ladebild verstecken
 		}
 		const debug = new URLSearchParams( location.search ).has( 'debug' );
 		window.addEventListener( 'error', e => {
@@ -122,7 +213,7 @@
 	} )();
 </script>
 
-<script type="module">
+<script type="module" onerror="__showError( 'Die Waldlichtung konnte nicht geladen werden. Bitte Internetverbindung prüfen und neu laden.' )">
 import * as THREE from 'three/webgpu';
 import {
 	Fn, uniform, attribute, uv, time, vec2, vec3, vec4, float, sin, cos, mix, smoothstep, pow, max, dot, normalize,
@@ -285,6 +376,9 @@ let renderer = new THREE.WebGPURenderer( { antialias: true, forceWebGL, multivie
 configureRenderer( renderer );
 document.body.appendChild( renderer.domElement );
 await renderer.init();
+// Ladebild: Fortschritt melden und dem Browser kurz Luft zum Zeichnen geben
+const lade = p => { window.__lade( p ); return new Promise( r => setTimeout( r, 25 ) ); };
+await lade( 0.12 );
 // Mittlere Stufe für integrierte Grafik (Intel) oder ?mittel; ?hoch erzwingt volle Details
 const gpuVendor = renderer.backend.device?.adapterInfo?.vendor || '';
 const MID = quality === 'Mittel' || ( quality === 'Automatisch' && ! LOW && /intel/i.test( gpuVendor ) );
@@ -327,6 +421,7 @@ const U = {
 	sunColor: uniform( new THREE.Color( 1, 1, 1 ) ),
 	translucency: uniform( 0.35 ),
 	fireflyGlow: uniform( 6.0 ),
+	fireflyShare: uniform( 0 ), // Anteil der Glühwürmchen, die schon unterwegs sind
 	rain: uniform( 0 ), wet: uniform( 0 ), drip: uniform( 0 ), rainT: uniform( 0 ) // Regen 0–1, Nässe, Nachtropfen, eigene Uhr
 };
 const weather = { k: 0 }; // wie weit der Himmel zugezogen ist, 0–1
@@ -671,8 +766,10 @@ function updateSun() {
 	stars.visible = nightK > 0.01 && open;
 	sky.visible = nightK < 0.995 && open; // nachts völlig vom Sternenhimmel verdeckt
 
-	U.fireflyGlow.value = params.fireflies * 2.2 * nightK * ( 1 - wk );
-	fireflies.visible = nightK > 0.02 && open && ! season.cold;
+	// Glühwürmchen: das erste kurz nach Sonnenuntergang, bis in die Nacht (etwa 21 Uhr) immer mehr; morgens werden es ebenso langsam weniger
+	U.fireflyGlow.value = params.fireflies * 2.2 * ( 1 - S( elev, - 5, 1 ) ) * ( 1 - wk );
+	fireflies.goal = Math.max( Math.pow( THREE.MathUtils.clamp( ( 0.5 - elev ) / 34, 0, 1 ), 1.35 ), params.cycle ? 0 : 0.6 * nightK );
+	fireflies.open = params.fireflies > 0 && open && ! season.cold;
 	butterflies.visible = dayK > 0.3 && wk < 0.4 && ! season.cold;
 
 	if ( shadowHelper.visible ) shadowHelper.update();
@@ -708,6 +805,7 @@ function addTiles( geo, mat, half, n, pad, setup ) { // Kacheln über das Quadra
 	return meshes;
 }
 
+await lade( 0.3 );
 // ---------------------------------------------------------------------------
 // Boden – Farbe komplett prozedural im Shader
 // ---------------------------------------------------------------------------
@@ -921,6 +1019,7 @@ function builder() {
 }
 const V3 = ( x, y, z ) => new THREE.Vector3( x, y, z );
 
+await lade( 0.36 );
 // ---------------------------------------------------------------------------
 // Gras – schmale Halme in Büscheln, im Vertex-Shader vom Wind gebogen
 // ---------------------------------------------------------------------------
@@ -1144,9 +1243,28 @@ function firTemplate( whorls, rich ) {
 // Laubkrone: beblätterte Zweige wachsen aus den Astenden nach außen; kein fester Kern mehr
 function sprayTemplate( blobs, cards, size ) {
 	const b = builder(), mid = V3( 0, 6.6, 0 );
+	const list = [];
 	for ( const { c, r } of blobs ) for ( let i = 0; i < cards; i ++ ) {
-		const dir = V3( nq( - 1, 1 ), nq( - 0.7, 1 ), nq( - 1, 1 ) ).normalize(), top = Math.max( 0, dir.y ), s = size * nq( 0.8, 1.25 ) * ( 1 - 0.58 * top ), p = c.clone().addScaledVector( dir, r * nq( 0.05, 0.62 - 0.45 * top ) );
-		const v = dir.clone().add( V3( nq( - 0.5, 0.5 ), nq( - 0.45, 0.25 ), nq( - 0.5, 0.5 ) ) ).normalize();
+		const dir = V3( nq( - 1, 1 ), nq( - 0.7, 1 ), nq( - 1, 1 ) ).normalize(), top = Math.max( 0, dir.y ), s = size * nq( 0.8, 1.25 ) * ( 1 - 0.45 * top ), p = c.clone().addScaledVector( dir, r * nq( 0.05, 0.62 - 0.3 * top ) );
+		const v = dir.clone().add( V3( nq( - 0.5, 0.5 ), nq( - 0.45, 0.25 ), nq( - 0.5, 0.5 ) ) ); if ( v.y > 0 ) v.y *= LOW ? 0.3 : 0.5; // oben legen sich die Zweige schräg über die Krone statt aufzuragen
+		list.push( { c, r, dir, s, p, v: v.normalize() } );
+	}
+	const link = cards < 10 ? cards - 1 : 2; // bei wenigen Zweigen muss auch der Nachbarballen anschließen, sonst schwebt ein Büschel frei
+	const at = ( q, k ) => q.p.clone().addScaledVector( q.v, q.s * k );
+	for ( const q of list ) q.m = at( q, 0.55 );
+	const tip = V3( 0, 0, 0 ), best = new Float64Array( link + 1 );
+	for ( let pass = 0; pass < 6; pass ++ ) for ( const q of list ) { // Zweige ohne Nachbarn an der Spitze zurück in die Krone holen
+		if ( cards >= 10 && q.n > 2 ) continue;
+		tip.copy( q.p ).addScaledVector( q.v, q.s * 0.85 ); best.fill( 1e9 );
+		for ( const o of list ) { // die nächsten Nachbarn, ohne alles zu sortieren
+			if ( o === q ) continue;
+			let x = o.m.distanceTo( tip ) - o.s * 0.5;
+			for ( let k = 0; k <= link; k ++ ) if ( x < best[ k ] ) { const y = best[ k ]; best[ k ] = x; x = y; }
+		}
+		const over = best[ link ] - ( cards < 10 ? 0.2 : 0.03 ) * q.s;
+		if ( over > 0 ) { q.n = ( q.n || 0 ) + 1; q.p.addScaledVector( tip.sub( mid ).normalize(), - Math.min( over, 0.5 * q.s ) ); q.s *= 0.9; q.m = at( q, 0.55 ); }
+	}
+	for ( const { c, r, dir, s, p, v } of list ) {
 		const u = V3( nq( - 0.6, 0.6 ), nq( - 1, 1 ), nq( - 0.6, 0.6 ) ).add( V3( - v.z, 0, v.x ).multiplyScalar( 1.4 ) ).cross( v ).cross( v ).normalize(), face = u.clone().cross( v );
 		const cell = Math.floor( nr() * 4 ), cu = cell % 2 * 0.5, cv = cell < 2 ? 0.5 : 0, flip = nr() < 0.5 ? - 1 : 1, id = [];
 		for ( let k = 0; k <= 2; k ++ ) for ( const x of [ - 1, 1 ] ) { // zweimal geknickt: hängt an der Spitze über
@@ -1416,6 +1534,7 @@ const treeSpots = [];
 	}
 }
 
+await lade( 0.5 );
 // ---------------------------------------------------------------------------
 // Umgestürzter Baumstamm mit Jahresringen
 // ---------------------------------------------------------------------------
@@ -1715,24 +1834,30 @@ const fireflies = ( () => {
 	const geo = mergeGeometries( parts );
 	const mat = new THREE.MeshBasicNodeMaterial();
 	const aP = attribute( 'aP', 'vec4' );
-	const ph = aP.w;
+	const ph = aP.w, turn = ph.mul( 7.31 ).fract(); // Reihenfolge des Erscheinens
+	const on = smoothstep( turn, turn.add( 0.04 ), U.fireflyShare.mul( 1.04 ) );
 	const t = time.mul( 0.6 );
 	const drift = vec3(
 		sin( t.mul( 0.7 ).add( ph ) ).mul( 0.8 ).add( sin( t.mul( 1.9 ).add( ph.mul( 3 ) ) ).mul( 0.15 ) ),
 		sin( t.mul( 0.9 ).add( ph.mul( 2 ) ) ).mul( 0.35 ),
 		cos( t.mul( 0.6 ).add( ph.mul( 1.3 ) ) ).mul( 0.8 )
 	);
-	mat.positionNode = positionLocal.add( aP.xyz ).add( drift );
+	mat.positionNode = positionLocal.mul( on ).add( aP.xyz ).add( drift );
 	const blink = smoothstep( 0.2, 1.0, sin( time.mul( 2.0 ).add( ph.mul( 7 ) ) ).mul( 0.5 ).add( 0.5 ) ).add( 0.08 );
 	mat.colorNode = vec3( 1.0, 0.8, 0.3 ).mul( blink ).mul( U.fireflyGlow ).mul( U.breathGlow );
 	const mesh = new THREE.Mesh( geo, mat );
-	mesh.frustumCulled = false;
+	mesh.frustumCulled = false; mesh.goal = 0; mesh.open = false;
+	mesh.grow = dt => { // auch nach einem Stimmungswechsel nie alle auf einmal
+		const s = U.fireflyShare, step = dt / 45; s.value += THREE.MathUtils.clamp( mesh.goal - s.value, - step, step );
+		mesh.visible = mesh.open && s.value > 0.0005;
+	};
 	scene.add( mesh );
 	return mesh;
 } )();
 
 
 
+await lade( 0.58 );
 // ---------------------------------------------------------------------------
 // Lagerfeuer am liegenden Baumstamm: Steinring, Holzscheite, Glut, Flammen (Shader-Billboards),
 // aufsteigende Funken und warmes, unruhig flackerndes Licht
@@ -2007,19 +2132,20 @@ const distant = ( () => {
 	const col = new Uint8Array( NA * NR * 4 ), nor = new Uint8Array( NA * NR * 4 );
 	const srgb = v => 255 * Math.pow( M.clamp( v, 0, 1 ), 1 / 2.2 );
 	const W = NA / 256;
+	let c0 = 0, c1 = 0, c2 = 0;
+	const lerp = ( r, g, b, t ) => { c0 += ( r - c0 ) * t; c1 += ( g - c1 ) * t; c2 += ( b - c2 ) * t; };
 	for ( let j = 0; j < NR; j ++ ) for ( let i = 0; i < NA; i ++ ) {
 		const k = ( j * NA + i ) * 4, r = R0 + j * dr, sa = Math.sin( i * da ), ca = Math.cos( i * da ), y = at( i, j );
 		const gr = ( at( i, j + 1 ) - at( i, j - 1 ) ) / ( 2 * dr ), ga = ( at( i + 1, j ) - at( i - 1, j ) ) / ( 2 * da * r ), l = 1 / Math.hypot( gr, ga, 1 );
 		const nx = ( - gr * sa - ga * ca ) * l, ny = l, nz = ( - gr * ca + ga * sa ) * l;
 		const near = ( at( i + 2 * W, j ) + at( i - 2 * W, j ) + at( i + 5 * W, j ) + at( i - 5 * W, j ) ) / 4, ao = M.clamp( 0.85 + ( y - near ) * 0.035, 0.35, 1 );
 		const x = sa * r, z = ca * r, n1 = noise( x * 0.05, z * 0.05 ), n2 = noise( x * 0.35, z * 0.35 + y * 0.2 ), layer = 0.5 + 0.5 * Math.sin( y * 0.42 + n1 * 4 + x * 0.03 );
-		let c = [ 0.15 + 0.1 * layer + 0.05 * n2, 0.145 + 0.09 * layer + 0.05 * n2, 0.14 + 0.075 * layer + 0.05 * n2 ];
-		const lerp = ( to, t ) => { c = c.map( ( v, q ) => v + ( to[ q ] - v ) * t ); };
-		lerp( [ 0.1, 0.13, 0.045 ], S( ny, 0.36, 0.52 ) * ( 1 - S( y + n1 * 22, 118, 146 ) ) * 0.85 ); // Almwiesen
-		lerp( [ 0.028 + 0.012 * n2, 0.05 + 0.02 * n2, 0.022 ], S( ny + n2 * 0.12, 0.26, 0.36 ) * ( 1 - S( y + n1 * 26 + n2 * 14, 78, 100 ) ) ); // Bergwald
-		lerp( [ 0.8, 0.85, 0.92 ], S( y + ( ny - 0.45 ) * 95 + n1 * 18 + n2 * 9, 128, 146 ) ); // Schnee, an steilen Wänden weniger
-		col.set( [ srgb( c[ 0 ] ), srgb( c[ 1 ] ), srgb( c[ 2 ] ), 255 ], k );
-		nor.set( [ nx * 127.5 + 127.5, ny * 127.5 + 127.5, nz * 127.5 + 127.5, ao * 255 ], k );
+		c0 = 0.15 + 0.1 * layer + 0.05 * n2; c1 = 0.145 + 0.09 * layer + 0.05 * n2; c2 = 0.14 + 0.075 * layer + 0.05 * n2;
+		lerp( 0.1, 0.13, 0.045, S( ny, 0.36, 0.52 ) * ( 1 - S( y + n1 * 22, 118, 146 ) ) * 0.85 ); // Almwiesen
+		lerp( 0.028 + 0.012 * n2, 0.05 + 0.02 * n2, 0.022, S( ny + n2 * 0.12, 0.26, 0.36 ) * ( 1 - S( y + n1 * 26 + n2 * 14, 78, 100 ) ) ); // Bergwald
+		lerp( 0.8, 0.85, 0.92, S( y + ( ny - 0.45 ) * 95 + n1 * 18 + n2 * 9, 128, 146 ) ); // Schnee, an steilen Wänden weniger
+		col[ k ] = srgb( c0 ); col[ k + 1 ] = srgb( c1 ); col[ k + 2 ] = srgb( c2 ); col[ k + 3 ] = 255;
+		nor[ k ] = nx * 127.5 + 127.5; nor[ k + 1 ] = ny * 127.5 + 127.5; nor[ k + 2 ] = nz * 127.5 + 127.5; nor[ k + 3 ] = ao * 255;
 	}
 	const tex = ( data, space ) => { const t = new THREE.DataTexture( data, NA, NR ); t.colorSpace = space; t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = LOW ? 2 : 4; t.needsUpdate = true; return t; };
 
@@ -2823,6 +2949,7 @@ const hammock = ( () => {
 	for ( const s of [ - 1, 1 ] ) wall( s * 1.68, - 1.1, s * 1.68, 1.12, 0.3 );
 }
 
+await lade( 0.68 );
 // ---------------------------------------------------------------------------
 // Post-Processing-Pipeline: Kantenglättung + Bloom
 // ---------------------------------------------------------------------------
@@ -7486,7 +7613,7 @@ window.addEventListener( 'resize', () => {
 	renderer.setSize( window.innerWidth, window.innerHeight );
 } );
 
-updateSun();
+updateSun(); U.fireflyShare.value = fireflies.goal;
 updateInfo();
 
 // Automatische Auflösung (nur PC): ruckelt es dauerhaft, wird feiner abgestuft kleiner gerechnet, sonst wieder größer
@@ -7525,6 +7652,7 @@ function animate() {
 		if ( vrMenuOpen && vrTimeRefresh > 1 ) { vrTimeRefresh = 0; vrTimeCtrl.updateDisplay(); }
 	}
 	campfire.update();
+	fireflies.grow( dt );
 	eye.update( dt, player.pos.x, player.pos.z );
 	rain.update( dt );
 	if ( ! sleep.asleep ) frogs.update( dt );
@@ -7570,7 +7698,17 @@ function animate() {
 		pipeline.render();
 	}
 }
+await lade( 0.85 );
+prevT = performance.now();
 renderer.setAnimationLoop( animate );
+( async () => { // überblenden, sobald der Wald wirklich steht: Shader übersetzt und einige Bilder ohne Hänger
+	const t0 = performance.now(), frame = () => new Promise( r => requestAnimationFrame( r ) );
+	for ( let ok = 0, last = t0; ok < 4 && performance.now() - t0 < 15000; ) {
+		await frame(); await renderer.backend.device?.queue.onSubmittedWorkDone().catch( () => {} );
+		const n = performance.now(); ok = n - last < 350 ? ok + 1 : 0; last = n; if ( ok === 1 ) window.__lade( 0.95 );
+	}
+	window.__lade( 'fertig' );
+} )();
 
 // Messhilfe: mittlere GPU-Zeit pro Bild in ms, unabhängig von der Bildschirm-Taktung
 async function bench( n = 25 ) {
