@@ -231,7 +231,7 @@ import {
 	positionLocal, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
 	atan, asin, cross, step, min, hash, instanceIndex, pass, mrt, output, velocity, renderOutput, texture, screenUV,
 	normalViewGeometry, positionGeometry, transformNormalToView, varying, select, positionView, fog, reference,
-	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix, specularColor, specularColorBlended, specularF90
+	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix, specularColor, specularColorBlended, specularF90, context
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
@@ -453,6 +453,23 @@ function wetted( mat, darken, gloss, where = float( 1 ) ) {
 }
 
 // Schnee: bleibt liegen, wo die Fläche nach oben zeigt; Rand leicht unregelmäßig (Sinus statt Rauschen, das kostet fast nichts)
+// Rauschmuster. Auf schwachen Geräten aus einem vorberechneten Bild (gleiche Rechenvorschrift, wiederholt sich erst nach
+// 64 Zellen): ein Blick ins Bild statt Dutzender Rechenschritte je Bildpunkt, und in der Ferne flimmert es nicht.
+const noiseMap = LOW && ( () => {
+	const N = 64, S = 1024, r = mulberry32( 99 ), G = Uint8Array.from( { length: N * N }, () => r() * 8 ), D = new Uint8Array( S * S * 4 );
+	const grad = ( i, j, x, y ) => { const h = G[ ( j % N ) * N + i % N ], u = h < 4 ? x : y, v = 2 * ( h < 4 ? y : x ); return ( h & 1 ? - u : u ) + ( h & 2 ? - v : v ); }, f = t => t * t * t * ( t * ( t * 6 - 15 ) + 10 );
+	for ( let b = 0; b < S; b ++ ) for ( let a = 0; a < S; a ++ ) {
+		const X = a * N / S, Y = b * N / S, i = Math.floor( X ), j = Math.floor( Y ), x = X - i, y = Y - j, u = f( x ), v = f( y );
+		const n = 0.6616 * ( ( 1 - v ) * ( ( 1 - u ) * grad( i, j, x, y ) + u * grad( i + 1, j, x - 1, y ) ) + v * ( ( 1 - u ) * grad( i, j + 1, x, y - 1 ) + u * grad( i + 1, j + 1, x - 1, y - 1 ) ) );
+		D.fill( Math.max( 0, Math.min( 255, Math.round( n * 127.5 + 127.5 ) ) ), ( b * S + a ) * 4, ( b * S + a ) * 4 + 4 );
+	}
+	const t = new THREE.DataTexture( D, S, S ); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 2; t.needsUpdate = true;
+	return t;
+} )();
+const noise2 = p => LOW ? texture( noiseMap, p.add( 0.5 ).div( 64 ) ).r.mul( 2 ).sub( 1 ) : mx_noise_float( p );
+const noise3 = p => LOW ? noise2( vec2( p.x.add( p.z.mul( 0.62 ) ), p.y.add( p.z.mul( 0.41 ) ) ) ).add( noise2( vec2( p.z.sub( p.x.mul( 0.55 ) ).add( 17.3 ), p.y.sub( p.x.mul( 0.47 ) ).add( 5.1 ) ) ) ).mul( 0.68 ) : mx_noise_float( p );
+const fractal = ( noise, p, n ) => { let sum = noise( p ); for ( let i = 1; i < n; i ++ ) sum = sum.add( noise( p.mul( 2 ** i ) ).mul( 0.5 ** i ) ); return sum; };
+const fractal2 = ( p, n ) => LOW ? fractal( noise2, p, n ) : mx_fractal_noise_float( p, n ), fractal3 = ( p, n ) => LOW ? fractal( noise3, p, n ) : mx_fractal_noise_float( p, n );
 const SNOW = vec3( 0.62, 0.67, 0.76 );
 const snowLump = p => sin( p.x.mul( 2.9 ).add( sin( p.z.mul( 2.1 ) ).mul( 1.8 ) ) ).mul( sin( p.z.mul( 3.7 ).add( sin( p.x.mul( 1.7 ) ).mul( 1.6 ) ) ) );
 function snowed( mat, amount = 1, lo = 0.4, hi = 0.75 ) {
@@ -863,8 +880,8 @@ await lade( 0.3 );
 	const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } );
 	const p = positionWorld.xz;
 	const r = p.length();
-	const n1 = mx_fractal_noise_float( p.mul( 0.08 ), 4 ).mul( 0.5 ).add( 0.5 );
-	const n2 = mx_noise_float( p.mul( 0.9 ) ).mul( 0.5 ).add( 0.5 );
+	const n1 = fractal2( p.mul( 0.08 ), 4 ).mul( 0.5 ).add( 0.5 );
+	const n2 = noise2( p.mul( 0.9 ) ).mul( 0.5 ).add( 0.5 );
 	const grassC = mix( vec3( 0.10, 0.20, 0.035 ), vec3( 0.22, 0.32, 0.06 ), n1 );
 	const forestC = mix( vec3( 0.12, 0.085, 0.05 ), vec3( 0.20, 0.17, 0.08 ), n2 ); // Nadelstreu
 	const mossC = vec3( 0.09, 0.16, 0.05 );
@@ -874,7 +891,7 @@ await lade( 0.3 );
 	const path = float( 1 ).sub( smoothstep( 0.4, 1.4, p.y.sub( sin( p.x.mul( 0.15 ) ).mul( 3 ) ).abs().add( n2.mul( 0.6 ) ) ) );
 	col = mix( col, vec3( 0.25, 0.19, 0.12 ), path.mul( 0.8 ) );
 	// Streu: feine helle/dunkle Sprenkel, im Wald stärker
-	const litter = mx_noise_float( p.mul( 7 ) ).mul( 0.55 ).add( mx_noise_float( p.mul( 19 ) ).mul( 0.45 ) );
+	const litter = noise2( p.mul( 7 ) ).mul( 0.55 ).add( noise2( p.mul( 19 ) ).mul( 0.45 ) );
 	let final = col.mul( n2.mul( 0.2 ).add( mix( float( 0.36 ), float( 0.6 ), inForest ) ) ).mul( litter.mul( inForest.mul( 0.7 ).add( 0.45 ) ).add( 1 ) );
 	{ // Herbst: Laub am Boden, Frühling: frischeres Grün
 		const fallen = smoothstep( 0.02, 0.22, litter ).mul( inForest.mul( 0.45 ).add( 0.45 ) );
@@ -894,7 +911,7 @@ await lade( 0.3 );
 	}
 	if ( wet ) { // Ufer: feuchte Erde, darunter Schlamm und Kiesel
 		const s = attribute( 'aShore', 'float' ).add( n2.sub( 0.5 ).mul( 0.35 ) );
-		const pebble = smoothstep( 0.5, 0.75, mx_noise_float( p.mul( 11 ) ).mul( 0.5 ).add( 0.5 ) );
+		const pebble = smoothstep( 0.5, 0.75, noise2( p.mul( 11 ) ).mul( 0.5 ).add( 0.5 ) );
 		let mudC = mix( vec3( 0.055, 0.042, 0.026 ), vec3( 0.17, 0.15, 0.115 ), pebble.mul( 0.75 ) ).mul( litter.mul( 0.5 ).add( 1 ) );
 		if ( natur ) {
 			const g = lum( texture( natur.boden, p.div( 1.1 ) ).rgb ).mul( 3.6 ), t = time.mul( 0.05 ), deep = float( POND.level ).sub( positionWorld.y );
@@ -910,7 +927,7 @@ await lade( 0.3 );
 	wetted( mat, 0.38, 0.55 );
 	mat.colorNode = mix( mat.colorNode, SNOW.mul( n2.mul( 0.1 ).add( 0.92 ) ).mul( litter.mul( 0.05 ).add( 1 ) ), U.winter.mul( snowOn ).mul( mix( float( 1 ), smoothstep( - 0.75, - 0.2, litter ), inForest ) ) );
 	if ( ! wet ) { // Pfützen auf dem Pfad spiegeln den Himmel
-		const pud = smoothstep( 0.52, 0.62, mx_noise_float( p.mul( 0.8 ).add( 3 ) ).mul( 0.5 ).add( 0.5 ) ).mul( smoothstep( 0.6, 0.95, path ) ).mul( U.wet );
+		const pud = smoothstep( 0.52, 0.62, noise2( p.mul( 0.8 ).add( 3 ) ).mul( 0.5 ).add( 0.5 ) ).mul( smoothstep( 0.6, 0.95, path ) ).mul( U.wet );
 		const fres = pow( normalize( cameraPosition.sub( positionWorld ) ).y.max( 0 ).oneMinus(), 3 ).mul( 0.85 ).add( 0.05 );
 		mat.colorNode = mat.colorNode.mul( pud.mul( 0.6 ).oneMinus() );
 		mat.emissiveNode = mix( U.skyLow, U.skyUp, 0.5 ).mul( fres ).mul( pud ).mul( 0.8 );
@@ -1392,16 +1409,16 @@ function barkMaterial( birch, sway, lying = false ) {
 	const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } );
 	if ( sway ) mat.positionNode = swayAt( 1 );
 	const p = positionWorld;
-	const fine = mx_noise_float( p.mul( 16 ) ).mul( 0.5 ).add( 0.5 );
+	const fine = noise3( p.mul( 16 ) ).mul( 0.5 ).add( 0.5 );
 	let bark;
 	if ( birch ) {
-		const bands = mx_noise_float( vec3( p.x.mul( 5 ), p.y.mul( 11 ), p.z.mul( 5 ) ) );
+		const bands = noise3( vec3( p.x.mul( 5 ), p.y.mul( 11 ), p.z.mul( 5 ) ) );
 		bark = mix( vec3( 0.62, 0.6, 0.55 ), vec3( 0.05, 0.045, 0.04 ), smoothstep( 0.28, 0.42, bands ) ).mul( fine.mul( 0.25 ).add( 0.8 ) );
 	} else {
 		// Borkenrisse laufen entlang des Stamms (liegend: Achse des umgestürzten Stamms)
 		const ca = Math.cos( 0.5 ), sa = - Math.sin( 0.5 );
 		const q = lying ? vec3( p.x.mul( - sa ).add( p.z.mul( ca ) ).mul( 11 ), p.x.mul( ca ).add( p.z.mul( sa ) ).mul( 1.6 ), p.y.mul( 11 ) ) : vec3( p.x.mul( 11 ), p.y.mul( 1.3 ), p.z.mul( 11 ) );
-		const ridges = mx_noise_float( q ).abs();
+		const ridges = noise3( q ).abs();
 		bark = mix( vec3( 0.035, 0.024, 0.017 ), vec3( 0.21, 0.155, 0.11 ), smoothstep( 0.02, 0.38, ridges ) ).mul( fine.mul( 0.5 ).add( 0.7 ) );
 	}
 	if ( natur && ! birch ) {
@@ -1634,10 +1651,10 @@ function rockGeo( seed, detail ) {
 const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 {
 	const p = positionWorld;
-	const n = mx_fractal_noise_float( p.mul( 2.5 ), 3 ).mul( 0.5 ).add( 0.5 );
-	const speck = mx_noise_float( p.mul( 28 ) ).mul( 0.5 ).add( 0.5 );
-	const cracks = mx_noise_float( vec3( p.x.mul( 2 ), p.y.mul( 9 ).add( p.x.mul( 2.5 ) ), p.z.mul( 2 ) ) ).mul( 0.3 ).add( 0.95 ); // Schichtung
-	const lichen = smoothstep( 0.62, 0.72, mx_noise_float( p.mul( 5.5 ).add( 7 ) ).mul( 0.5 ).add( 0.5 ) );
+	const n = fractal3( p.mul( 2.5 ), 3 ).mul( 0.5 ).add( 0.5 );
+	const speck = noise3( p.mul( 28 ) ).mul( 0.5 ).add( 0.5 );
+	const cracks = noise3( vec3( p.x.mul( 2 ), p.y.mul( 9 ).add( p.x.mul( 2.5 ) ), p.z.mul( 2 ) ) ).mul( 0.3 ).add( 0.95 ); // Schichtung
+	const lichen = smoothstep( 0.62, 0.72, noise3( p.mul( 5.5 ).add( 7 ) ).mul( 0.5 ).add( 0.5 ) );
 	const stone = mix( mix( vec3( 0.13, 0.125, 0.115 ), vec3( 0.36, 0.345, 0.315 ), n ).mul( speck.mul( 0.45 ).add( 0.72 ) ).mul( cracks ), vec3( 0.36, 0.37, 0.24 ), lichen.mul( 0.3 ) );
 	const moss = smoothstep( 0.5, 0.85, normalWorld.y.add( n.mul( 0.7 ).sub( 0.32 ) ) );
 	rockMat.colorNode = mix( stone, mix( vec3( 0.06, 0.11, 0.02 ), vec3( 0.16, 0.24, 0.05 ), speck ), moss );
@@ -1880,9 +1897,20 @@ const fireflies = ( () => {
 	mesh.frustumCulled = false; mesh.goal = 0; mesh.open = false;
 	mesh.grow = dt => { // auch nach einem Stimmungswechsel nie alle auf einmal
 		const s = U.fireflyShare, step = dt / 45; s.value += THREE.MathUtils.clamp( mesh.goal - s.value, - step, step );
-		mesh.visible = mesh.open && s.value > 0.0005;
+		mesh.visible = mesh.open && s.value > 0.0005; mesh.halo.visible = mesh.visible && inVR && ! vrOpts.glow;
 	};
 	scene.add( mesh );
+	// Lichthof je Glühwürmchen für VR: dort ersetzt er das teure Leuchten über das ganze Bild
+	const P = [], C = [], I = [];
+	parts.forEach( ( g, i ) => { const a = g.attributes.aP; for ( const [ x, y ] of [ [ - 1, - 1 ], [ 1, - 1 ], [ 1, 1 ], [ - 1, 1 ] ] ) { P.push( a.getX( 0 ), a.getY( 0 ), a.getZ( 0 ), a.getW( 0 ) ); C.push( x, y, 0 ); } I.push( i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3 ); } );
+	const hg = new THREE.BufferGeometry(); hg.setIndex( I ); hg.setAttribute( 'position', new THREE.Float32BufferAttribute( C, 3 ) ); hg.setAttribute( 'aP', new THREE.Float32BufferAttribute( P, 4 ) );
+	const hm = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: THREE.AdditiveBlending } );
+	const mid = aP.xyz.add( drift ), out = normalize( cameraPosition.sub( mid ) ), rightV = normalize( cross( vec3( 0, 1, 0 ), out ) ), upV = cross( out, rightV );
+	hm.positionNode = mid.add( rightV.mul( positionGeometry.x ).add( upV.mul( positionGeometry.y ) ).mul( on.mul( 0.13 ) ) ).add( out.mul( 0.03 ) );
+	const fall = positionGeometry.xy.length().oneMinus().max( 0 );
+	hm.colorNode = vec3( 0.75, 0.26, 0.02 ); hm.opacityNode = fall.mul( fall ).mul( blink ).mul( U.fireflyGlow.mul( 0.14 ).min( 0.9 ) );
+	mesh.halo = new THREE.Mesh( hg, hm ); mesh.halo.frustumCulled = false; mesh.halo.visible = false; mesh.halo.renderOrder = 5;
+	scene.add( mesh.halo );
 	return mesh;
 } )();
 
@@ -2941,12 +2969,12 @@ const hammock = ( () => {
 	}
 
 	const G = attribute( 'aG', 'vec4' );
-	const grain = mx_noise_float( vec3( G.x.mul( 1.7 ), G.y.mul( 34 ), G.z.mul( 34 ) ) ).mul( 0.5 ).add( 0.5 ), blot = mx_noise_float( G.xyz.mul( vec3( 1.2, 5, 5 ) ) ).mul( 0.5 ).add( 0.5 );
+	const grain = noise3( vec3( G.x.mul( 1.7 ), G.y.mul( 34 ), G.z.mul( 34 ) ) ).mul( 0.5 ).add( 0.5 ), blot = noise3( G.xyz.mul( vec3( 1.2, 5, 5 ) ) ).mul( 0.5 ).add( 0.5 );
 	const woodMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.85 } );
 	woodMat.colorNode = mix( vec3( 0.1, 0.064, 0.038 ), vec3( 0.36, 0.255, 0.155 ), grain.mul( 0.6 ).add( blot.mul( 0.4 ) ) ).mul( G.w );
 	wetted( woodMat, 0.5, 0.35, smoothstep( 0.8, 1.2, positionLocal.z.add( blot.mul( 0.25 ).sub( 0.12 ) ) ) ); // vorn an der Kante spritzt es herein
 	const roofMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } );
-	const moss = smoothstep( 0.5, 0.72, mx_noise_float( positionLocal.mul( 2.3 ) ).mul( 0.5 ).add( 0.5 ).add( grain.mul( 0.2 ).sub( 0.08 ) ) );
+	const moss = smoothstep( 0.5, 0.72, noise3( positionLocal.mul( 2.3 ) ).mul( 0.5 ).add( 0.5 ).add( grain.mul( 0.2 ).sub( 0.08 ) ) );
 	roofMat.colorNode = mix( mix( vec3( 0.075, 0.063, 0.052 ), vec3( 0.24, 0.215, 0.18 ), grain.mul( 0.7 ).add( blot.mul( 0.3 ) ) ).mul( G.w ), vec3( 0.075, 0.12, 0.03 ), moss.mul( 0.85 ) );
 	wetted( roofMat, 0.42, 0.32 );
 	snowed( roofMat, 1, 0.3, 0.6 );
@@ -3065,11 +3093,111 @@ buildPipeline();
 // ---------------------------------------------------------------------------
 
 let xrBloom = null;
+const vrOpts = { walkSpeed: 2.2, snapDeg: 30, glow: false, sharp: ( () => { try { return localStorage.getItem( 'waldlichtung-vrschaerfe' ); } catch { return null; } } )() }; // im VR-Menü einstellbar
+
+// Direkt in den Bildspeicher der Brille zeichnen: Farbumrechnung schon im Material statt über ein Zwischenbild.
+// Die Grafikkarte der Quest glättet dann fast umsonst und spart am Bildrand; mit Zwischenbild geht beides nicht.
+let flatOutput = null;
+function drawDirect( on ) {
+	if ( on === !! flatOutput || ! renderer.backend.isWebGLBackend ) return;
+	if ( on ) {
+		flatOutput = { ctx: renderer.contextNode, tone: renderer.toneMapping, space: renderer.outputColorSpace };
+		const { tone, space } = flatOutput;
+		renderer.contextNode = context( { getOutput: ( out, builder ) => {
+			if ( builder.renderer.getRenderTarget() !== null ) return out; // Schatten, Spiegelbild
+			const n = renderOutput( out, tone, space );
+			n.premultipliedAlpha = false;
+			return n;
+		} } );
+		renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+	} else {
+		renderer.contextNode = flatOutput.ctx; renderer.toneMapping = flatOutput.tone; renderer.outputColorSpace = flatOutput.space;
+		flatOutput = null;
+	}
+}
+
+// Schärfe in VR: Größe des Bildes je Auge, auch während der Sitzung. Automatisch: so scharf, wie es flüssig bleibt
+const SHARP = { 'Automatisch': 0, 'Flüssig': 0.8, 'Ausgewogen': 1, 'Scharf': 1.25 }, SHARP_STEPS = [ 0.85, 1, 1.12, 1.25 ];
+if ( ! ( vrOpts.sharp in SHARP ) ) vrOpts.sharp = 'Automatisch';
+const _tiny = new THREE.Vector3();
+const vrRes = { scale: 1, slow: 0, fast: 0, wait: 0, cap: 9, floor: 0, before: 0,
+	set( s ) {
+		if ( s === this.scale ) return;
+		this.scale = s;
+		const xr = renderer.xr, session = xr.getSession(), old = xr._glBaseLayer;
+		if ( ! session || ! old ) return;
+		try {
+			const layer = new XRWebGLLayer( session, renderer.backend.gl, { antialias: old.antialias, alpha: true, depth: true, stencil: false, framebufferScaleFactor: s } );
+			layer.fixedFoveation = xr.getFoveation();
+			session.updateRenderState( { baseLayer: layer } );
+			xr._glBaseLayer = layer;
+			xr._xrRenderTarget.setSize( layer.framebufferWidth, layer.framebufferHeight );
+			renderer._setXRLayerSize( layer.framebufferWidth, layer.framebufferHeight );
+		} catch ( e ) { console.warn( 'Schärfe nicht änderbar:', e ); }
+	},
+	thin: false, hidden: [],
+	lighten( on ) { // zweite Reserve: weniger Halme, winzige ferne Dinge auslassen, Schatten seltener
+		this.thin = on;
+		for ( const m of grass.tiles ) { const g = m.geometry, n = m.userData.full ??= g.drawRange.count; g.setDrawRange( g.drawRange.start, on ? Math.floor( n * 0.55 / 9 ) * 9 : n ); } // 9 Ecken je Halm
+		this.tiny();
+	},
+	tiny() {
+		for ( const m of this.hidden.splice( 0 ) ) m.layers.enable( 0 );
+		if ( ! this.thin || ! inVR ) return;
+		const eye = U.eye.value;
+		scene.traverseVisible( m => {
+			if ( ! m.isMesh || ! m.frustumCulled || m.isInstancedMesh || ! m.layers.isEnabled( 0 ) ) return;
+			if ( ! m.geometry.boundingSphere ) m.geometry.computeBoundingSphere();
+			const b = m.geometry.boundingSphere, d = _tiny.copy( b.center ).applyMatrix4( m.matrixWorld ).distanceTo( eye );
+			if ( d > 6 && b.radius * m.matrixWorld.getMaxScaleOnAxis() / d < 0.011 ) { m.layers.disable( 0 ); this.hidden.push( m ); }
+		} );
+	},
+	first() { return SHARP[ vrOpts.sharp ] || this.auto(); },
+	auto() { try { return SHARP_STEPS.find( s => s === Number( localStorage.getItem( 'waldlichtung-vrauto' ) ) ) || 1; } catch { return 1; } },
+	choose( name ) {
+		vrOpts.sharp = name; this.slow = this.fast = 0; this.wait = 8; this.cap = 9; this.floor = 0;
+		try { localStorage.setItem( 'waldlichtung-vrschaerfe', name ); } catch { /* Speicher gesperrt */ }
+		renderer.xr.setFoveation( name === 'Flüssig' ? 1 : 0.34 );
+		this.set( this.first() ); this.lighten( name === 'Flüssig' );
+	},
+	next() { const n = Object.keys( SHARP ); this.choose( n[ ( n.indexOf( vrOpts.sharp ) + 1 ) % n.length ] ); },
+	check( fps ) { // zweimal pro Sekunde
+		if ( this.thin ) this.tiny();
+		if ( SHARP[ vrOpts.sharp ] || document.hidden || vrMenuOpen || fps < 3 ) return;
+		if ( this.wait > 0 ) { this.wait --; return; }
+		if ( this.before ) { // hat die letzte Verkleinerung etwas gebracht? Sonst bremst nicht die Bildgröße
+			if ( fps < this.before * 1.08 ) { this.floor = SHARP_STEPS.find( s => s > this.scale ); this.cap = this.floor; this.set( this.floor ); this.wait = 6; if ( ! this.thin ) this.lighten( true ); }
+			this.before = 0;
+			return;
+		}
+		const goal = renderer.xr.getSession()?.frameRate || 72, i = SHARP_STEPS.indexOf( this.scale );
+		this.slow = fps < goal * 0.7 ? this.slow + 1 : 0; this.fast = fps > goal * 0.94 ? this.fast + 1 : 0;
+		if ( this.slow >= 6 && i > 0 && this.scale > this.floor ) { this.cap = this.scale; this.before = fps; this.set( SHARP_STEPS[ i - 1 ] ); }
+		else if ( this.fast >= 24 && i < SHARP_STEPS.length - 1 && SHARP_STEPS[ i + 1 ] < this.cap ) this.set( SHARP_STEPS[ i + 1 ] );
+		else if ( this.slow >= 6 && ! this.thin ) this.lighten( true );
+		else return;
+		this.slow = this.fast = 0; this.wait = 6;
+		try { localStorage.setItem( 'waldlichtung-vrauto', this.scale ); } catch { /* Speicher gesperrt */ }
+	}
+};
+{ // muss vor dem Anlegen des Brillenbildes stehen
+	const xr = renderer.xr, setSession = xr.setSession.bind( xr );
+	xr.setSession = async session => {
+		if ( session && renderer.backend.isWebGLBackend ) {
+			xr._supportsLayers = false; // das einfache Brillenbild: Glättung macht der Browser gleich beim Zeichnen
+			drawDirect( ! vrOpts.glow );
+			vrRes.scale = vrRes.first(); vrRes.wait = 24; vrRes.cap = 9; vrRes.floor = vrRes.before = 0;
+			xr.setFramebufferScaleFactor( vrRes.scale );
+			if ( session.supportedFrameRates?.includes?.( 72 ) || [ ...session.supportedFrameRates || [] ].includes( 72 ) ) session.updateTargetFrameRate?.( 72 )?.catch?.( () => {} );
+		}
+		try { await setSession( session ); } catch ( e ) { drawDirect( false ); throw e; }
+	};
+}
 {
 	const nodes = renderer._nodes;
 	const origOutputNode = nodes.getOutputNode.bind( nodes );
 	const origCacheKey = nodes.getOutputCacheKey.bind( nodes );
-	const useXRBloom = () => renderer.xr.isPresenting && settings.bloom && ! query.has( 'nobloom' );
+	const useXRBloom = () => renderer.xr.isPresenting && vrOpts.glow && ! query.has( 'nobloom' );
 
 	nodes.getOutputCacheKey = () => origCacheKey() + ( useXRBloom() ? ':xrbloom' : '' );
 	nodes.getOutputNode = function ( outputTarget ) {
@@ -3091,6 +3219,8 @@ if ( vrCapable || ! MOBILE ) document.body.appendChild( vrButton ); // am Handy 
 let inVR = false;
 function onSessionStart() {
 	inVR = true;
+	camera.near = 0.03; // was man zum Mund führt, soll nicht vor den Augen verschwinden
+	stature.lift = 0;
 	lastVRHead.set( player.pos.x, 0, player.pos.z ); lastVRYaw = player.yaw;
 	// VR beginnt dort, wo die Spielfigur gerade steht, mit derselben Blickrichtung
 	rig.position.set( player.pos.x, walkHeight( player.pos.x, player.pos.z ), player.pos.z );
@@ -3101,13 +3231,16 @@ function onSessionStart() {
 	if ( document.pointerLockElement ) document.exitPointerLock();
 	noClouds = LOW; // Wolken-Shader kostet pro Pixel viel
 	updateSun();
-	renderer.xr.setFoveation( 1 ); // Ränder des Blickfelds gröber rendern (Quest)
+	renderer.xr.setFoveation( vrOpts.sharp === 'Flüssig' ? 1 : 0.34 ); // Ränder des Blickfelds etwas gröber rendern (Quest)
+	stopGlide(); vrFirst = 2; vrRes.lighten( vrOpts.sharp === 'Flüssig' );
 	exitVRBtn.show();
 	updateInfo();
 }
 function onSessionEnd() {
 	if ( ! inVR ) return; // nur einmal pro Sitzung
 	inVR = false;
+	camera.near = 0.1; camera.updateProjectionMatrix();
+	drawDirect( false ); stopGlide(); vrRes.lighten( false );
 	noClouds = MOBILE;
 	updateSun();
 	// Spielfigur übernimmt die letzte VR-Position
@@ -3226,8 +3359,60 @@ const GRIP = { // Handgelenk im Griffraum
 };
 for ( const m of Object.values( GRIP ) ) m.setPosition( new THREE.Vector3( 0, 0.03, 0.082 ).applyMatrix4( m ) );
 
+// Finger um einen Becher legen: im Raum des Handgelenks (–z zu den Fingern, +y Handrücken) liegt er quer in der Hand,
+// die Achse zeigt zum Daumen. Jedes Fingerglied beugt sich, bis es die Wand berührt; der Daumen sucht sich die andere Seite.
+const MUG = { r: 0.042, y: - 0.066, z: - 0.088 };
+function mugGrip( h, side ) {
+	if ( h.mug ) return h.mug;
+	const th = side === 'right' ? - 1 : 1, touchR = MUG.r + 0.0085, P = new THREE.Vector3(), M = new THREE.Matrix4();
+	const place = ( chain, b, upTo, each ) => { M.identity(); for ( let j = 0; j <= upTo; j ++ ) { M.multiply( h.rel[ chain[ j ] ] ); P.setFromMatrixPosition( M ); each?.( j, P ); M.multiply( jointTurn( b, j ) ); } return P; };
+	const off = p => Math.hypot( p.y - MUG.y, p.z - MUG.z ) - touchR;
+	const bends = CHAINS.map( ( chain, f ) => {
+		if ( ! f ) return null;
+		const b = [ 0, 0, 0, 0, 0 ];
+		for ( let j = 1; j < 4; j ++ ) {
+			let best = 9, at = 0;
+			for ( let a = 0; a < 1.6; a += 0.02 ) { b[ j ] = a; const d = off( place( chain, b, j + 1 ) ); if ( Math.abs( d ) < best ) { best = Math.abs( d ); at = a; } if ( d < 0 ) break; }
+			b[ j ] = at;
+		}
+		return b;
+	} );
+	const goal = new THREE.Vector3( th * 0.018, MUG.y - touchR * 0.2, MUG.z + touchR * 0.98 ), rnd = mulberry32( 5 );
+	const cost = b => { let c = 0; place( CHAINS[ 0 ], b, 3, ( j, p ) => { if ( j ) c += Math.max( 0, - off( p ) ) * 6; if ( j === 3 ) c += p.distanceTo( goal ) + Math.abs( off( p ) ); } ); return c + 0.002 * ( Math.abs( b[ 4 ] ) + Math.abs( b[ 5 ] ) ); };
+	let b = [ 0.2, 0.3, 0.3, 0, 0, 0 ], c = cost( b );
+	for ( let i = 0; i < 4000; i ++ ) {
+		const s = 0.5 * ( 1 - i / 4000 ) + 0.02, n = b.map( ( v, j ) => j === 3 ? 0 : Math.max( j === 0 || j > 3 ? - 1.35 : - 0.1, Math.min( j === 0 || j > 3 ? 1.35 : 0.9, v + ( rnd() - 0.5 ) * s ) ) ), k = cost( n );
+		if ( k < c ) { b = n; c = k; }
+	}
+	bends[ 0 ] = b;
+	return h.mug = bends;
+}
+const _je = new THREE.Euler();
+const jointTurn = ( b, j ) => j || b[ 4 ] === undefined || b.length < 6 ? _rm.makeRotationX( - b[ j ] ) : _rm.makeRotationFromEuler( _je.set( - b[ 0 ], b[ 4 ], b[ 5 ] ) ); // nur der Daumenansatz dreht sich in alle Richtungen
+
+// Hand samt Ärmel um einen Punkt drehen und verschieben (Welt), damit sie zum gehaltenen Gegenstand passt
+const _t1 = new THREE.Matrix4(), _t2 = new THREE.Matrix4(), _t3 = new THREE.Vector3( 1, 1, 1 );
+function moveHand( h, pivot, turn, to ) {
+	_t1.compose( to, turn, _t3 ).multiply( _t2.makeTranslation( - pivot.x, - pivot.y, - pivot.z ) );
+	_t1.premultiply( _t2.copy( rig.matrixWorld ).invert() ).multiply( rig.matrixWorld ).decompose( h.group.position, h.group.quaternion, _hv );
+}
+
+function bendFingers( h, goal, k ) {
+	h.bend ??= goal.map( b => b.slice() );
+	_wm.compose( h.bones.wrist.position, h.bones.wrist.quaternion, _one );
+	CHAINS.forEach( ( chain, f ) => {
+		const b = h.bend[ f ];
+		_bm.copy( _wm );
+		chain.forEach( ( n, j ) => {
+			b[ j ] += ( goal[ f ][ j ] - b[ j ] ) * k; if ( ! f && ! j ) for ( const e of [ 4, 5 ] ) b[ e ] += ( goal[ 0 ][ e ] - b[ e ] ) * k;
+			_bm.multiply( h.rel[ n ] ).multiply( jointTurn( b, j ) );
+			_bm.decompose( h.bones[ n ].position, h.bones[ n ].quaternion, _hv );
+		} );
+	} );
+}
+
 function updateHands( dt ) {
-	for ( const h of Object.values( hands ) ) h.seen = false;
+	for ( const h of Object.values( hands ) ) { h.seen = false; h.group.position.set( 0, 0, 0 ); h.group.quaternion.identity(); }
 	for ( let i = 0; i < 2; i ++ ) {
 		const src = inputs[ i ], h = src && hands[ src.handedness ];
 		if ( ! h ) continue;
@@ -3238,6 +3423,7 @@ function updateHands( dt ) {
 				const j = space.joints[ name ];
 				if ( j?.visible ) { bone.position.copy( j.position ); bone.quaternion.copy( j.quaternion ); }
 			}
+			if ( pastime.heldId( i ) === 'tasse' ) bendFingers( h, mugGrip( h, src.handedness ), 1 );
 			h.tracked = true;
 		} else {
 			const grip = renderer.xr.getControllerGrip( i );
@@ -3249,15 +3435,8 @@ function updateHands( dt ) {
 			const k = 1 - Math.exp( - 16 * dt );
 			_wm.copy( grip.matrix ).multiply( GRIP[ src.handedness ] );
 			_wm.decompose( h.bones.wrist.position, h.bones.wrist.quaternion, _hv );
-			CHAINS.forEach( ( chain, f ) => {
-				h.curl[ f ] += ( goal[ f ] - h.curl[ f ] ) * k;
-				const c = h.curl[ f ], bend = f ? [ 0, 1.2, 1.65, 1.05, 0 ] : [ 0.1, 0.5, 0.75, 0 ];
-				_bm.copy( _wm );
-				chain.forEach( ( n, j ) => {
-					_bm.multiply( h.rel[ n ] ).multiply( _rm.makeRotationX( - bend[ j ] * c ) );
-					_bm.decompose( h.bones[ n ].position, h.bones[ n ].quaternion, _hv );
-				} );
-			} );
+			h.curl.forEach( ( c, f ) => { h.curl[ f ] += ( goal[ f ] - c ) * k; } );
+			bendFingers( h, pastime.heldId( i ) === 'tasse' ? mugGrip( h, src.handedness ) : h.curl.map( ( c, f ) => ( f ? [ 0, 1.2, 1.65, 1.05, 0 ] : [ 0.1, 0.5, 0.75, 0, 0, 0 ] ).map( b => b * c ) ), k );
 			h.tracked = false;
 		}
 		h.sleeve.position.copy( h.bones.wrist.position );
@@ -3268,7 +3447,6 @@ function updateHands( dt ) {
 	for ( const h of Object.values( hands ) ) h.group.visible = h.seen;
 }
 
-const vrOpts = { walkSpeed: 2.2, snapDeg: 30 }; // im VR-Menü einstellbar
 const UP = new THREE.Vector3( 0, 1, 0 );
 const _fwd = new THREE.Vector3(), _right = new THREE.Vector3(), _head = new THREE.Vector3();
 const _turnQ = new THREE.Quaternion();
@@ -3307,6 +3485,25 @@ function pushOutOfTrees( pos ) {
 	}
 	const r = Math.hypot( pos.x, pos.z );
 	if ( r > 110 ) { pos.x *= 110 / r; pos.z *= 110 / r; }
+}
+
+// Augenhöhe beim Stehen. Sitzt oder liegt man in Wirklichkeit (Sofa, Bett), hebt lift den Boden der Brille so weit an, dass man
+// beim Gehen aufrecht ist statt in der Hocke. Steht man wirklich auf, geht der Zuschlag im selben Maß zurück.
+const stature = { tall: 1.62, lift: 0, off: 0, LOW: 1.35 };
+function updateStature( dt, moving ) {
+	if ( transition.t >= 0 ) return;
+	if ( rest ) { // erst virtuell, dann wirklich hingesetzt (oder umgekehrt): sanft zurück auf die Höhe des Platzes
+		stature.off = Math.abs( _head.y - rest.pose.eye.y ) > 0.3 ? stature.off + dt : 0;
+		if ( stature.off > 1.2 ) { stature.off = 0; const y = rest.pose.eye.y; runGlide( [ from => ( { dur: 1.2, path: bow( from, from.clone().setY( ( from.y + y ) / 2 ), from.clone().setY( y ) ) } ) ] ); }
+		return;
+	}
+	const h = vrHead().pos.y, was = stature.lift;
+	if ( h > stature.tall ) stature.tall = Math.min( 2, stature.tall + Math.min( h - stature.tall, dt * 0.4 ) );
+	else if ( h > stature.LOW && moving && stature.lift < 0.01 ) stature.tall -= Math.min( stature.tall - h, dt * 0.15 ); // kleinere Leute
+	const need = Math.max( 0, stature.tall - h );
+	if ( moving && h < stature.LOW && need > stature.lift ) stature.lift += Math.min( need - stature.lift, dt * 0.7 );
+	stature.lift = Math.min( stature.lift, need + ( h < stature.LOW ? 0.06 : 0 ) );
+	rig.position.y += stature.lift - was;
 }
 
 function vrLocomotion( dt ) {
@@ -3356,13 +3553,14 @@ function vrLocomotion( dt ) {
 	} else if ( Math.abs( turn ) < 0.3 ) snapReady = true;
 
 	// Kopf-Position nach der Bewegung abschätzen, Kollision + Gelände folgen
+	updateStature( dt, !! ( mx || my ) );
 	if ( ! mx && ! my ) return;
 	const hx = _head.x + rig.position.x - rx0, hz = _head.z + rig.position.z - rz0;
 	const p = { x: hx, z: hz };
 	pushOutOfTrees( p );
 	rig.position.x += p.x - hx;
 	rig.position.z += p.z - hz;
-	rig.position.y = walkHeight( p.x, p.z );
+	rig.position.y = walkHeight( p.x, p.z ) + stature.lift;
 }
 
 // --- Egoperspektive am PC -------------------------------------------------
@@ -3494,6 +3692,7 @@ function desktopMove( dt ) {
 	if ( keys.has( 'KeyS' ) || keys.has( 'ArrowDown' ) ) f -= 1;
 	if ( keys.has( 'KeyD' ) || keys.has( 'ArrowRight' ) ) r += 1;
 	if ( keys.has( 'KeyA' ) || keys.has( 'ArrowLeft' ) ) r -= 1;
+	if ( glide.on ) { camera.position.copy( glide.eye ); camera.rotation.set( player.pitch, player.yaw, 0 ); return; }
 	if ( rest ) { // Laufen = aufstehen
 		if ( Math.hypot( f, r ) > 0.5 ) standUp();
 		applyPlayerCamera( dt );
@@ -3536,7 +3735,7 @@ try { // Stand nach einem Wechsel der Grafikstufe wiederherstellen
 applyPlayerCamera( 0 );
 
 // ---------------------------------------------------------------------------
-// Ausruhen: hinsetzen, hinlegen, aufstehen – mit weicher Schwarzblende
+// Ausruhen: hinsetzen, hinlegen, aufstehen – als sanfte Bewegung
 //   PC: ansehen + E · Handy: Knopf · VR: mit dem Controller zeigen + Trigger
 //   In VR richtet sich die Ansicht nach der echten Kopfhaltung aus: egal ob man auf dem Sofa sitzt
 //   oder im Bett liegt, man schaut danach bequem in die vorgesehene Richtung.
@@ -3571,8 +3770,9 @@ const SPOTS = ( () => {
 } )();
 let aimed = null, alignIn = - 1;
 
-// Schwarzblende und Einschlaf-Dunkel: Kugel um den Kopf, funktioniert am Bildschirm und in VR
-const veil = new THREE.Mesh( new THREE.SphereGeometry( 0.3, 16, 8 ), new THREE.MeshBasicNodeMaterial( { color: 0x000000, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false } ) );
+// Schwarzblende und Einschlaf-Dunkel: Fläche vor dem ganzen Bild, am Bildschirm und in VR
+const veil = new THREE.Mesh( new THREE.PlaneGeometry( 2, 2 ), new THREE.MeshBasicNodeMaterial( { color: 0x000000, side: THREE.DoubleSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false } ) );
+veil.material.vertexNode = vec4( positionGeometry.xy, 0.5, 1 ); // füllt immer das ganze Bild, in VR jedes Auge
 veil.renderOrder = 1000;
 veil.frustumCulled = false;
 veil.visible = false;
@@ -3592,24 +3792,125 @@ function updateVeil( dt ) {
 		else {
 			if ( transition.fn ) { const f = transition.fn; transition.fn = null; transition.t = 0.35; f(); }
 			k = 1 - THREE.MathUtils.clamp( ( transition.t - 0.45 ) / 0.6, 0, 1 );
-			if ( transition.t > 1.05 ) transition.t = - 1;
+			if ( transition.t > 1.05 ) transition.t = glide.on ? 2 : - 1;
 		}
 	}
+	updateGlide( dt );
+	if ( transition.t === 2 && ! glide.on ) transition.t = - 1;
 	// Helligkeit empfinden wir nicht linear: so wirkt das Dunklerwerden gleichmäßig
 	veil.material.opacity = 1 - ( 1 - k ) * Math.pow( 1 - sleep.k, 2.2 );
 	veil.visible = veil.material.opacity > 0.001;
 }
 
+// Sanfte Fahrt des Kopfes: hingehen, hinsetzen, hinlegen, aufstehen. Schritte laufen nacheinander ab; jeder ist eine
+// Funktion, die beim Start den Ort des Kopfes bekommt und { dur, path( k, out ), yaw, pitch, lie } liefert.
+// Eigene Kopfbewegungen (Maus oder Brille) bleiben dabei frei.
+const glide = { on: false, eye: new THREE.Vector3(), floor: 0, dur: 1, steps: [], step: null, t: 0, e: 0 };
+function stopGlide() { glide.on = false; glide.steps = []; if ( ! transition.fn ) transition.t = - 1; }
+function headNow( out = new THREE.Vector3() ) { return inVR ? out.copy( vrHead().pos ).applyQuaternion( rig.quaternion ).add( rig.position ) : out.copy( camera.position ); }
+function eyeHeight() { // Augenhöhe im Stehen
+	if ( ! inVR ) return EYE;
+	const h = vrHead().pos.y;
+	stature.lift = h < stature.LOW ? stature.tall - h : 0;
+	return h + stature.lift;
+}
+function runGlide( steps ) {
+	glide.steps = steps; glide.on = true;
+	if ( transition.t < 0 ) transition.t = 2; // gilt überall als „gerade unterwegs“, aber ohne Dunkel
+	nextGlide();
+}
+function nextGlide() {
+	const make = glide.steps.shift();
+	if ( ! make ) { glide.on = false; glide.step = null; return; }
+	const from = headNow(), s = glide.step = make( from );
+	glide.t = glide.e = 0; glide.dur = s.dur; glide.eye.copy( from );
+	if ( ! inVR ) return;
+	const h = vrHead();
+	s.h = h.pos.clone(); s.q0 = rig.quaternion.clone(); s.q1 = rig.quaternion.clone();
+	if ( s.yaw !== undefined ) s.q1.setFromAxisAngle( UP, s.yaw ).multiply( _q1.setFromAxisAngle( XAXIS, s.lie ? THREE.MathUtils.clamp( s.pitch + 0.15 - h.pitch, - 1.2, 1.2 ) : 0 ) ).multiply( _q2.setFromAxisAngle( UP, - h.yaw ) );
+}
+function updateGlide( dt ) {
+	if ( ! glide.on ) return;
+	const s = glide.step, k = Math.min( 1, ( glide.t += dt ) / s.dur ), e = s.walk ? THREE.MathUtils.smoothstep( k, 0, 1 ) : THREE.MathUtils.smootherstep( k, 0, 1 );
+	s.path( e, glide.eye, dt );
+	if ( inVR ) {
+		rig.quaternion.slerpQuaternions( s.q0, s.q1, e );
+		rig.position.copy( glide.eye ).sub( _gh.copy( s.h ).applyQuaternion( rig.quaternion ) );
+	} else {
+		const step = glide.e < 1 ? ( e - glide.e ) / ( 1 - glide.e ) : 1, d = s.yaw === undefined ? 0 : s.yaw - player.yaw;
+		player.yaw += Math.atan2( Math.sin( d ), Math.cos( d ) ) * step;
+		if ( s.pitch !== undefined ) player.pitch += ( s.pitch - player.pitch ) * step;
+		if ( s.walk ) player.pos.set( glide.eye.x, 0, glide.eye.z ), player.y = glide.floor;
+	}
+	glide.e = e;
+	if ( k >= 1 ) nextGlide();
+}
+const _gh = new THREE.Vector3();
+function bow( from, mid, to ) { // weicher Bogen über einen Zwischenpunkt
+	const a = from.clone(), c = mid.clone(), b = to.clone();
+	return ( k, out ) => out.set( 0, 0, 0 ).addScaledVector( a, ( 1 - k ) ** 2 ).addScaledVector( c, 2 * k * ( 1 - k ) ).addScaledVector( b, k * k );
+}
+const walkTo = ( to, speed ) => from => { // auf dem Boden dorthin gehen
+	const a = from.clone(), high = eyeHeight();
+	let y = a.y;
+	return { walk: true, dur: THREE.MathUtils.clamp( Math.hypot( to.x - a.x, to.z - a.z ) / speed * 1.25, 0.45, 4 ), path( k, out, dt ) {
+		out.set( a.x + ( to.x - a.x ) * k, 0, a.z + ( to.z - a.z ) * k );
+		glide.floor = walkHeight( out.x, out.z );
+		y += ( glide.floor + high - y ) * ( k >= 1 ? 1 : 1 - Math.exp( - 12 * ( dt || 0 ) ) );
+		out.y = y;
+	} };
+};
+function freeWay( from, to ) { // kein Baum, Fels oder Wasser im Weg
+	const d = Math.hypot( to.x - from.x, to.z - from.z ), p = { x: 0, z: 0 };
+	for ( let s = 0.4; s < d - 0.7; s += 0.3 ) {
+		const x = p.x = from.x + ( to.x - from.x ) * s / d, z = p.z = from.z + ( to.z - from.z ) * s / d;
+		pushOutOfTrees( p );
+		if ( Math.hypot( p.x - x, p.z - z ) > 0.04 || waterDist( x, z ) < 0 && ! onDock( x, z ) ) return false;
+	}
+	return true;
+}
+function standAt( p, yaw ) { // sofort dort stehen (nur im Dunkeln)
+	if ( inVR ) {
+		const h = vrHead();
+		if ( yaw !== undefined ) rig.quaternion.setFromAxisAngle( UP, yaw - h.yaw );
+		const high = eyeHeight(), off = h.pos.applyQuaternion( rig.quaternion );
+		rig.position.set( p.x - off.x, walkHeight( p.x, p.z ) + high - off.y, p.z - off.z );
+	} else {
+		player.pos.set( p.x, 0, p.z ); player.y = walkHeight( p.x, p.z ); player.vel.set( 0, 0, 0 );
+		if ( yaw !== undefined ) { player.yaw = yaw; player.pitch = - 0.1; }
+		applyPlayerCamera( 0 );
+	}
+}
+function goTo( to, speed = 3.4 ) {
+	if ( transition.t >= 0 || rest ) return;
+	const from = headNow();
+	if ( Math.hypot( to.x - from.x, to.z - from.z ) < 0.25 ) return;
+	if ( freeWay( from, to ) ) runGlide( [ walkTo( to.clone(), speed ) ] ); else { const p = to.clone(); fadeTo( () => standAt( p ) ); }
+}
+
 function sitDown( key, poseName ) {
-	const spot = SPOTS[ key ], pose = spot.poses[ poseName ] || Object.values( spot.poses )[ 0 ];
-	fadeTo( () => {
+	const spot = SPOTS[ key ], pose = spot.poses[ poseName ] || Object.values( spot.poses )[ 0 ], { exit } = spot;
+	if ( glide.on || rest?.pose === pose ) return;
+	const lower = from => {
+		const drop = from.y - pose.eye.y, mid = from.clone().lerp( pose.eye, 0.6 );
+		mid.y = pose.eye.y + drop * ( pose.lie ? 0.4 : 0.62 );
 		rest = { spot, pose };
 		player.vel.set( 0, 0, 0 ); player.vy = 0; player.onGround = true;
-		player.pos.set( spot.exit.x, 0, spot.exit.z ); player.y = spot.exit.y;
-		if ( inVR ) { alignVR(); showVRLabel( usingHands() ? 'Mach es dir bequem.\nHandgelenk antippen: ausrichten, aufstehen' : 'Mach es dir bequem.\nTrigger: Blick ausrichten · Stick drücken: aufstehen', 9 ); }
-		else { player.yaw = pose.yaw; player.pitch = pose.pitch; applyPlayerCamera( 0 ); }
+		player.pos.set( exit.x, 0, exit.z ); player.y = exit.y; glide.floor = exit.y;
+		if ( inVR ) showVRLabel( usingHands() ? 'Mach es dir bequem.\nHandgelenk antippen: ausrichten, aufstehen' : 'Mach es dir bequem.\nTrigger: Blick ausrichten · Stick drücken: aufstehen', 9 );
 		hint.style.display = 'none';
 		restChanged();
+		return { dur: pose.lie ? 2.6 : 1.9, path: bow( from, mid, pose.eye ), yaw: pose.yaw, pitch: pose.pitch, lie: pose.lie };
+	};
+	if ( transition.t < 0 ) {
+		if ( rest?.spot === spot ) return runGlide( [ lower ] ); // nur aufsetzen oder hinlegen
+		const from = headNow(), d = Math.hypot( exit.x - from.x, exit.z - from.z );
+		if ( ! rest && d < 14 && freeWay( from, exit ) ) return runGlide( d > 0.4 ? [ walkTo( exit, 2.4 ), lower ] : [ lower ] );
+	}
+	fadeTo( () => { // zu weit weg oder etwas im Weg: im Dunkeln davorstellen, das Hinsetzen sieht man wieder
+		if ( rest ) { rest = null; restChanged(); }
+		standAt( exit, Math.atan2( exit.x - spot.aim.x, exit.z - spot.aim.z ) );
+		runGlide( [ from => { const p = from.clone(); glide.floor = exit.y; return { dur: 0.45, path: ( k, out ) => out.copy( p ) }; }, lower ] );
 	} );
 }
 function switchPose() {
@@ -3618,18 +3919,21 @@ function switchPose() {
 	if ( names.length > 1 ) sitDown( key, names.find( n => rest.spot.poses[ n ] !== rest.pose ) );
 }
 function standUp() {
-	if ( ! rest || transition.fn ) return;
-	fadeTo( () => {
-		const yaw = rest.pose.yaw, exit = rest.spot.exit;
-		rest = null; vrLabel.visible = false;
-		if ( inVR ) {
-			const h = vrHead();
-			rig.quaternion.setFromAxisAngle( UP, yaw - h.yaw );
-			const off = h.pos.applyQuaternion( rig.quaternion );
-			rig.position.set( exit.x - off.x, exit.y, exit.z - off.z );
-		} else { player.yaw = yaw; player.pitch = - 0.05; applyPlayerCamera( 0 ); }
+	if ( ! rest || transition.t >= 0 ) return;
+	const { pose, spot: { exit } } = rest;
+	runGlide( [ from => {
+		const to = new THREE.Vector3( exit.x, exit.y + eyeHeight(), exit.z ), mid = from.clone().lerp( to, 0.3 );
+		mid.y = from.y + ( to.y - from.y ) * 0.62;
+		rest = null; vrLabel.visible = false; glide.floor = exit.y;
+		player.pos.set( exit.x, 0, exit.z ); player.y = exit.y; player.vel.set( 0, 0, 0 );
 		restChanged();
-	} );
+		return { dur: pose.lie ? 2.3 : 1.6, path: bow( from, mid, to ), yaw: pose.lie ? pose.yaw : undefined, pitch: pose.lie ? - 0.05 : undefined };
+	} ] );
+}
+function alignSoft() { // Blick wieder in die Richtung des Platzes drehen
+	if ( ! rest || ! inVR || transition.t >= 0 ) return;
+	const { eye, yaw, pitch, lie } = rest.pose;
+	runGlide( [ from => ( { dur: 1, path: bow( from, from.clone().lerp( eye, 0.5 ), eye ), yaw, pitch, lie } ) ] );
 }
 
 // Kopfhaltung im Raum des Spielers: Ort, Drehung um die Hochachse, Neigung
@@ -3650,12 +3954,12 @@ function alignVR() {
 
 // Worauf wird gezeigt? Nächster Platz nahe am Strahl
 const _d = new THREE.Vector3();
-function spotOnRay( origin, dir, reach ) {
+function spotOnRay( origin, dir, reach, wide = 0.9 ) {
 	let best = null, bestT = reach;
 	for ( const [ key, s ] of Object.entries( SPOTS ) ) {
 		_d.copy( s.aim ).sub( origin );
 		const t = _d.dot( dir );
-		if ( t > 0 && t < bestT && _d.addScaledVector( dir, - t ).length() < 0.9 ) { best = key; bestT = t; }
+		if ( t > 0 && t < bestT && _d.addScaledVector( dir, - t ).length() < wide ) { best = key; bestT = t; }
 	}
 	return best;
 }
@@ -3722,8 +4026,29 @@ function showVRLabel( text, seconds ) {
 	labelLeft = seconds;
 	vrLabel.visible = true;
 }
-const _o = new THREE.Vector3();
+const _o = new THREE.Vector3(), lastAim = new THREE.Vector3(), _ground = new THREE.Vector3(), _end = new THREE.Vector3();
+let pointHand = 1, still3 = 9;
+function aimRay( i ) { // wohin zeigt diese Hand wirklich? Platz, Bodenpunkt und Länge des Strahls
+	const c = renderer.xr.getController( i );
+	if ( ! c.visible ) return null;
+	_o.setFromMatrixPosition( c.matrixWorld ); _d2.set( 0, 0, - 1 ).transformDirection( c.matrixWorld );
+	let len = 4, hit = false;
+	for ( let t = 0.3; t < 14; t += 0.1 ) if ( _o.y + _d2.y * t <= walkHeight( _o.x + _d2.x * t, _o.z + _d2.z * t ) ) { len = t; hit = true; break; }
+	const key = spotOnRay( _o, _d2, hit ? len + 1 : 13, 0.55 );
+	if ( key ) { len = Math.min( hit ? len : 13, _d.copy( SPOTS[ key ].aim ).sub( _o ).dot( _d2 ) ); return { key, len, ground: null }; }
+	if ( ! hit ) return { key, len, ground: null };
+	const p = { x: _o.x + _d2.x * len, z: _o.z + _d2.z * len }, x = p.x, z = p.z;
+	pushOutOfTrees( p );
+	const ok = Math.hypot( p.x - x, p.z - z ) < 0.3 && ( waterDist( x, z ) > 0 || onDock( x, z ) );
+	return { key, len, ground: ok ? _ground.set( p.x, walkHeight( p.x, p.z ), p.z ) : null };
+}
+function ray( i, len ) { // gerader Strahl genau in Zeigerichtung
+	const c = renderer.xr.getController( i ).matrixWorld;
+	beam( i, _end.set( 0, 0, - 1 ).transformDirection( c ).multiplyScalar( len ).add( _bo.setFromMatrixPosition( c ) ) );
+}
+function showGoal( p ) { goal.position.copy( p ); goal.position.y += 0.07; goal.visible = true; }
 function updateVRRest( dt ) {
+	goal.visible = false;
 	if ( alignIn >= 0 && ( alignIn -= dt ) < 0 && rest ) alignVR();
 	const xrCam = renderer.xr.getCamera();
 	if ( pastime.hintVR() ) { vrAim = null; labelHint = false; return; }
@@ -3739,16 +4064,20 @@ function updateVRRest( dt ) {
 		showVRLabel( 'Deine Hände sind frei.\nPunkt am linken Handgelenk antippen: Menü', 9 );
 	}
 	let key = null;
-	if ( ! vrMenuOpen && transition.t < 0 ) for ( let i = 0; i < 2 && ! key; i ++ ) {
-		const c = renderer.xr.getController( i );
-		if ( ! c.visible ) continue;
-		key = spotOnRay( _o.setFromMatrixPosition( c.matrixWorld ), _d2.set( 0, 0, - 1 ).transformDirection( c.matrixWorld ), 13 );
-		vrAimHand = i;
+	const free = usingHands();
+	if ( ! vrMenuOpen && transition.t < 0 ) for ( const i of free ? [ 0, 1 ] : [ pointHand, 1 - pointHand ] ) {
+		const a = aimRay( i );
+		if ( ! a ) continue;
+		if ( ! free && ! a.key ) { // Strahl folgt der Hand ohne einzurasten; liegt sie eine Weile still, verschwindet er
+			still3 = _d2.distanceTo( lastAim ) > 0.012 ? 0 : still3 + dt; lastAim.lerp( _d2, still3 ? 0.02 : 1 );
+			if ( still3 < 4 ) { ray( i, a.len ); if ( a.ground ) showGoal( a.ground ); }
+			break;
+		}
+		if ( a.key ) { key = a.key; vrAimHand = i; ray( i, a.len ); break; }
 	}
 	vrAim = key;
 	if ( key ) {
 		const verb = key === 'matte' ? 'hinlegen' : 'hinsetzen';
-		beam( vrAimHand, SPOTS[ key ].aim );
 		showVRLabel( `${ SPOTS[ key ].name }\n${ usingHands() ? 'Daumen und Zeigefinger zusammen' : 'Trigger' }: ${ verb }`, 0.05 );
 		labelHint = false;
 		vrLabel.position.copy( SPOTS[ key ].aim ); vrLabel.position.y += 0.75;
@@ -3777,20 +4106,10 @@ goal.visible = false;
 scene.add( goal );
 let pinchHand = - 1;
 function updateTeleport() {
-	goal.visible = false;
 	if ( pinchHand < 0 || vrMenuOpen || rest || transition.t >= 0 ) return;
-	const c = renderer.xr.getController( pinchHand );
-	_o.setFromMatrixPosition( c.matrixWorld ); _d2.set( 0, 0, - 1 ).transformDirection( c.matrixWorld );
-	for ( let t = 0.6; t < 10; t += 0.15 ) {
-		const x = _o.x + _d2.x * t, y = _o.y + _d2.y * t, z = _o.z + _d2.z * t;
-		if ( y > walkHeight( x, z ) ) continue;
-		const p = { x, z };
-		pushOutOfTrees( p );
-		goal.position.set( p.x, walkHeight( p.x, p.z ) + 0.07, p.z );
-		goal.visible = true;
-		beam( pinchHand, goal.position );
-		return;
-	}
+	const a = aimRay( pinchHand );
+	if ( ! a?.ground ) return;
+	ray( pinchHand, a.len ); showGoal( a.ground );
 }
 for ( let i = 0; i < 2; i ++ ) {
 	const c = renderer.xr.getController( i );
@@ -3799,21 +4118,21 @@ for ( let i = 0; i < 2; i ++ ) {
 		if ( vrMenuOpen ) { if ( tiles3D.parent && hover[ i ] ) runTile( hover[ i ] ); return; }
 		const free = !! inputs[ i ]?.hand;
 		if ( pastime.grab( i, 'trigger' ) ) return;
-		if ( rest ) { if ( ! free ) fadeTo( () => { if ( rest ) alignVR(); } ); } // mit freien Händen übers Menü, sonst löst jedes Zucken aus
-		else if ( vrAim ) sitDown( vrAim );
+		if ( transition.t >= 0 ) return;
+		if ( rest ) { if ( ! free ) alignSoft(); return; } // mit freien Händen übers Menü, sonst löst jedes Zucken aus
+		pointHand = i; still3 = 0;
+		const a = aimRay( i );
+		if ( a?.key ) sitDown( a.key );
 		else if ( free ) pinchHand = i;
+		else if ( a?.ground ) goTo( a.ground );
 	} );
 	c.addEventListener( 'selectend', () => {
 		if ( pastime.release( i, 'trigger' ) ) return;
 		if ( pinchHand !== i ) return;
 		pinchHand = - 1;
 		if ( ! goal.visible || rest || vrMenuOpen ) return;
-		const to = goal.position.clone();
 		goal.visible = false;
-		fadeTo( () => {
-			const off = vrHead().pos.applyQuaternion( rig.quaternion );
-			rig.position.set( to.x - off.x, walkHeight( to.x, to.z ), to.z - off.z );
-		} );
+		goTo( goal.position );
 	} );
 }
 
@@ -4147,8 +4466,37 @@ const body = ( () => {
 		slot = 0; f( scale ); f( + bare ); f( + lying ); fV( hipC ); fV( top ); fV( front );
 		for ( const l of legs ) { fV( l.hip ); fV( l.knee ); fV( l.ankle ); fV( l.pole ); f( l.pitch ); f( l.yaw ); f( l.roll ); f( l.shade ); if ( l.floor ) fV( l.floor ); }
 	}
+	// Übergang zwischen Stehen, Sitzen und Liegen: Hüfte und Schultern relativ zum Kopf, Füße im Raum
+	const from = { k: 1, dur: 1, eye: V3( 0, 0, 0 ), hipC: V3( 0, 0, 0 ), top: V3( 0, 0, 0 ), front: V3( 0, 0, 1 ), bare: false, lying: false, legs: [ 0, 1 ].map( () => ( { hip: V3( 0, 0, 0 ), ankle: V3( 0, 0, 0 ), pole: V3( 0, 0, 0 ), pitch: 0, yaw: 0, roll: 0 } ) ) };
+	const seenPose = { hipC: V3( 0, 0, 0 ), top: V3( 0, 0, 0 ), front: V3( 0, 0, 1 ), eye: V3( 0, 0, 0 ), bare: false, lying: false }, _fr = V3( 0, 0, 0 );
+	let lastRest = null;
+	function startBlend() {
+		from.k = 0; from.dur = glide.dur;
+		for ( const n of [ 'hipC', 'top', 'front', 'eye' ] ) from[ n ].copy( seenPose[ n ] );
+		from.bare = seenPose.bare; from.lying = seenPose.lying;
+		legs.forEach( ( l, i ) => { const f = from.legs[ i ]; f.hip.copy( l.hip ); f.ankle.copy( l.ankle ); f.pole.copy( l.pole ); f.pitch = l.pitch; f.yaw = l.yaw; f.roll = l.roll; } );
+	}
+	function blendPose( hipC, top ) {
+		const e = glide.on ? glide.e : 1, own = rest ? rest.pose.eye : glide.eye, mix3 = ( v, a ) => v.sub( own ).lerp( _b.copy( a ).sub( from.eye ), 1 - e ).add( glide.eye );
+		mix3( hipC, from.hipC ); mix3( top, from.top );
+		legs.forEach( ( l, i ) => {
+			const f = from.legs[ i ], d = f.yaw - l.yaw;
+			mix3( l.hip, f.hip ); l.ankle.lerp( f.ankle, 1 - e ); l.ankle.y += Math.sin( e * Math.PI ) * ( 0.07 + 0.05 * i ); l.pole.lerp( f.pole, 1 - e );
+			l.pitch += ( f.pitch - l.pitch ) * ( 1 - e ); l.roll += ( f.roll - l.roll ) * ( 1 - e ); l.yaw += Math.atan2( Math.sin( d ), Math.cos( d ) ) * ( 1 - e );
+			l.shade *= e * e;
+		} );
+		return e;
+	}
 	function draw( scale, hipC, top, front, bare, lying = false ) {
+		if ( from.k < 1 ) {
+			const e = blendPose( hipC, top );
+			if ( ! glide.on ) from.k = 1;
+			front = _fr.copy( front ).lerp( from.front, 1 - e ); if ( front.lengthSq() < 0.01 ) front.set( 0, 0.1, 1 ); front.normalize();
+			if ( e < 0.5 ) { bare = from.bare; lying = from.lying; }
+		}
 		for ( const l of legs ) solve( l, scale );
+		seenPose.hipC.copy( hipC ); seenPose.top.copy( top ); seenPose.front.copy( front ); seenPose.bare = bare; seenPose.lying = lying;
+		if ( glide.on ) seenPose.eye.copy( glide.eye ); else if ( rest ) seenPose.eye.copy( rest.pose.eye ); else seenPose.eye.copy( eyeW );
 		same = true; pose( note, noteV, scale, hipC, top, front, bare, lying );
 		if ( same ) return; // steht oder sitzt still: nichts neu zu rechnen
 		pose( keep, keepV, scale, hipC, top, front, bare, lying );
@@ -4201,8 +4549,8 @@ const body = ( () => {
 	const spot = ( base, f, s, y, o ) => o.copy( base ).addScaledVector( F, f ).addScaledVector( RT, s ).setY( y );
 	function restPose( t ) {
 		const { pose } = rest, key = Object.keys( SPOTS ).find( k => SPOTS[ k ] === rest.spot ), eye = pose.eye, lie = !! pose.lie;
-		if ( still === pose ) return; // hier bewegt sich nichts: einmal legen genügt
-		still = key === 'decke' || key === 'stamm' || key === 'huette' || lie && key === 'steg' ? pose : null;
+		if ( still === pose && from.k >= 1 ) return; // hier bewegt sich nichts: einmal legen genügt
+		still = from.k < 1 ? null : key === 'decke' || key === 'stamm' || key === 'huette' || lie && key === 'steg' ? pose : null;
 		const yaw = key === 'matte' ? HAMMOCK.yaw : pose.body ?? pose.yaw, swing = i => Math.sin( t * 0.9 + i * 1.9 ) * 0.045;
 		dirOf( yaw, F ); RT.set( - F.z, 0, F.x );
 		let bare = false;
@@ -4245,7 +4593,7 @@ const body = ( () => {
 	let still = null;
 
 	// --- Stehen und Gehen
-	let yaw = null, tall = 1.62, phase = 0, pace = 0, turning = 0;
+	let yaw = null, phase = 0, pace = 0, turning = 0;
 	const last = V3( 0, 0, 0 ), vel = V3( 0, 0, 0 ), eyeW = V3( 0, 0, 0 );
 	function stand( dt ) {
 		let headYaw, down, base, grounded = true;
@@ -4253,13 +4601,12 @@ const body = ( () => {
 			const h = vrHead(); // im Raum des Spielers, dann mit der aktuellen Stellung verrechnet: läuft nicht hinterher
 			eyeW.copy( h.pos ).applyQuaternion( rig.quaternion ).add( rig.position );
 			headYaw = h.yaw + _e.setFromQuaternion( rig.quaternion ).y; down = Math.max( 0, - Math.sin( h.pitch ) );
-			base = rig.position.y;
-			if ( h.pos.y > tall ) tall = Math.min( 2, tall + dt * 0.4 );
+			base = glide.on ? glide.floor : rig.position.y - stature.lift;
 		} else {
 			eyeW.copy( camera.position ); headYaw = player.yaw; down = Math.max( 0, - Math.sin( player.pitch ) );
-			base = player.y; grounded = player.onGround;
+			base = glide.on ? glide.floor : player.y; grounded = glide.on || player.onGround;
 		}
-		const scale = inVR ? tall / 1.7 : 1, eyeH = eyeW.y - base;
+		const scale = inVR ? stature.tall / 1.7 : 1, eyeH = eyeW.y - base;
 		if ( yaw === null || eyeW.distanceTo( last ) > 1 ) { yaw = headYaw; last.copy( eyeW ); vel.set( 0, 0, 0 ); }
 		// Geschwindigkeit über dem Boden; kleine Kopfbewegungen zählen nicht als Gehen
 		_a.subVectors( eyeW, last ).setY( 0 ).divideScalar( Math.max( dt, 0.001 ) );
@@ -4304,6 +4651,7 @@ const body = ( () => {
 			inner.visible = opts.on && ! sleep.asleep;
 			if ( ! inner.visible ) return;
 			this.dt = dt;
+			if ( rest !== lastRest ) { lastRest = rest; still = null; if ( glide.on ) startBlend(); else from.k = 1; }
 			if ( rest ) { restPose( performance.now() / 1000 ); yaw = null; } else { still = null; stand( dt ); }
 		} };
 } )();
@@ -4926,7 +5274,7 @@ const pastime = ( () => {
 			const a = pointed( i );
 			if ( ! a ) continue;
 			_p.copy( a.at ); _p.y += a.kind === 'holz' ? 0.2 : 0.03;
-			if ( ! a.near ) beam( i, _p );
+			if ( ! a.near ) ray( i, _p.distanceTo( _v.setFromMatrixPosition( renderer.xr.getController( i ).matrixWorld ) ) );
 			showVRLabel( a.x ? a.x.label() : a.kind === 'holz' ? `Feuerholz\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' }: nehmen · loslassen: werfen` : `Kiesel\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' } · flach übers Wasser werfen`, 0.05 );
 			vrLabel.position.copy( _p ); vrLabel.position.y += a.x ? a.x.up : a.kind === 'holz' ? 0.42 : 0.3;
 			vrLabel.scale.setScalar( M.clamp( vrLabel.position.distanceTo( _head ) * 0.32, 0.4, 2 ) );
@@ -5065,7 +5413,7 @@ const pastime = ( () => {
 		drops.update( dt, G, POND.level - 0.01 ); embers.update( dt, - 0.5, - 99 );
 	}
 	const handAt = ( i, p, qq ) => { if ( ! handPose( i ) ) return false; p.copy( _hp ); qq.copy( _hq ); return true; };
-	const api = { extras, more: null, handAt, audio, splash, drip, things, pile, cairn, breath, held, word, update, grab, release, hintVR, offer, offerText, act, breathe, holding: i => !! held[ i ], fling, take };
+	const api = { extras, more: null, handAt, audio, splash, drip, things, pile, cairn, breath, held, word, update, grab, release, hintVR, offer, offerText, act, breathe, holding: i => !! held[ i ], heldId: i => held[ i ]?.x?.id, fling, take };
 	return api;
 } )();
 
@@ -5129,10 +5477,12 @@ const ritual = ( () => {
 	const STICK = 2.05;
 	const stick = add( paint( new THREE.CylinderGeometry( 0.0035, 0.0085, STICK, 7, 6 ).translate( 0, STICK / 2, 0 ), 0.2, 0.125, 0.07 ), plain );
 	{ const p = stick.geometry.attributes.position; for ( let i = 0; i < p.count; i ++ ) p.setX( i, p.getX( i ) + 0.012 * Math.sin( p.getY( i ) * 3.4 ) * Math.sin( Math.PI * p.getY( i ) / STICK ) ); }
-	const toast = uniform( 0 ), glow = uniform( 0 ), marshMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.75 } );
+	const toast = uniform( 0 ), glow = uniform( 0 ), bitten = uniform( 0 ), marshMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.75 } );
 	{
 		const n = mx_noise_float( positionLocal.mul( 60 ) ).mul( 0.22 ), k = toast.add( n.mul( smoothstep( 0, 0.4, toast ) ) );
 		marshMat.colorNode = mix( mix( mix( vec3( 0.84, 0.8, 0.74 ), vec3( 0.4, 0.16, 0.035 ), smoothstep( 0.2, 0.95, k ) ), vec3( 0.11, 0.04, 0.012 ), smoothstep( 1.1, 1.7, k ) ), vec3( 0.014, 0.011, 0.01 ), smoothstep( 1.7, 2.2, k ) );
+		// Bissstelle: innen weiß und klebrig
+		const inside = smoothstep( 0.017, 0.022, positionGeometry.y.add( n.mul( 0.02 ) ) ).mul( bitten ); marshMat.colorNode = mix( marshMat.colorNode, vec3( 0.88, 0.83, 0.75 ), inside ); marshMat.roughnessNode = mix( float( 0.75 ), float( 0.32 ), inside );
 		marshMat.emissiveNode = marshMat.colorNode.mul( vec3( 1, 0.42, 0.12 ) ).mul( U.fireGlow ).mul( glow.mul( 0.16 ).add( 0.04 ) );
 	}
 	const marsh = new THREE.Mesh( puffy( 0.027 ), marshMat ); marsh.position.y = STICK - 0.012; marsh.castShadow = true; stick.add( marsh );
@@ -5225,9 +5575,21 @@ const ritual = ( () => {
 	const homeQ = { kanne: new THREE.Quaternion().setFromAxisAngle( UP, - 0.4 ), tasse: new THREE.Quaternion().setFromAxisAngle( UP, 0.7 ), stock: lay };
 	const obj = { kanne: kettle, tasse: cup, stock: stick }, st = {};
 	for ( const k in obj ) { st[ k ] = { where: 'tisch', hand: - 1, t: 0, p: HOME[ k ].clone(), q: homeQ[ k ].clone() }; obj[ k ].position.copy( HOME[ k ] ); obj[ k ].quaternion.copy( homeQ[ k ] ); }
-	const brew = { fill: 0, heat: 0, pour: 0, tilt: 0, sip: 0, want: false, sipT: - 1 };
-	let eaten = 0, near = 0, mine = null, lamp = null;
+	const brew = { fill: 0, heat: 0, pour: 0, tilt: 0, sip: 0, lean: 0, want: false, sipT: - 1 };
+	let eaten = 0, near = 0, mine = null, lamp = null; // eaten: Sekunden seit dem ersten Bissen
+	const munch = { on: false, k: 0, snap: 0, bites: 0 };
 	const mouth = () => _c.copy( U.eye.value ).setY( U.eye.value.y - 0.07 );
+	const _wq = new THREE.Quaternion(), _wp = V3( 0, 0, 0 ), _mid = V3( 0, 0, 0 ), _ax = V3( 0, 0, 0 ), _up = V3( 0, 0, 0 ), _to = V3( 0, 0, 0 ), _lip = V3( 0, 0, 0 ), _look = V3( 0, 0, 0 ), _side = V3( 0, 0, 0 ), _dir = V3( 0, 1, 0 ), _m4 = new THREE.Matrix4();
+	function wristOf( i ) { // Handgelenk in der Welt
+		const h = hands[ inputs[ i ]?.handedness ]; if ( ! h?.seen ) return null;
+		rig.updateMatrix(); rig.matrixWorld.copy( rig.matrix );
+		_wp.copy( h.bones.wrist.position ).applyMatrix4( rig.matrixWorld ); _wq.copy( rig.quaternion ).multiply( h.bones.wrist.quaternion );
+		return h;
+	}
+	function lips() { // ein Stück vor den Lippen, damit man noch sieht, was man isst und trinkt
+		_m4.copy( ( inVR ? renderer.xr.getCamera() : camera ).matrixWorld ).extractBasis( _side, _up, _look ); _look.negate();
+		return _lip.copy( U.eye.value ).addScaledVector( _look, 0.075 ).addScaledVector( _up, - 0.075 );
+	}
 	const taste = () => toast.value < 0.3 ? 'noch weich und weiß' : toast.value < 0.7 ? 'fast goldbraun' : toast.value < 1.3 ? 'goldbraun' : toast.value < 1.8 ? 'knusprig dunkel' : 'ziemlich schwarz';
 	const tip = v => v.set( 0, STICK - 0.012, 0 ).applyQuaternion( stick.quaternion ).add( stick.position );
 	const home = k => { const s = st[ k ]; s.where = 'zurück'; s.t = 0; s.hand = - 1; s.p.copy( obj[ k ].position ); s.q.copy( obj[ k ].quaternion ); };
@@ -5243,7 +5605,7 @@ const ritual = ( () => {
 	const inHand = [ null, null ];
 	pastime.extras.push( { id: 'laterne', at: spare.clone().setY( spare.y + 0.18 ), r: 0.17, up: 0.28, free: () => true, label: () => say( 'Wasserlaterne', season.now === 'winter' ? 'aufs Eis stellen' : 'aufs Wasser setzen' ),
 		take( i ) { inHand[ i ] = lantern( spare ); }, drop( i ) { const b = inHand[ i ]; inHand[ i ] = null; if ( b ) launch( b, b.p.x, b.p.z ); } } );
-	const fresh = () => { toast.value = 0; glow.value = 0; eaten = 0; marsh.scale.setScalar( 1 ); };
+	const fresh = () => { toast.value = 0; glow.value = 0; eaten = 0; bitten.value = 0; munch.on = false; munch.k = munch.snap = munch.bites = 0; };
 
 	// PC und Handy: was gibt es hier zu tun?
 	const _f = V3( 0, 0, 0 ), looks = ( p, wide ) => _a.copy( p ).sub( camera.position ).normalize().dot( _f.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ) ) > wide;
@@ -5252,7 +5614,7 @@ const ritual = ( () => {
 		offer() {
 			if ( lamp ) return 'laterne-los';
 			if ( mine === 'tasse' ) return brew.sipT >= 0 || brew.want ? null : brew.fill < 0.05 || close( tray, 2.6 ) && looks( tray, 0.93 ) ? 'tasse-ab' : 'tee-trinken';
-			if ( mine === 'stock' ) return eaten ? null : toast.value < 0.25 && ( ! close( FIRE, 3.6 ) || looks( tray, 0.93 ) ) ? 'stock-ab' : 'essen';
+			if ( mine === 'stock' ) return eaten || munch.on ? null : toast.value < 0.25 && ( ! close( FIRE, 3.6 ) || looks( tray, 0.93 ) ) ? 'stock-ab' : 'essen';
 			if ( close( tray, 2.6 ) && looks( tray, 0.9 ) ) return looks( at( - 0.05, 0, 0.15 ), 0.992 ) ? 'marshmallow' : 'tee';
 			return close( spare, 1.9 ) && looks( spare, 0.9 ) ? 'laterne' : null;
 		},
@@ -5267,7 +5629,16 @@ const ritual = ( () => {
 			else if ( k === 'laterne-los' ) { const b = lamp; lamp = null; const d = _f.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ), l = Math.hypot( d.x, d.z ) || 1, r = rest ? 0.75 : 1.1; if ( ! launch( b, camera.position.x + d.x / l * r, camera.position.z + d.z / l * r ) ) audio.set?.( b.p, false ); }
 		}
 	};
-	function bite() { if ( eaten ) return; eaten = 0.001; audio.bite?.( tip( _a ), toast.value ); if ( inVR ) showVRLabel( taste()[ 0 ].toUpperCase() + taste().slice( 1 ), 2.5 ); }
+	function bite() { if ( ! eaten ) munch.on = true; } // PC: der Stock kommt zum Mund, gebissen wird unten in update
+	function chew( dt ) { // drei Bissen, solange der Marshmallow vor dem Mund ist
+		if ( munch.k > 0.97 || eaten ) eaten += dt;
+		const n = eaten ? Math.min( 3, 1 + Math.floor( Math.max( 0, eaten - 0.25 ) / 0.65 ) ) * ( eaten > 0.25 ) : 0;
+		munch.snap = eaten && eaten < 1.75 ? Math.sin( Math.PI * ( ( eaten + 0.4 ) % 0.65 ) / 0.65 ) ** 4 * ( eaten > 0.1 ) : 0;
+		if ( n > munch.bites ) {
+			munch.bites = n; bitten.value = 1; audio.bite?.( tip( _a ), toast.value );
+			if ( inVR ) { inputs[ st.stock.hand ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.35, 45 ); if ( n === 3 ) showVRLabel( taste()[ 0 ].toUpperCase() + taste().slice( 1 ), 2.5 ); }
+		}
+	}
 
 	// Kacheln: hinsetzen und gleich anfangen
 	let queued = null;
@@ -5308,7 +5679,7 @@ const ritual = ( () => {
 				if ( v >= 1 ) { s.where = 'tisch'; audio.set?.( o.position, false ); if ( k === 'stock' ) fresh(); }
 			} else if ( s.where !== 'tisch' ) {
 				let ok = true; const v = M.smoothstep( s.t, 0, 0.35 );
-				if ( s.where === 'hand' ) ok = pastime.handAt( s.hand, _a, _q ); // _a = Hand
+				if ( s.where === 'hand' ) ok = pastime.handAt( s.hand, _a, _q ) && ( k === 'kanne' || !! wristOf( s.hand ) ); // _a = Hand
 				if ( ! ok ) continue;
 				if ( k === 'kanne' ) {
 					if ( s.where === 'bild' ) _a.copy( HOME.tasse ).add( _b.set( - 0.19, 0.36, - 0.06 ) );
@@ -5323,20 +5694,50 @@ const ritual = ( () => {
 						let r = 0; if ( brew.sipT >= 0 ) { brew.sipT += dt; r = Math.sin( Math.PI * M.clamp( brew.sipT / 2.6, 0, 1 ) ) ** 0.6; if ( brew.sipT > 0.9 && brew.sipT - dt <= 0.9 ) audio.sip?.( mouth() ); if ( brew.sipT > 0.9 && brew.sipT < 1.8 ) brew.fill = Math.max( 0, brew.fill - dt * 0.25 ); if ( brew.sipT > 2.6 ) brew.sipT = - 1; }
 						lean = r; cam( M.lerp( 0.21, 0.02, r ), M.lerp( - 0.235, - 0.17, r ), M.lerp( - 0.46, - 0.25, r ) ); _a.y += 0.004 * Math.sin( s.t * 1.1 );
 					} else {
-						_a.y -= 0.035; _b.copy( _a ).setY( _a.y + 0.09 ); const d = _b.distanceTo( mouth() ); lean = 1 - M.smoothstep( d, 0.1, 0.24 );
-						if ( d < 0.17 && brew.fill > 0.02 ) { brew.fill = Math.max( 0, brew.fill - dt * 0.09 ); brew.sip -= dt; if ( brew.sip < 0 ) { audio.sip?.( _c ); brew.sip = 1.7; } }
+						const h = wristOf( s.hand ), side = inputs[ s.hand ].handedness === 'right' ? - 1 : 1;
+						// Becher in der Hand; gerade halten übernimmt die App bis zu einem gewissen Winkel, die Hand dreht sich mit
+						_mid.set( side * - 0.004, MUG.y, MUG.z ).applyQuaternion( _wq ).add( _wp ); _ax.set( side, 0, 0 ).applyQuaternion( _wq );
+						lips();
+						const near = 1 - M.smoothstep( _b.copy( _mid ).setY( _mid.y + 0.04 ).distanceTo( _lip ), 0.12, 0.3 ); lean = brew.lean += ( near - brew.lean ) * ( 1 - Math.exp( - dt * 10 ) );
+						_up.copy( UP ).applyAxisAngle( _side, lean * ( 0.25 + 0.85 * ( 1 - brew.fill ) ) );
+						_q.setFromUnitVectors( _ax, _up ); const ang = _ax.angleTo( _up ); if ( ang > 1.2 ) _q.slerpQuaternions( _q2.identity(), _q.clone(), 1.2 / ang );
+						_ax.applyQuaternion( _q );
+						_b.copy( _look ).setY( 0 ).normalize(); _b.addScaledVector( _ax, - _b.dot( _ax ) ).normalize(); // vom Gesicht weg
+						_to.copy( _lip ).addScaledVector( _b, 0.041 ).addScaledVector( _ax, - 0.041 ).sub( _mid ).multiplyScalar( lean * 0.92 ).add( _mid ); // Rand an die Lippen
+						moveHand( h, _mid, _q, _to );
+						_q.multiply( _wq ).multiply( _q2.setFromRotationMatrix( _m4.makeBasis( _a.set( 0, - 1, 0 ), _b.set( side, 0, 0 ), _c.set( 0, 0, side ) ) ) );
+						o.quaternion.slerpQuaternions( s.q, _q, v ); _a.copy( _to ).addScaledVector( _ax, - 0.041 );
+						if ( lean > 0.8 && brew.fill > 0.02 ) { brew.fill = Math.max( 0, brew.fill - dt * 0.09 ); brew.sip -= dt; if ( brew.sip < 0 ) { audio.sip?.( _lip ); brew.sip = 1.7; inputs[ s.hand ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.15, 60 ); } }
 					}
-					_b.copy( U.eye.value ).sub( _a ); const to = Math.atan2( _b.x, _b.z ); // Henkel rechts vom Betrachter, beim Trinken neigt sie sich zu ihm
-					_q.setFromAxisAngle( _b.set( Math.cos( to ), 0, - Math.sin( to ) ), lean * ( 0.35 + 0.6 * ( 1 - brew.fill ) ) ).multiply( _q2.setFromAxisAngle( UP, to - 0.5 ) );
-					o.quaternion.slerp( _q, 1 - Math.exp( - dt * 14 ) );
+					if ( s.where === 'bild' ) {
+						_b.copy( U.eye.value ).sub( _a ); const to = Math.atan2( _b.x, _b.z ); // Henkel rechts vom Betrachter, beim Trinken neigt sie sich zu ihm
+						_q.setFromAxisAngle( _b.set( Math.cos( to ), 0, - Math.sin( to ) ), lean * ( 0.35 + 0.6 * ( 1 - brew.fill ) ) ).multiply( _q2.setFromAxisAngle( UP, to - 0.5 ) );
+						o.quaternion.slerp( _q, 1 - Math.exp( - dt * 14 ) );
+					}
 				} else {
 					if ( s.where === 'bild' ) {
 						cam( 0.24, - 0.34, - 0.35 );
 						const d = Math.hypot( _a.x - FIRE.x, _a.z - FIRE.z );
-						if ( eaten ) _b.copy( _a ).add( _f.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ) ).setY( _a.y + 0.75 ); else _b.set( FIRE.x, FIRE.y + 0.4 + 0.02 * Math.sin( s.t * 0.8 ), FIRE.z ).add( _c.set( _a.x - FIRE.x, 0, _a.z - FIRE.z ).multiplyScalar( 0.44 / d ).applyAxisAngle( UP, 0.95 ) ); // rechts neben den Flammen, dort sieht man ihn braun werden
-						_b.sub( _a ); const l = _b.length(); _b.divideScalar( l ); if ( l > STICK && l < STICK + 0.8 ) _a.addScaledVector( _b, l - STICK );
-					} else { const c = renderer.xr.getController( s.hand ); _b.set( 0, 0, - 1 ).transformDirection( c.matrixWorld ); _a.addScaledVector( _b, - 0.12 ); }
-					_q.setFromUnitVectors( UP, _b ); o.quaternion.slerp( _q, 1 - Math.exp( - dt * 12 ) );
+						_b.set( FIRE.x, FIRE.y + 0.4 + 0.02 * Math.sin( s.t * 0.8 ), FIRE.z ).add( _c.set( _a.x - FIRE.x, 0, _a.z - FIRE.z ).multiplyScalar( 0.44 / d ).applyAxisAngle( UP, 0.95 ) ); // rechts neben den Flammen, dort sieht man ihn braun werden
+						_b.sub( _a ); const l = _b.length(); _b.divideScalar( l ); if ( l > STICK && l < STICK + 0.8 && ! munch.on ) _a.addScaledVector( _b, l - STICK );
+						_mid.copy( _a ); cam( 0.02, - 0.085, - 0.3 ); _lip.copy( _a ); _a.copy( _mid ); _look.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion );
+					} else {
+						_b.set( 0, 0, - 1 ).transformDirection( renderer.xr.getController( s.hand ).matrixWorld );
+						if ( ! inputs[ s.hand ].hand ) _a.set( 0, - 0.03, - 0.082 ).applyQuaternion( _wq ).add( _wp ); // Mitte der Faust
+						lips(); _mid.copy( _a ); const d = _a.distanceTo( _lip );
+						munch.on = s.t > 0.5 && near < 0.1 && d < ( munch.on ? 0.46 : 0.34 ) || eaten > 0 && eaten < 1.6;
+					}
+					// Zum Essen gleitet der Stock durch die Hand, bis der Marshmallow vor dem Mund ist
+					munch.k += M.clamp( ( munch.on ? 1 : 0 ) - munch.k, - dt * 1.7, dt * 1.7 ); const e = M.smootherstep( munch.k, 0, 1 );
+					_to.copy( _lip ).addScaledVector( _look, s.where === 'bild' ? 0 : 0.05 - 0.035 * munch.snap ); if ( s.where === 'bild' ) _to.addScaledVector( _look, - 0.05 * munch.snap );
+					const L = Math.max( 0.09, _to.distanceTo( _mid ) ); _to.sub( _mid ).normalize(); _to.y += 1e-3;
+					if ( _dir.copy( _b ).lerp( _to, e ).lengthSq() > 0.02 ) _b.copy( _dir ).normalize(); else _b.set( 0, 1, 0 );
+					_a.copy( _mid ).addScaledVector( _b, - M.lerp( s.where === 'bild' ? 0 : 0.12, STICK - 0.012 - L, e ) );
+					if ( s.where === 'hand' && ! inputs[ s.hand ].hand ) { // Faust richtet sich nach dem Stock aus
+						_ax.set( inputs[ s.hand ].handedness === 'right' ? - 1 : 1, 0, 0 ).applyQuaternion( _wq ); const ang = _ax.angleTo( _b );
+						_q.setFromUnitVectors( _ax, _b ); _q2.identity().slerp( _q, Math.min( 1, 1.1 / Math.max( ang, 0.01 ) ) * v ); moveHand( wristOf( s.hand ), _mid, _q2, _mid );
+					}
+					_q.setFromUnitVectors( UP, _b ); if ( e > 0 ) o.quaternion.copy( _q ); else o.quaternion.slerp( _q, 1 - Math.exp( - dt * 12 ) );
 				}
 				o.position.lerpVectors( s.p, _a, v );
 			}
@@ -5347,11 +5748,15 @@ const ritual = ( () => {
 			tip( _a ); const d = Math.hypot( _a.x - FIRE.x, _a.z - FIRE.z ), h = _a.y - FIRE.y;
 			const heat = ! params.campfire || eaten ? 0 : ( 1 - M.smoothstep( d, 0.25, 0.85 ) ) * M.smoothstep( h, 0.02, 0.2 ) * ( 1 - M.smoothstep( h, 0.75, 1.3 ) );
 			near += ( heat - near ) * e; glow.value = near; toast.value = Math.min( 2.4, toast.value + dt * near * ( d < 0.16 && h < 0.6 ? 0.14 : 0.05 ) );
-			if ( S.where === 'hand' && ! eaten && S.t > 0.8 && _a.distanceTo( mouth() ) < 0.2 ) bite();
-			if ( eaten ) { eaten += dt; marsh.scale.setScalar( Math.max( 0.001, 1 - eaten * 4 ) ); if ( S.where === 'bild' && eaten > 0.9 ) { home( 'stock' ); mine = null; } else if ( S.where === 'hand' && eaten > 2.5 ) fresh(); }
+			chew( dt );
+			if ( eaten > 1.8 && S.where === 'bild' ) munch.on = false;
+			if ( S.where === 'bild' ? eaten > 2.5 : eaten > 3 && munch.k < 0.05 ) { if ( S.where === 'bild' ) { home( 'stock' ); mine = null; } else fresh(); }
 		}
 		shaft.visible = S.where === 'bild';
-		marsh.visible = ! eaten || eaten < 0.25; if ( ! eaten ) marsh.scale.setScalar( S.where === 'bild' ? 1.35 : 1 ); // am Bildschirm etwas größer, sonst verliert man ihn vor dem Feuer
+		{ // Bissen fehlen von der Spitze her, der Stock schaut dann heraus
+			const left = 1 - munch.bites / 3, big = S.where === 'bild' ? 1.35 : 1; marsh.visible = left > 0.01 || warm > 0;
+			marsh.scale.set( big, Math.max( 0.01, left ) * big, big ); marsh.position.y = STICK - 0.012 - 0.028 * big * ( 1 - left );
+		}
 		tea.visible = brew.fill > 0.02 || warm > 0; const lv = 0.012 + 0.056 * brew.fill; tea.position.y = lv; tea.scale.setScalar( 0.037 + 0.0015 * brew.fill );
 		_a.set( 0, lv, 0 ).applyMatrix4( cup.matrixWorld ); cupSteam.set( _a, brew.fill > 0.05 ? brew.heat * Math.min( 1, brew.fill * 3 ) : 0 );
 		kettle.updateMatrixWorld(); _a.copy( spout ).applyMatrix4( kettle.matrixWorld ); potSteam.set( _a, params.campfire && ! flow ? 0.55 : 0 );
@@ -5364,7 +5769,7 @@ const ritual = ( () => {
 		sail( dt );
 	}
 	for ( const ev of [ 'sessionstart', 'sessionend' ] ) renderer.xr.addEventListener( ev, () => { warm = 4; } );
-	return { audio, brew, st, boats, toast, tray, spare, HOME, tip, start, update, busy: k => k === 'laterne' ? !! lamp : k === 'tee' ? mine === 'tasse' : mine === 'stock', end() { if ( mine ) { home( mine ); mine = null; brew.want = false; if ( st.kanne.where === 'bild' ) home( 'kanne' ); } if ( lamp ) { lamp.state = 'back'; lamp = null; } } };
+	return { audio, brew, st, boats, toast, munch, bite, cup, stick, get eaten() { return eaten; }, tray, spare, HOME, tip, start, update, busy: k => k === 'laterne' ? !! lamp : k === 'tee' ? mine === 'tasse' : mine === 'stock', end() { if ( mine ) { home( mine ); mine = null; brew.want = false; if ( st.kanne.where === 'bild' ) home( 'kanne' ); } if ( lamp ) { lamp.state = 'back'; lamp = null; } } };
 } )();
 
 // ---------------------------------------------------------------------------
@@ -5469,7 +5874,7 @@ const touch = ( () => {
 		const seen = body.inner.visible && transition.t < 0;
 		for ( let k = 0; k < 2; k ++ ) {
 			let x, y, z; const f = feet[ k ];
-			if ( seen ) ( { x, y, z } = body.legs[ k ].ankle ); else { const e = U.eye.value; x = e.x + ( k - 0.5 ) * 0.2; z = e.z; y = rest ? 9 : inVR ? rig.position.y : player.y; }
+			if ( seen ) ( { x, y, z } = body.legs[ k ].ankle ); else { const e = U.eye.value; x = e.x + ( k - 0.5 ) * 0.2; z = e.z; y = rest ? 9 : inVR ? rig.position.y - stature.lift : player.y; }
 			const up = y - terrainHeight( x, z );
 			press( 2 + k, x, z, 1 - M.smoothstep( up, 0.2, 0.42 ), 1 - M.smoothstep( up, 0.4, 0.9 ), dt );
 			if ( rest ) { f.wet = false; f.x = x; f.z = z; continue; } // am Steg macht das schon der Körper
@@ -6281,7 +6686,8 @@ gui.add( settings, 'photo' ).name( 'Fotografierte Natur (lädt neu)' ).onChange(
 	if ( url.href === location.href ) location.reload(); else location.replace( url );
 } );
 function keepPlace() { sessionStorage.setItem( 'waldlichtung-stand', JSON.stringify( { time: params.time, x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch, rain: params.rain } ) ); }
-gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onChange( v => {
+gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onChange( applyQuality );
+function applyQuality( v ) {
 	try {
 		localStorage.setItem( 'waldlichtung-grafik', v );
 		keepPlace();
@@ -6291,7 +6697,7 @@ gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onCh
 	const key = { Hoch: 'hoch', Mittel: 'mittel', Sparsam: 'low' }[ v ];
 	if ( savedQualityBlocked() && key ) url.searchParams.set( key, '' );
 	if ( url.href === location.href ) location.reload(); else location.replace( url );
-} );
+}
 function savedQualityBlocked() { try { return ! localStorage.getItem( 'waldlichtung-grafik' ); } catch { return true; } }
 
 season.on( n => heaven.setTime( { fruehling: 13, sommer: 17.9, herbst: 23.5, winter: 5.5 }[ n ] ) );
@@ -6389,6 +6795,17 @@ const vrActions = {
 vrGui.add( vrActions, 'close' ).name( '✕  Menü schließen' );
 vrGui.add( { back: () => setTimeout( () => showVRPage( tiles3D ), 0 ) }, 'back' ).name( '←  Zurück' );
 
+const vQu = vrGui.addFolder( 'Qualität' );
+const sharpBtn = vQu.add( { next: () => { vrRes.next(); nameQuality(); } }, 'next' ), stageNames = QUALITIES;
+let stageWish = quality;
+const stageBtn = vQu.add( { next: () => { stageWish = stageNames[ ( stageNames.indexOf( stageWish ) + 1 ) % stageNames.length ]; nameQuality(); } }, 'next' );
+const stageGo = vQu.add( { go: () => { if ( stageWish !== quality ) { renderer.xr.addEventListener( 'sessionend', () => setTimeout( () => applyQuality( stageWish ), 100 ) ); exitVR(); } } }, 'go' );
+function nameQuality() {
+	sharpBtn.name( `Schärfe: ${ vrOpts.sharp }` ); stageBtn.name( `Grafikstufe: ${ stageWish }` );
+	stageGo.name( stageWish === quality ? '(Stufe ist aktiv)' : '→ Laden, danach ENTER VR drücken' );
+}
+nameQuality();
+
 const vLi = vrGui.addFolder( 'Licht & Himmel' );
 const vrTimeCtrl = vLi.add( params, 'time', 0, 24, 0.05 ).name( 'Uhrzeit' ).onChange( updateSun );
 vLi.add( params, 'cycle' ).name( 'Tag/Nacht läuft' );
@@ -6416,7 +6833,7 @@ vLi.add( wild.opts, 'on' ).name( 'Tiere & Überraschungen' ).onChange( v => wild
 vLi.add( heaven.opts, 'on' ).name( 'Sternbilder zeigen' );
 vLi.add( air.opts, 'storm' ).name( 'Fernes Gewitter bei Regen' );
 vLa.add( params, 'campfire' ).name( 'Lagerfeuer' );
-vFx.add( settings, 'bloom' ).name( 'Bloom' );
+vFx.add( vrOpts, 'glow' ).name( 'Leuchten (kostet viel)' ).onChange( v => drawDirect( ! v ) );
 vFx.add( settings, 'bloomStrength', 0, 2, 0.05 ).name( 'Bloom-Stärke' ).onChange( applyBloom );
 
 const vMo = vrGui.addFolder( 'Bewegung' );
@@ -6521,6 +6938,7 @@ const ICON = { // um den Nullpunkt, Größe etwa ±40
 	atem: g => { for ( const [ y, x, r ] of [ [ - 12, 14, 11 ], [ 4, 24, 10 ], [ 20, 6, 8 ] ] ) { g.moveTo( - 32, y ); g.lineTo( x, y ); if ( y < 20 ) g.arc( x, y - r, r, Math.PI / 2, - Math.PI * 0.8, true ); else g.arc( x, y + r, r, - Math.PI / 2, Math.PI * 0.8 ); } },
 	auf: g => { g.moveTo( 0, 32 ); g.lineTo( 0, - 30 ); g.moveTo( - 22, - 8 ); g.lineTo( 0, - 30 ); g.lineTo( 22, - 8 ); },
 	richten: g => { g.arc( 0, 0, 22, 0, 7 ); for ( const [ x, y ] of [ [ 1, 0 ], [ - 1, 0 ], [ 0, 1 ], [ 0, - 1 ] ] ) { g.moveTo( x * 13, y * 13 ); g.lineTo( x * 35, y * 35 ); } },
+	auge: g => { g.moveTo( - 36, 0 ); g.quadraticCurveTo( 0, - 42, 36, 0 ); g.quadraticCurveTo( 0, 42, - 36, 0 ); g.closePath(); g.moveTo( 11, 0 ); g.arc( 0, 0, 11, 0, 7 ); },
 	mehr: g => { for ( const [ y, x ] of [ [ - 20, 12 ], [ 0, - 12 ], [ 20, 6 ] ] ) { g.moveTo( - 32, y ); g.lineTo( x - 8, y ); g.moveTo( x + 8, y ); g.lineTo( 32, y ); g.moveTo( x + 8, y ); g.arc( x, y, 8, 0, 7 ); } },
 	tee: g => { g.moveTo( - 26, - 8 ); g.lineTo( - 22, 26 ); g.lineTo( 12, 26 ); g.lineTo( 16, - 8 ); g.closePath(); g.moveTo( 16, - 2 ); g.bezierCurveTo( 36, - 4, 34, 18, 14, 16 ); for ( const x of [ - 14, 4 ] ) { g.moveTo( x, - 16 ); g.bezierCurveTo( x - 7, - 22, x + 7, - 28, x, - 35 ); } },
 	stock: g => { g.moveTo( - 34, 32 ); g.lineTo( 4, - 4 ); g.save(); g.translate( 14, - 14 ); g.rotate( - Math.PI / 4 ); g.roundRect( - 14, - 12, 30, 24, 8 ); g.restore(); },
@@ -6552,7 +6970,8 @@ const TILES = [
 	{ row: 4, icon: ICON.leiser, label: () => 'Leiser', act: () => { sound.master = Math.max( 0, Math.round( sound.master * 10 - 1 ) / 10 ); } },
 	{ row: 4, icon: ICON.lauter, label: () => `Lauter (${ Math.round( sound.master * 10 ) })`, act: () => { sound.master = Math.min( 1, Math.round( sound.master * 10 + 1 ) / 10 ); sound.on = true; } },
 	{ row: 4, icon: ICON.auf, label: () => 'Aufstehen', off: () => ! rest, act: standUp, close: true },
-	{ row: 4, icon: ICON.richten, label: () => 'Ausrichten', vr: true, off: () => ! rest, act: () => fadeTo( () => { if ( rest && inVR ) alignVR(); } ), close: true },
+	{ row: 4, icon: ICON.richten, label: () => 'Ausrichten', vr: true, off: () => ! rest, act: alignSoft, close: true },
+	{ row: 4, icon: ICON.auge, label: () => `Schärfe: ${ vrOpts.sharp === 'Automatisch' ? 'Auto' : vrOpts.sharp }`, vr: true, act: () => { vrRes.next(); nameQuality(); } },
 	{ row: 4, icon: ICON.mehr, label: () => 'Mehr', act: () => { if ( inVR ) showVRPage( vrMenuMesh ); else { closeScreenMenu(); showTech( ! document.body.classList.contains( 'tech' ) ); } } },
 	{ row: 4, icon: ICON.raus, label: () => 'VR beenden', vr: true, act: exitVR },
 	{ row: 4, icon: ICON.zu, label: () => 'Schließen', act: () => {}, close: true }
@@ -7211,7 +7630,7 @@ function spatial( pos, ref, rolloff ) {
 	pa.setDistanceModel( 'inverse' );
 	pa.setRefDistance( ref );
 	pa.setRolloffFactor( rolloff );
-	if ( LOW ) pa.panner.panningModel = 'equalpower'; // HRTF kostet viel Rechenzeit
+	if ( LOW || vrCapable ) pa.panner.panningModel = 'equalpower'; // HRTF kostet viel Rechenzeit
 	pa.position.copy( pos );
 	scene.add( pa );
 	send.gain.value = 0;
@@ -7673,7 +8092,7 @@ let fps = 0, frames = 0, lastT = performance.now();
 
 function updateInfo() {
 	const backend = ( renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2' ) + ( LOW ? ' · sparsam' : MID ? ' · mittel' : ' · hoch' );
-	const xr = renderer.xr.isPresenting ? `VR aktiv (${ backend }) – AA: MSAA 4x${ settings.bloom ? ' + Bloom' : '' }` : `AA: ${ settings.aa }`;
+	const xr = renderer.xr.isPresenting ? `VR aktiv (${ backend }) – AA: MSAA 4x${ vrOpts.glow ? ' + Bloom' : '' }` : `AA: ${ settings.aa }`;
 	info.innerHTML = `<b>${ backend }</b>  ·  ${ fps } FPS\n${ xr }\n` +
 		`Schatten: ${ settings.shadowType }, ${ settings.shadowRes }²\n` +
 		( renderer.xr.isPresenting ? `Linker Stick: laufen · Rechter Stick: drehen · A/B/X/Y: Menü · Auf Decke, Stamm, Steg, Hütte oder Hängematte zeigen + Trigger: hinsetzen` : MOBILE ? '' : `Esc: Maus frei für das Menü` );
@@ -7706,6 +8125,12 @@ function adaptResolution() {
 
 let prevT = performance.now(), vrTimeRefresh = 0;
 const flatCams = [ camera ];
+let vrFirst = 0;
+function drawAll() { // einmal auch alles hinter dem Rücken zeichnen, damit es beim ersten Umsehen nicht hakt
+	const culled = [];
+	scene.traverse( o => { if ( o.frustumCulled ) { o.frustumCulled = false; culled.push( o ); } } );
+	try { renderer.render( scene, camera ); } finally { for ( const o of culled ) o.frustumCulled = true; }
+}
 function animate() {
 	frames ++;
 	const now = performance.now();
@@ -7731,11 +8156,12 @@ function animate() {
 	applyBloom();
 	// Schattenkarte nur jedes 2. (VR: 3.) Bild neu zeichnen: Sonne und Wind bewegen sich langsam
 	sun.shadow.autoUpdate = false;
-	if ( ++ shadowTick % ( LOW ? 3 : 2 ) === 0 ) sun.shadow.needsUpdate = true;
+	if ( ++ shadowTick % ( vrRes.thin ? 6 : LOW ? 3 : 2 ) === 0 ) sun.shadow.needsUpdate = true;
 	if ( now - lastT > 500 ) {
 		fps = Math.round( frames * 1000 / ( now - lastT ) );
 		frames = 0; lastT = now;
 		werte.update();
+		if ( inVR ) vrRes.check( fps );
 		if ( ! renderer.xr.isPresenting ) { updateInfo(); adaptResolution(); }
 	}
 
@@ -7753,7 +8179,7 @@ function animate() {
 		updateSound( dt );
 		rig.updateMatrixWorld(); renderer.xr.updateCamera( camera ); // Kopfhaltung dieses Bildes
 		forest.update( renderer.xr.getCamera().cameras );
-		renderer.render( scene, camera ); // in VR direkt rendern (MSAA des XR-Framebuffers)
+		if ( vrFirst && -- vrFirst === 0 ) drawAll(); else renderer.render( scene, camera ); // in VR direkt rendern (MSAA des XR-Framebuffers)
 	} else {
 		desktopMove( dt );
 		body.update( dt );
@@ -7835,7 +8261,7 @@ function setSeason( name ) {
 	} );
 }
 natur?.capture();
-window.__demo = { natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, goal, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
