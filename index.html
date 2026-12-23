@@ -1736,7 +1736,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 }
 {
 	const q0 = mulberry32( 808 ), q = ( a, b ) => a + ( b - a ) * q0();
-	const b = builder(), rndA = [], fotos = [];
+	const b = builder(), rndA = [], fotos = Array.from( { length: 8 }, () => [] );
 	for ( let i = 0; i < ( LOW ? 55 : 170 ); i ++ ) {
 		const a = q0() * 6.283, r = q( CLEARING * 0.93, CLEARING * ( LOW ? 1.7 : 2.4 ) ), x = Math.cos( a ) * r, z = Math.sin( a ) * r;
 		if ( treeSpots.some( t => ( t.x - x ) ** 2 + ( t.z - z ) ** 2 < 0.25 ) || waterDist( x, z ) < 0.3 ) continue;
@@ -1746,7 +1746,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 			for ( let k = 0; k < n; k ++ ) sh[ k ] = Math.min( 1, 0.45 + 1.1 * ( g.attributes.position.getY( k ) - y0 ) );
 			for ( const a of Object.keys( g.attributes ) ) if ( ! [ 'position', 'normal', 'uv' ].includes( a ) ) g.deleteAttribute( a );
 			g.setAttribute( 'aShade', new THREE.Float32BufferAttribute( sh, 1 ) ); g.setAttribute( 'aRnd', new THREE.Float32BufferAttribute( new Float32Array( n ).fill( rnd ), 1 ) );
-			fotos.push( g );
+			fotos[ Math.floor( a / 6.2832 * 8 ) ].push( g );
 			continue;
 		}
 		for ( let f = 0; f < n; f ++ ) {
@@ -1762,12 +1762,16 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 			}
 		}
 	}
-	const geo = natur ? mergeGeometries( fotos ) : b.build();
-	if ( ! natur ) geo.setAttribute( 'aRnd', new THREE.Float32BufferAttribute( rndA, 1 ) );
-	const ferns = new THREE.Mesh( geo, foliageMaterial( fernTex, [ 0.03, 0.075, 0.015 ], [ 0.16, 0.30, 0.05 ], [ 0.26, 0.29, 0.06 ], 0.02, false, 0.9, 'farn' ) );
-	ferns.receiveShadow = true;
-	ferns.castShadow = ! LOW;
-	scene.add( ferns );
+	// in acht Himmelsrichtungen aufgeteilt: gezeichnet wird nur, was im Blickfeld liegt
+	const geos = natur ? fotos.map( l => l.length && mergeGeometries( l ) ).filter( Boolean ) : [ b.build() ];
+	if ( ! natur ) geos[ 0 ].setAttribute( 'aRnd', new THREE.Float32BufferAttribute( rndA, 1 ) );
+	const fernMat = foliageMaterial( fernTex, [ 0.03, 0.075, 0.015 ], [ 0.16, 0.30, 0.05 ], [ 0.26, 0.29, 0.06 ], 0.02, false, 0.9, 'farn' );
+	for ( const geo of geos ) {
+		const ferns = new THREE.Mesh( geo, fernMat );
+		ferns.receiveShadow = true;
+		ferns.castShadow = ! LOW;
+		scene.add( ferns );
+	}
 }
 {
 	const q0 = mulberry32( 31 ), q = ( a, b ) => a + ( b - a ) * q0();
@@ -4046,11 +4050,9 @@ const body = ( () => {
 				_s.copy( side ).addScaledVector( _t, - side.dot( _t ) ).normalize();
 				_f.crossVectors( _s, _t );
 				for ( let s = 0; s <= sides; s ++ ) {
-					const w = s / sides * 6.28319, i = ( r * ( sides + 1 ) + s ) * 3, [ rf, rs ] = rad( t, w ), x = Math.cos( w ), y = Math.sin( w );
-					for ( const [ j, ax ] of [ 'x', 'y', 'z' ].entries() ) {
-						P[ i + j ] = c[ ax ] + _f[ ax ] * x * rf + _s[ ax ] * y * rs;
-						N[ i + j ] = _f[ ax ] * x + _s[ ax ] * y;
-					}
+					const w = s / sides * 6.28319, i = ( r * ( sides + 1 ) + s ) * 3, q = rad( t, w ), x = Math.cos( w ), y = Math.sin( w ), xr = x * q[ 0 ], yr = y * q[ 1 ];
+					P[ i ] = c.x + _f.x * xr + _s.x * yr; P[ i + 1 ] = c.y + _f.y * xr + _s.y * yr; P[ i + 2 ] = c.z + _f.z * xr + _s.z * yr;
+					N[ i ] = _f.x * x + _s.x * y; N[ i + 1 ] = _f.y * x + _s.y * y; N[ i + 2 ] = _f.z * x + _s.z * y;
 				}
 			}
 			g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true;
@@ -4123,9 +4125,19 @@ const body = ( () => {
 		_b.copy( l.pole ).addScaledVector( d, - l.pole.dot( d ) ).normalize();
 		l.knee.copy( l.hip ).addScaledVector( d, x ).addScaledVector( _b, h );
 	}
+	const drawn = new Float64Array( 60 ).fill( 1e9 ); let slot = 0, same = true; // zuletzt gezeichnete Haltung
+	const note = v => { if ( Math.abs( v - drawn[ slot ] ) > 1e-4 ) same = false; slot ++; }, noteV = v => { note( v.x ); note( v.y ); note( v.z ); };
+	const keep = v => { drawn[ slot ++ ] = v; }, keepV = v => { keep( v.x ); keep( v.y ); keep( v.z ); };
+	function pose( f, fV, scale, hipC, top, front, bare, lying ) {
+		slot = 0; f( scale ); f( + bare ); f( + lying ); fV( hipC ); fV( top ); fV( front );
+		for ( const l of legs ) { fV( l.hip ); fV( l.knee ); fV( l.ankle ); fV( l.pole ); f( l.pitch ); f( l.yaw ); f( l.roll ); f( l.shade ); if ( l.floor ) fV( l.floor ); }
+	}
 	function draw( scale, hipC, top, front, bare, lying = false ) {
+		for ( const l of legs ) solve( l, scale );
+		same = true; pose( note, noteV, scale, hipC, top, front, bare, lying );
+		if ( same ) return; // steht oder sitzt still: nichts neu zu rechnen
+		pose( keep, keepV, scale, hipC, top, front, bare, lying );
 		for ( const l of legs ) {
-			solve( l, scale );
 			const cut = bare ? 0.5 : 0.95, { hip, knee, ankle } = l; // Hosenbein, hochgekrempelt bei nackten Füßen
 			const d1 = V3( 0, 0, 0 ).subVectors( knee, hip ).normalize(), d2 = V3( 0, 0, 0 ).subVectors( ankle, knee ).normalize();
 			const bend = 1 - Math.max( - 0.6, d1.dot( d2 ) ), k = ( 0.1 + 0.065 * Math.min( 1, bend ) ) * scale; // stark gebeugt: größerer Bogen, sonst knickt der Stoff
