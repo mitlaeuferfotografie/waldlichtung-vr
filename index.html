@@ -508,7 +508,7 @@ const natur = ! plainNature ? await ( async () => {
 		const x = ( i % S + 0.5 ) / S * span - span / 2 - POND.x, z = ( Math.floor( i / S ) + 0.5 ) / S * span - span / 2 - POND.z, near = 1 - THREE.MathUtils.smoothstep( Math.hypot( x, z ), 4, 8 );
 		data[ i ] = Math.max( 0.45 + 0.27 * near, f[ i ] ) * 255;
 	} shade.needsUpdate = true; };
-	return { wave, cube: cubeRT.texture, capture, tanne, laub, kiesel, boden, bodenN, rinde, rindeN, stein, steinN, farn, steine, farne, blob, bake, shade: xz => texture( shade, xz.div( span ).add( 0.5 ) ).r };
+	return { wave, cube: cubeRT.texture, capture, cubeRT, cubeCam, tanne, laub, kiesel, boden, bodenN, rinde, rindeN, stein, steinN, farn, steine, farne, blob, bake, shade: xz => texture( shade, xz.div( span ).add( 0.5 ) ).r };
 } )().catch( e => { console.warn( 'Fotografierte Natur nicht geladen, einfache Fassung:', e ); return null; } ) : null;
 const lum = c => dot( c, vec3( 0.3, 0.59, 0.11 ) );
 
@@ -1355,7 +1355,11 @@ function foliageMaterial( tex, dark, light, warm, flutter, tree = true, farBoost
 			}
 			c = mix( c, fall, U.autumn );
 			c = mix( c, c.mul( vec3( 1.12, 1.25, 0.85 ) ), U.spring );
-			if ( kind === 'laub' ) c = mix( c, mix( vec3( 1, 0.86, 0.87 ), vec3( 1, 0.5, 0.64 ), smoothstep( 0.5, 0.6, own ) ).mul( tone.mul( 0.9 ).add( 0.12 ) ), U.spring.mul( step( 0.22, own ) ).mul( smoothstep( 0.1, 0.35, tx.b ).mul( 0.4 ).add( 0.6 ) ) ); // blühende Bäume
+			if ( kind === 'laub' ) { // blühende Bäume: hell- bis kräftig rosa (fast weiße Blüten wurden im Schatten grau wie Schnee), dazwischen junges Laub
+				const g = positionGeometry, r = aRnd.mul( 40 ), young = varying( sin( g.x.mul( 2.1 ).add( r ) ).mul( sin( g.z.mul( 2.3 ).add( r.mul( 0.7 ) ) ) ).add( sin( g.y.mul( 2.7 ).add( r ) ) ).mul( 0.25 ).add( 0.5 ) );
+				const bloom = mix( vec3( 1, 0.6, 0.66 ), vec3( 1, 0.47, 0.62 ), smoothstep( 0.5, 0.6, own ) ).mul( tone.mul( 0.9 ).add( 0.12 ) );
+				c = mix( c, bloom, U.spring.mul( step( 0.22, own ) ).mul( smoothstep( 0.1, 0.35, tx.b ).mul( 0.4 ).add( 0.6 ) ).mul( smoothstep( 0.68, 0.92, young ).mul( 0.65 ).oneMinus() ) );
+			}
 			c = mix( c, mix( vec3( 0.2, 0.18, 0.18 ), vec3( 0.7, 0.74, 0.82 ), smoothstep( 0.1, 0.75, select( solid, float( 0.32 ), shadeTex ) ) ), U.winter ); // Raureif
 		} else {
 			if ( kind === 'farn' ) c = mix( c, vec3( 0.36, 0.18, 0.05 ).mul( tone ), max( U.autumn, U.winter ) );
@@ -2993,13 +2997,14 @@ function applyBloom() {
 
 U.rays = uniform( new THREE.Color( 0, 0, 0 ) ); // Farbe/Stärke der Lichtstrahlen, folgt Sonne bzw. Mond
 
+let mainPass; // Durchgang, der die Szene zeichnet
 function buildPipeline() {
 	pipeline?.dispose?.();
 	pipeline = new THREE.RenderPipeline( renderer );
 	pipeline.outputColorTransform = false;
 
 	const mode = settings.aa;
-	const scenePass = pass( scene, camera, { samples: mode === 'MSAA 4x' ? 4 : 0 } );
+	const scenePass = mainPass = pass( scene, camera, { samples: mode === 'MSAA 4x' ? 4 : 0 } );
 	let color;
 	if ( mode === 'TRAA (temporal)' ) {
 		scenePass.setMRT( mrt( { output, velocity } ) );
@@ -7628,7 +7633,7 @@ updateInfo();
 // Automatische Auflösung (nur PC): ruckelt es dauerhaft, wird feiner abgestuft kleiner gerechnet, sonst wieder größer
 const maxRatio = MAX_RATIO;
 let slow = 0, fast = 0, shadowTick = 0;
-const loadedAt = performance.now();
+let loadedAt = performance.now();
 function adaptResolution() {
 	if ( ! settings.autoRes || document.hidden || performance.now() - loadedAt < 12000 || fps < 8 ) return; // Start/verdecktes Fenster ignorieren
 	slow = fps < 33 ? slow + 1 : 0;
@@ -7707,15 +7712,46 @@ function animate() {
 		pipeline.render();
 	}
 }
-await lade( 0.85 );
+await lade( 0.8 );
+// Grafikprogramme vorab gleichzeitig übersetzen (auch für alles außerhalb des Blickfelds). Ohne das käme beim ersten Bild
+// und beim ersten Umsehen eines nach dem anderen dran, und so lange stünde das Bild.
+{
+	const culled = [];
+	scene.traverse( o => { if ( o.frustumCulled ) { o.frustumCulled = false; culled.push( o ); } } );
+	try {
+		camera.updateMatrixWorld(); forest.update( flatCams, false );
+		await mainPass.compileAsync( renderer );
+		await lade( 0.86 );
+		if ( natur ) { renderer.setRenderTarget( natur.cubeRT, 0 ); await renderer.compileAsync( scene, natur.cubeCam.children[ 0 ] ); }
+	} catch ( e ) { console.warn( 'Vorab-Übersetzen nicht möglich, geschieht beim Zeichnen:', e ); }
+	renderer.setRenderTarget( null );
+	for ( const o of culled ) o.frustumCulled = true;
+}
+await lade( 0.88 );
 prevT = performance.now();
 renderer.setAnimationLoop( animate );
 ( async () => { // überblenden, sobald der Wald wirklich steht: Shader übersetzt und einige Bilder ohne Hänger
 	const t0 = performance.now(), frame = () => new Promise( r => requestAnimationFrame( r ) );
 	for ( let ok = 0, last = t0; ok < 4 && performance.now() - t0 < 15000; ) {
 		await frame(); await renderer.backend.device?.queue.onSubmittedWorkDone().catch( () => {} );
-		const n = performance.now(); ok = n - last < 350 ? ok + 1 : 0; last = n; if ( ok === 1 ) window.__lade( 0.95 );
+		const n = performance.now(); ok = n - last < 350 ? ok + 1 : 0; last = n; if ( ok === 1 ) window.__lade( 0.9 );
 	}
+	// Einmal unsichtbar im Kreis schauen, bei Tag und bei Nacht: Was zum ersten Mal ins Bild kommt, muss die Grafikkarte
+	// erst übersetzen. Hinter dem Ladebild stört das nicht, beim Umsehen gäbe es sekundenlange Hänger.
+	if ( ! renderer.xr.isPresenting ) {
+		const yaw = player.yaw, pitch = player.pitch, hour = params.time, t1 = performance.now();
+		const wide = 2 * Math.atan( Math.tan( THREE.MathUtils.degToRad( camera.fov / 2 ) ) * camera.aspect ), n = Math.min( 16, Math.ceil( Math.PI * 2 / wide ) + 1 );
+		for ( let i = 1; i <= n * 2 && performance.now() - t1 < 60000; i ++ ) {
+			params.time = i <= n ? hour : sunElevationAt( hour ) > - 6 ? 23 : 13;
+			if ( i > n ) { updateSun(); U.fireflyShare.value = Math.max( U.fireflyShare.value, 0.01 ); }
+			player.yaw = yaw + i / n * Math.PI * 2; player.pitch = 0;
+			await frame(); await frame(); await renderer.backend.device?.queue.onSubmittedWorkDone().catch( () => {} );
+			window.__lade( 0.9 + 0.1 * i / ( n * 2 ) );
+		}
+		player.yaw = yaw; player.pitch = pitch; params.time = hour; updateSun(); U.fireflyShare.value = fireflies.goal;
+		await frame(); await frame();
+	}
+	loadedAt = performance.now(); // die langsamen Bilder beim Vorbereiten zählen nicht für die automatische Auflösung
 	window.__lade( 'fertig' );
 } )();
 
