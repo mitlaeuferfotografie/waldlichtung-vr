@@ -64,6 +64,10 @@
 		font-size: 18px; text-align: center; pointer-events: none; line-height: 1.6;
 	}
 	#hint small { font-size: 13px; opacity: .85; }
+	/* Hinweise verschwinden 10 s nach dem Laden von selbst; wird der Hinweis neu eingeblendet, zählt die Zeit neu */
+	#hint, .vrmeldung { animation: hinweisWeg 1.5s 10s ease forwards; }
+	#lade:not(.fertig) ~ #hint, #lade:not(.fertig) ~ .vrmeldung { animation-play-state: paused; }
+	@keyframes hinweisWeg { to { opacity: 0; visibility: hidden; } }
 	#errlog {
 		position: fixed; left: 12px; bottom: 70px; right: 12px; z-index: 11; display: none;
 		color: #fff; background: rgba(160,20,20,.85); padding: 8px 12px; border-radius: 8px;
@@ -3057,6 +3061,7 @@ let xrBloom = null;
 // ---------------------------------------------------------------------------
 
 const vrButton = VRButton.createButton( renderer, { optionalFeatures: [ 'hand-tracking' ], ...( renderer.backend.isWebGPUBackend ? { requiredFeatures: [ 'webgpu' ] } : {} ) } );
+if ( ! vrCapable ) vrButton.classList.add( 'vrmeldung' ); // nur eine Meldung wie „VR NOT SUPPORTED“, der echte Startknopf bleibt stehen
 if ( vrCapable || ! MOBILE ) document.body.appendChild( vrButton ); // am Handy ohne VR nur im Weg
 
 let inVR = false;
