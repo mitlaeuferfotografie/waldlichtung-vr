@@ -35,7 +35,7 @@
 	#menu svg { width: 22px; height: 22px; display: block; margin: auto; fill: #f3e6c8; }
 	#tiles { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; opacity: 0; visibility: hidden; transition: opacity .35s, visibility .35s; background: rgba(8,14,12,.35); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); overflow: auto; }
 	#tiles.open { opacity: 1; visibility: visible; }
-	#tiles .grid { display: grid; grid-template-columns: repeat(60, 1fr); column-gap: 0; row-gap: clamp(8px, 1.6vw, 16px); width: min(800px, calc(100vw - 28px)); padding: 76px 0 28px; }
+	#tiles .grid { display: grid; grid-template-columns: repeat(60, 1fr); column-gap: 0; row-gap: clamp(8px, 1.6vw, 16px); width: min(800px, calc(100vw - 28px)); padding: 76px 0 64px; }
 	#tiles button { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 20px; transform: translateY(16px); transition: transform .45s cubic-bezier(.2,.8,.3,1), filter .2s; -webkit-tap-highlight-color: transparent; }
 	#tiles.open button { transform: none; }
 	#tiles button:hover, #tiles button:focus-visible { filter: brightness(1.15); outline: none; transform: translateY(-4px) scale(1.02); }
@@ -44,11 +44,17 @@
 	#tiles button { margin: 0 clamp(4px, .8vw, 8px); } #tiles .big { grid-column: span 10; } #tiles .small { grid-column: span 10; }
 	@media (max-width: 520px) and (orientation: portrait) { #tiles .grid { width: min(372px, calc(100vw - 18px)); row-gap: 8px; padding-top: 68px; } #tiles .big { grid-column: span 20; } #tiles .small { grid-column: span 12; } }
 	#info { display: none; }
+	#werte { position: fixed; left: calc(12px + env(safe-area-inset-left)); bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 7; display: none; margin: 0; padding: 0; border: 0; background: none; color: rgba(243,230,200,.62); font: 11px/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums; text-align: left; text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; transition: opacity .8s; }
+	#werte span { display: none; }
+	.werte #werte { display: block; }
+	#tiles.open ~ #werte { display: block; z-index: 21; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 20px); padding: 6px 14px; border-radius: 16px; background: rgba(20,30,24,.72); color: rgba(243,230,200,.85); font-size: 12px; text-align: center; pointer-events: auto; cursor: pointer; }
+	#tiles.open ~ #VRButton { visibility: hidden; }
+	#tiles.open ~ #werte span { display: inline; color: #ffdf9a; white-space: nowrap; }
 	.tech #info { display: block; }
 	.tech .lil-gui.autoPlace { top: calc(72px + env(safe-area-inset-top)) !important; max-height: calc(100vh - 90px); }
 	@media (prefers-reduced-motion: reduce) { #tiles button { transform: none !important; } }
 	#menu, .lil-gui.autoPlace, #info, #stick, #jump, #full, #rest, #VRButton { transition: opacity .8s; }
-	.calm #menu, .calm .lil-gui.autoPlace, .calm #info, .calm #full, .calm #rest, .calm #VRButton { opacity: 0 !important; pointer-events: none; }
+	.calm #menu, .calm .lil-gui.autoPlace, .calm #info, .calm #werte, .calm #full, .calm #rest, .calm #VRButton { opacity: 0 !important; pointer-events: none; }
 	.calm canvas { cursor: none; }
 	.lil-gui.autoPlace { top: env(safe-area-inset-top) !important; right: max(15px, env(safe-area-inset-right)) !important; }
 	@media (max-width: 600px) { #info { font-size: 10px !important; top: calc(46px + env(safe-area-inset-top)) !important; padding: 5px 8px !important; } #hint { width: 78vw; font-size: 16px; } }
@@ -185,6 +191,7 @@
 <button id="full" aria-label="Vollbild"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
 <button id="menu" aria-label="Menü"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/></svg></button>
 <div id="tiles" role="dialog" aria-label="Menü"><div class="grid"></div></div>
+<button id="werte"></button>
 <div id="rest"><button></button><button style="display:none"></button><button style="display:none"></button></div>
 <div id="fulltip"><b>Vollbild auf dem iPhone</b><ol><li>Unten in Safari auf <b>Teilen</b> tippen (Quadrat mit Pfeil, evtl. erst auf „…“)</li><li><b>Zum Home-Bildschirm</b> wählen und hinzufügen</li><li>Waldlichtung über das neue Symbol starten</li></ol><button>Verstanden</button></div>
 <div id="hint">Ins Bild klicken, um loszulaufen<br><small>W A S D laufen · Maus umsehen · Shift rennen · E hinsetzen · M Menü</small></div>
@@ -384,7 +391,15 @@ await renderer.init();
 const lade = p => { window.__lade( p ); return new Promise( r => setTimeout( r, 25 ) ); };
 await lade( 0.12 );
 // Mittlere Stufe für integrierte Grafik (Intel) oder ?mittel; ?hoch erzwingt volle Details
-const gpuVendor = renderer.backend.device?.adapterInfo?.vendor || '';
+// Firefox und WebGL 2 nennen den Hersteller nicht über WebGPU, dann verrät ihn der Name der Grafikkarte in WebGL
+const gpuVendor = renderer.backend.device?.adapterInfo?.vendor || ( () => {
+	try {
+		const own = renderer.backend.gl, gl = own || document.createElement( 'canvas' ).getContext( 'webgl2' ), x = gl.getExtension( 'WEBGL_debug_renderer_info' );
+		const name = `${ gl.getParameter( gl.RENDERER ) } ${ x ? gl.getParameter( x.UNMASKED_RENDERER_WEBGL ) : '' }`;
+		if ( ! own ) gl.getExtension( 'WEBGL_lose_context' )?.loseContext();
+		return name;
+	} catch { return ''; }
+} )();
 const MID = quality === 'Mittel' || ( quality === 'Automatisch' && ! LOW && /intel/i.test( gpuVendor ) );
 // Nur Emulator: IWER liefert framebuffer = null, three erwartet ein Objekt als WeakMap-Schlüssel
 if ( query.has( 'emu' ) && renderer.backend.state ) renderer.backend.state.currentDrawbuffers = new Map();
@@ -6614,7 +6629,7 @@ refreshTiles();
 function toggleScreenMenu() {
 	if ( screenMenu.classList.contains( 'open' ) ) return closeScreenMenu();
 	refreshTiles();
-	screenMenu.classList.add( 'open' );
+	screenMenu.classList.add( 'open' ); werte.update();
 	hint.style.display = 'none';
 	keys.clear();
 	if ( document.pointerLockElement ) document.exitPointerLock();
@@ -6656,7 +6671,7 @@ function updateTiles3D( dt ) {
 	const free = usingHands(), before = [ ...hover ];
 	hover.fill( null );
 	let touching = false;
-	const active = tiles3D.parent ? tiles3D.children.filter( m => ! m.userData.tile.off?.() ) : [ vrMenuMesh ];
+	const active = tiles3D.parent ? tiles3D.children.filter( m => m.userData.tile && ! m.userData.tile.off?.() ) : [ vrMenuMesh ];
 	for ( let i = 0; i < 2; i ++ ) {
 		const c = renderer.xr.getController( i );
 		if ( ! c.visible ) continue;
@@ -7622,6 +7637,37 @@ renderer.xr.addEventListener( 'sessionstart', unlockAudio );
 // Info-Anzeige, Resize, Render-Loop
 // ---------------------------------------------------------------------------
 
+// Dezente Zeile mit den tatsächlichen Werten: unten im Menü (auch in VR), auf Wunsch dauerhaft unten links
+const werte = ( () => {
+	const el = document.getElementById( 'werte' ), KEY = 'waldlichtung-werte';
+	const text = el.appendChild( document.createTextNode( '' ) ), knob = el.appendChild( document.createElement( 'span' ) );
+	const always = on => { document.body.classList.toggle( 'werte', on ); knob.textContent = `  ·  ${ on ? 'nur im Menü zeigen' : 'dauerhaft anzeigen' }`; };
+	let on = false;
+	try { on = localStorage.getItem( KEY ) === 'an'; } catch { /* Speicher gesperrt */ }
+	always( on );
+	el.addEventListener( 'click', () => { el.blur(); always( on = ! on ); try { localStorage.setItem( KEY, on ? 'an' : 'aus' ); } catch { /* gilt dann nur bis zum Neuladen */ } } );
+
+	const canvas = Object.assign( document.createElement( 'canvas' ), { width: 1024, height: 48 } ), g = canvas.getContext( '2d' ), tex = new THREE.CanvasTexture( canvas );
+	tex.colorSpace = THREE.SRGBColorSpace;
+	const board = new THREE.Mesh( new THREE.PlaneGeometry( 0.72, 0.72 * 48 / 1024 ), new THREE.MeshBasicNodeMaterial( { map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false } ) );
+	board.position.set( 0, - 0.512, - 1.15 ); board.renderOrder = 950;
+	tiles3D.add( board );
+
+	const stage = ( LOW ? 'Sparsam' : MID ? 'Mittel' : 'Hoch' ) + ( quality === 'Automatisch' ? ' (automatisch)' : '' );
+	let shown = '';
+	return { update() {
+		if ( ! on && ! vrMenuOpen && ! screenMenu.classList.contains( 'open' ) ) return;
+		let w = renderer.domElement.width, h = renderer.domElement.height, extra = '';
+		if ( inVR ) { const v = renderer.xr.getCamera().cameras[ 0 ]?.viewport; if ( v ) { w = v.z ?? v.width; h = v.w ?? v.height; extra = ' je Auge'; } }
+		else { const k = Math.round( settings.pixelRatio / MAX_RATIO * 100 ); if ( k < 99 ) extra = ` (${ k } %)`; }
+		const s = `${ fps ? fps : '–' } FPS  ·  ${ stage }  ·  ${ Math.round( w ) } × ${ Math.round( h ) }${ extra }  ·  ${ renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2' }`;
+		if ( s === shown ) return;
+		shown = text.data = s;
+		if ( ! inVR ) return;
+		g.clearRect( 0, 0, 1024, 48 ); g.font = `500 25px ${ FONT }`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(243,230,200,.75)'; g.fillText( s, 512, 24 ); tex.needsUpdate = true;
+	} };
+} )();
+
 const info = document.getElementById( 'info' );
 let fps = 0, frames = 0, lastT = performance.now();
 
@@ -7689,6 +7735,7 @@ function animate() {
 	if ( now - lastT > 500 ) {
 		fps = Math.round( frames * 1000 / ( now - lastT ) );
 		frames = 0; lastT = now;
+		werte.update();
 		if ( ! renderer.xr.isPresenting ) { updateInfo(); adaptResolution(); }
 	}
 
