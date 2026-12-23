@@ -358,6 +358,14 @@ if ( new URLSearchParams( location.search ).has( 'emu' ) ) {
 	const { XRDevice, metaQuest3 } = await import( 'https://esm.sh/iwer@2.8.0' );
 	window.__xrDevice = new XRDevice( metaQuest3 );
 	window.__xrDevice.installRuntime( { forceInstall: true, polyfillLayers: true } );
+	// so streng wie die echte Quest: ein einfaches Brillenbild (baseLayer) ist verboten, sobald „layers“ angefordert wurde
+	const set = XRSession.prototype.updateRenderState, ask = navigator.xr.requestSession.bind( navigator.xr );
+	let layered = false;
+	navigator.xr.requestSession = ( mode, o ) => { layered = !! o?.optionalFeatures?.includes( 'layers' ); return ask( mode, o ); };
+	XRSession.prototype.updateRenderState = function ( s ) {
+		if ( s?.baseLayer && layered ) throw new DOMException( "Failed to execute 'updateRenderState' on 'XRSession': Can't use baseLayer with layers feature requested.", 'NotSupportedError' );
+		return set.call( this, s );
+	};
 }
 
 if ( ! navigator.gpu ) {
@@ -3324,13 +3332,15 @@ const vrRes = { scale: 1, slow: 0, fast: 0, wait: 0, cap: 9, floor: 0, before: 0
 	const xr = renderer.xr, setSession = xr.setSession.bind( xr );
 	xr.setSession = async session => {
 		if ( session && renderer.backend.isWebGLBackend ) {
-			xr._supportsLayers = false; // das einfache Brillenbild: Glättung macht der Browser gleich beim Zeichnen
-			drawDirect( ! vrOpts.glow );
+			// das einfache Brillenbild: Glättung macht der Browser gleich beim Zeichnen. Geht nur, wenn die Sitzung ohne „layers“ läuft
+			const plain = ! [ ...session.enabledFeatures || [] ].includes( 'layers' );
+			if ( plain ) xr._supportsLayers = false;
+			drawDirect( plain && ! vrOpts.glow );
 			vrRes.scale = vrRes.first(); vrRes.wait = 24; vrRes.cap = 9; vrRes.floor = vrRes.before = 0;
 			xr.setFramebufferScaleFactor( vrRes.scale );
 			if ( session.supportedFrameRates?.includes?.( 72 ) || [ ...session.supportedFrameRates || [] ].includes( 72 ) ) session.updateTargetFrameRate?.( 72 )?.catch?.( () => {} );
 		}
-		try { await setSession( session ); } catch ( e ) { drawDirect( false ); throw e; }
+		try { await setSession( session ); } catch ( e ) { drawDirect( false ); session?.end?.().catch( () => {} ); throw e; } // lieber zurück zur Seite als schwarzes Bild
 	};
 }
 {
@@ -3352,6 +3362,10 @@ const vrRes = { scale: 1, slow: 0, fast: 0, wait: 0, cap: 9, floor: 0, before: 0
 // WebXR (VR) – Backend wurde oben passend zum Gerät gewählt
 // ---------------------------------------------------------------------------
 
+if ( renderer.backend.isWebGLBackend && navigator.xr ) for ( const k of [ 'requestSession', 'offerSession' ] ) { // VRButton verlangt immer „layers“, das schließt das einfache Brillenbild aus
+	const ask = navigator.xr[ k ]?.bind( navigator.xr );
+	if ( ask ) navigator.xr[ k ] = ( mode, o = {} ) => ask( mode, { ...o, optionalFeatures: ( o.optionalFeatures || [] ).filter( f => f !== 'layers' ) } );
+}
 const vrButton = VRButton.createButton( renderer, { optionalFeatures: [ 'hand-tracking' ], ...( renderer.backend.isWebGPUBackend ? { requiredFeatures: [ 'webgpu' ] } : {} ) } );
 if ( ! vrCapable ) vrButton.classList.add( 'vrmeldung' ); // nur eine Meldung wie „VR NOT SUPPORTED“, der echte Startknopf bleibt stehen
 if ( vrCapable || ! MOBILE ) document.body.appendChild( vrButton ); // am Handy ohne VR nur im Weg
