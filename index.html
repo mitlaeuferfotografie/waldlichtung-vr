@@ -387,7 +387,10 @@ const savedQuality = ( () => { try { return localStorage.getItem( 'waldlichtung-
 const quality = query.has( 'hoch' ) ? 'Hoch' : query.has( 'mittel' ) ? 'Mittel' : query.has( 'low' ) ? 'Sparsam' : QUALITIES.includes( savedQuality ) ? savedQuality : 'Automatisch';
 // Handy/Tablet: Touch als Haupteingabe, aber keine VR-Brille
 const MOBILE = navigator.maxTouchPoints > 0 && matchMedia( '(pointer: coarse)' ).matches && ! /OculusBrowser|Quest|PicoBrowser/i.test( navigator.userAgent );
-const LOW = quality === 'Sparsam' || ( quality === 'Automatisch' && ( vrCapable || MOBILE ) );
+// Eigenständige Brille: Quest 3/3S schafft „Mittel“, ältere bleiben sparsam. War es dort zu langsam, merkt sich das vrRes.check
+const HEADSET = vrCapable && ( /OculusBrowser|Quest|PicoBrowser/i.test( navigator.userAgent ) || query.has( 'emu' ) );
+const HEADSET_MID = HEADSET && ( /Quest 3/i.test( navigator.userAgent ) || query.has( 'emu' ) ) && ( () => { try { return localStorage.getItem( 'waldlichtung-vrstufe' ) !== 'Sparsam'; } catch { return true; } } )();
+const LOW = quality === 'Sparsam' || ( quality === 'Automatisch' && ( ( vrCapable && ! HEADSET_MID ) || MOBILE ) );
 // Handys haben sehr hohe Pixeldichten und wenig Grafikspeicher -> Auflösung deckeln
 const MAX_RATIO = Math.min( window.devicePixelRatio, MOBILE ? ( quality === 'Hoch' ? 1.75 : 1.25 ) : 2 );
 
@@ -408,7 +411,8 @@ const gpuVendor = renderer.backend.device?.adapterInfo?.vendor || ( () => {
 		return name;
 	} catch { return ''; }
 } )();
-const MID = quality === 'Mittel' || ( quality === 'Automatisch' && ! LOW && /intel/i.test( gpuVendor ) );
+const MID = quality === 'Mittel' || ( quality === 'Automatisch' && ! LOW && ( HEADSET_MID || /intel/i.test( gpuVendor ) ) );
+const LITE = LOW || ( MID && HEADSET ); // „Mittel“ in der Brille: Formen und Schatten wie Mittel, aber sparsam je Bildpunkt
 // Nur Emulator: IWER liefert framebuffer = null, three erwartet ein Objekt als WeakMap-Schlüssel
 if ( query.has( 'emu' ) && renderer.backend.state ) renderer.backend.state.currentDrawbuffers = new Map();
 
@@ -463,7 +467,7 @@ function wetted( mat, darken, gloss, where = float( 1 ) ) {
 // Schnee: bleibt liegen, wo die Fläche nach oben zeigt; Rand leicht unregelmäßig (Sinus statt Rauschen, das kostet fast nichts)
 // Rauschmuster. Auf schwachen Geräten aus einem vorberechneten Bild (gleiche Rechenvorschrift, wiederholt sich erst nach
 // 64 Zellen): ein Blick ins Bild statt Dutzender Rechenschritte je Bildpunkt, und in der Ferne flimmert es nicht.
-const noiseMap = LOW && ( () => {
+const noiseMap = LITE && ( () => {
 	const N = 64, S = 1024, r = mulberry32( 99 ), G = Uint8Array.from( { length: N * N }, () => r() * 8 ), D = new Uint8Array( S * S * 4 );
 	const grad = ( i, j, x, y ) => { const h = G[ ( j % N ) * N + i % N ], u = h < 4 ? x : y, v = 2 * ( h < 4 ? y : x ); return ( h & 1 ? - u : u ) + ( h & 2 ? - v : v ); }, f = t => t * t * t * ( t * ( t * 6 - 15 ) + 10 );
 	for ( let b = 0; b < S; b ++ ) for ( let a = 0; a < S; a ++ ) {
@@ -474,10 +478,10 @@ const noiseMap = LOW && ( () => {
 	const t = new THREE.DataTexture( D, S, S ); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 2; t.needsUpdate = true;
 	return t;
 } )();
-const noise2 = p => LOW ? texture( noiseMap, p.add( 0.5 ).div( 64 ) ).r.mul( 2 ).sub( 1 ) : mx_noise_float( p );
-const noise3 = p => LOW ? noise2( vec2( p.x.add( p.z.mul( 0.62 ) ), p.y.add( p.z.mul( 0.41 ) ) ) ).add( noise2( vec2( p.z.sub( p.x.mul( 0.55 ) ).add( 17.3 ), p.y.sub( p.x.mul( 0.47 ) ).add( 5.1 ) ) ) ).mul( 0.68 ) : mx_noise_float( p );
+const noise2 = p => LITE ? texture( noiseMap, p.add( 0.5 ).div( 64 ) ).r.mul( 2 ).sub( 1 ) : mx_noise_float( p );
+const noise3 = p => LITE ? noise2( vec2( p.x.add( p.z.mul( 0.62 ) ), p.y.add( p.z.mul( 0.41 ) ) ) ).add( noise2( vec2( p.z.sub( p.x.mul( 0.55 ) ).add( 17.3 ), p.y.sub( p.x.mul( 0.47 ) ).add( 5.1 ) ) ) ).mul( 0.68 ) : mx_noise_float( p );
 const fractal = ( noise, p, n ) => { let sum = noise( p ); for ( let i = 1; i < n; i ++ ) sum = sum.add( noise( p.mul( 2 ** i ) ).mul( 0.5 ** i ) ); return sum; };
-const fractal2 = ( p, n ) => LOW ? fractal( noise2, p, n ) : mx_fractal_noise_float( p, n ), fractal3 = ( p, n ) => LOW ? fractal( noise3, p, n ) : mx_fractal_noise_float( p, n );
+const fractal2 = ( p, n ) => LITE ? fractal( noise2, p, n ) : mx_fractal_noise_float( p, n ), fractal3 = ( p, n ) => LITE ? fractal( noise3, p, n ) : mx_fractal_noise_float( p, n );
 const SNOW = vec3( 0.62, 0.67, 0.76 );
 const snowLump = p => sin( p.x.mul( 2.9 ).add( sin( p.z.mul( 2.1 ) ).mul( 1.8 ) ) ).mul( sin( p.z.mul( 3.7 ).add( sin( p.x.mul( 1.7 ) ).mul( 1.6 ) ) ) );
 function snowed( mat, amount = 1, lo = 0.4, hi = 0.75 ) {
@@ -567,7 +571,7 @@ scene.add( hemi );
 const sun = new THREE.DirectionalLight( 0xffffff, 3.2 );
 sun.layers.enable( 5 ); hemi.layers.enable( 5 );
 sun.castShadow = true;
-sun.shadow.mapSize.set( LOW ? 1024 : 2048, LOW ? 1024 : 2048 );
+sun.shadow.mapSize.setScalar( LOW ? 1024 : LITE ? 1536 : 2048 );
 sun.shadow.camera.left = - 40;
 sun.shadow.camera.right = 40;
 sun.shadow.camera.top = 40;
@@ -1070,7 +1074,7 @@ await lade( 0.36 );
 
 const grass = ( () => {
 	const r0 = mulberry32( 4711 ), q = ( a, b ) => a + ( b - a ) * r0();
-	const COUNT = Number( query.get( 'gras' ) ) || ( LOW ? ( MOBILE ? 24000 : 34000 ) : MID ? 100000 : 130000 ); // ?gras=20000 für schwache Geräte
+	const COUNT = Number( query.get( 'gras' ) ) || ( LOW ? ( MOBILE ? 24000 : 34000 ) : LITE ? 60000 : MID ? 100000 : 130000 ); // ?gras=20000 für schwache Geräte
 	const SEG = LOW || MID ? 2 : 3;
 	const vpb = SEG * 2 + 1;
 	const positions = new Float32Array( COUNT * vpb * 3 );
@@ -1092,7 +1096,7 @@ const grass = ( () => {
 		// höhere und niedrigere Flecken statt gleichmäßigem Rasen
 		const tuft = 0.75 + 0.35 * Math.sin( x * 0.9 + 2 * Math.sin( z * 0.5 ) ) * Math.sin( z * 1.1 + 1.5 * Math.sin( x * 0.6 ) );
 		const h = q( 0.14, 0.46 ) * tuft * ( r > CLEARING ? 0.75 : 1 ) * ( nearFire( x, z, 1.1 + 0.25 * Math.sin( x * 9 ) ) || onBlanket( x, z, 0.04 ) || waterDist( x, z ) < 0.12 + 0.12 * Math.sin( x * 7 + z * 5 ) || onDock( x, z, 0.02 ) || onShelter( x, z, 0.1 ) ? 0 : 1 );
-		const w = LOW ? q( 0.011, 0.019 ) : MID ? q( 0.008, 0.0155 ) : q( 0.0065, 0.0125 );
+		const w = LOW ? q( 0.011, 0.019 ) : LITE ? q( 0.0095, 0.017 ) : MID ? q( 0.008, 0.0155 ) : q( 0.0065, 0.0125 );
 		const rot = r0() * Math.PI * 2, lean = q( 0.1, SEG === 2 ? 0.4 : 0.7 ); // wenige Segmente: weniger Knick
 		const cx = Math.cos( rot ), sz = Math.sin( rot ), rnd = r0(), base = vi;
 
@@ -1503,7 +1507,7 @@ const treeSpots = [];
 	const kinds = {}; // Schlüssel -> Liste von Instanzen
 	const spotFree = ( x, z, d ) => treeSpots.every( s => ( s.x - x ) ** 2 + ( s.z - z ) ** 2 >= d * d );
 	const NEAR = LOW ? 34 : MID ? 40 : 56;
-	for ( let tries = 0; treeSpots.length < ( LOW ? 330 : 560 ) && tries < 20000; tries ++ ) {
+	for ( let tries = 0; treeSpots.length < ( LOW ? 330 : LITE ? 420 : 560 ) && tries < 20000; tries ++ ) {
 		const a = tr() * Math.PI * 2, r = CLEARING + 1.5 + Math.pow( tr(), 1.3 ) * 105;
 		const x = Math.cos( a ) * r, z = Math.sin( a ) * r;
 		if ( ! spotFree( x, z, r < 40 ? 3.1 : 4 ) ) continue;
@@ -1809,7 +1813,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 	for ( const geo of geos ) {
 		const ferns = new THREE.Mesh( geo, fernMat );
 		ferns.receiveShadow = true;
-		ferns.castShadow = ! LOW;
+		ferns.castShadow = ! LITE;
 		scene.add( ferns );
 	}
 }
@@ -2358,7 +2362,7 @@ const pond = ( () => {
 			for ( const [ a, k, sp, amp ] of [ [ 0.35, 4.1, 1.5, 0.013 ], [ 1.7, 6.7, 1.9, 0.012 ], [ - 0.8, 11.3, 2.6, 0.012 ], [ 2.6, 19.7, 3.4, 0.011 ], [ 0.9, 31.1, 4.6, 0.01 ] ] )
 				slope = slope.add( vec2( Math.cos( a ), Math.sin( a ) ).mul( cos( p.x.mul( Math.cos( a ) * k ).add( p.y.mul( Math.sin( a ) * k ) ).add( t.mul( sp ) ).add( k ) ).mul( amp ) ) );
 			// Windflecken: hier kräuselt es sich, daneben ist es glatt
-			const patch = LOW ? sin( p.x.mul( 1.3 ).add( t.mul( 0.4 ) ) ).mul( sin( p.y.mul( 1.7 ).sub( t.mul( 0.3 ) ) ) ).mul( 0.5 ).add( 0.6 ) : mx_noise_float( vec3( p.mul( 0.7 ).sub( U.windDir.mul( t.mul( 0.25 ) ) ), t.mul( 0.12 ) ) ).add( 0.6 );
+			const patch = LITE ? sin( p.x.mul( 1.3 ).add( t.mul( 0.4 ) ) ).mul( sin( p.y.mul( 1.7 ).sub( t.mul( 0.3 ) ) ) ).mul( 0.5 ).add( 0.6 ) : mx_noise_float( vec3( p.mul( 0.7 ).sub( U.windDir.mul( t.mul( 0.25 ) ) ), t.mul( 0.12 ) ) ).add( 0.6 );
 			if ( natur ) {
 				const W = ( s, x, y ) => texture( natur.wave, p.mul( s ).add( vec2( x, y ).mul( t ) ) ).xy.sub( 0.5 );
 				slope = W( 0.21, 0.021, 0.013 ).mul( 0.1 ).add( W( 0.53, - 0.03, 0.043 ).mul( 0.1 ) ).add( W( 1.27, 0.07, - 0.05 ).mul( 0.07 ) );
@@ -2369,7 +2373,7 @@ const pond = ( () => {
 				slope = slope.add( d.div( l ).mul( sin( x.mul( 42 ) ).mul( x.mul( x ).mul( - 38 ).exp() ).mul( age.mul( - 0.75 ).exp() ).mul( smoothstep( 0.0, 0.08, age ) ).mul( r.w ).mul( 0.17 ) ) );
 			}
 		}
-		if ( ! brook ) for ( const [ s, rate, off ] of [ [ 3.1, 1.15, 0 ], [ 4.6, 1.5, 7.3 ], [ 2.3, 0.9, 3.1 ] ].slice( 0, LOW ? 1 : 3 ) ) { // Regentropfen: je Zelle ein Ring nach dem anderen
+		if ( ! brook ) for ( const [ s, rate, off ] of [ [ 3.1, 1.15, 0 ], [ 4.6, 1.5, 7.3 ], [ 2.3, 0.9, 3.1 ] ].slice( 0, LITE ? 1 : 3 ) ) { // Regentropfen: je Zelle ein Ring nach dem anderen
 			const g = p.mul( s ).add( off ), cell = g.floor(), h = ( a, b ) => sin( dot( cell, vec2( a, b ) ) ).mul( 4375.55 ).fract();
 			const run = U.rainT.mul( rate ).add( h( 12.99, 78.23 ).mul( 10 ) ), age = run.fract(), n = run.floor();
 			const c = vec2( sin( n.mul( 5.1 ).add( h( 3.7, 9.1 ).mul( 6.28 ) ) ), cos( n.mul( 7.7 ).add( h( 6.1, 2.3 ).mul( 6.28 ) ) ) ).mul( 0.18 );
@@ -3035,7 +3039,7 @@ const settings = {
 	exposure: 1.0,
 	shadows: true,
 	shadowType: 'PCF (weich)',
-	shadowRes: LOW ? 1024 : 2048,
+	shadowRes: LOW ? 1024 : LITE ? 1536 : 2048,
 	grassShadows: false,
 	showShadowCam: false
 };
@@ -3291,7 +3295,7 @@ const vrRes = { scale: 1, slow: 0, fast: 0, wait: 0, cap: 9, floor: 0, before: 0
 	},
 	tiny() {
 		for ( const m of this.hidden.splice( 0 ) ) m.layers.enable( 0 );
-		if ( ! inVR || ! LOW ) return;
+		if ( ! inVR || ! LITE ) return;
 		const eye = U.eye.value, small = this.thin ? 0.011 : 0.006;
 		scene.traverseVisible( m => {
 			if ( ! m.isMesh || ! m.frustumCulled || m.isInstancedMesh || ! m.layers.isEnabled( 0 ) ) return;
@@ -3323,7 +3327,9 @@ const vrRes = { scale: 1, slow: 0, fast: 0, wait: 0, cap: 9, floor: 0, before: 0
 		if ( this.slow >= 6 && i > 0 && this.scale > this.floor ) { this.cap = this.scale; this.before = fps; this.set( SHARP_STEPS[ i - 1 ] ); }
 		else if ( this.fast >= 24 && i < SHARP_STEPS.length - 1 && SHARP_STEPS[ i + 1 ] < this.cap ) this.set( SHARP_STEPS[ i + 1 ] );
 		else if ( this.slow >= 6 && ! this.thin ) this.lighten( true );
-		else return;
+		else if ( this.slow >= 20 && HEADSET_MID && MID && quality === 'Automatisch' ) { // alle Reserven aufgebraucht: beim nächsten Laden sparsam
+			try { localStorage.setItem( 'waldlichtung-vrstufe', 'Sparsam' ); } catch { /* Speicher gesperrt */ }
+		} else return;
 		this.slow = this.fast = 0; this.wait = 6;
 		try { localStorage.setItem( 'waldlichtung-vrauto', this.scale ); } catch { /* Speicher gesperrt */ }
 	}
@@ -3383,7 +3389,7 @@ function onSessionStart() {
 	if ( rest ) alignIn = 0.6; // saß man schon: Platz übernehmen, sobald die Kopfhaltung bekannt ist
 	renderer.xr.getReferenceSpace()?.addEventListener?.( 'reset', () => { if ( rest ) alignIn = 0.1; } ); // Meta-Taste „neu zentrieren“
 	if ( document.pointerLockElement ) document.exitPointerLock();
-	noClouds = LOW; // Wolken-Shader kostet pro Pixel viel
+	noClouds = LITE; // Wolken-Shader kostet pro Pixel viel
 	batch.setOn( true );
 	updateSun();
 	renderer.xr.setFoveation( vrOpts.sharp === 'Flüssig' ? 1 : 0.34 ); // Ränder des Blickfelds etwas gröber rendern (Quest)
@@ -6867,6 +6873,7 @@ gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onCh
 function applyQuality( v ) {
 	try {
 		localStorage.setItem( 'waldlichtung-grafik', v );
+		localStorage.removeItem( 'waldlichtung-vrstufe' ); // neu gewählt: Automatik darf es wieder mit Mittel versuchen
 		keepPlace();
 	} catch { /* Speicher gesperrt: Auswahl gilt dann nur über die Adresse */ }
 	const url = new URL( location.href );
@@ -8339,7 +8346,7 @@ function animateNow() {
 	applyBloom();
 	// Schattenkarte nur jedes 2. (VR: 3.) Bild neu zeichnen: Sonne und Wind bewegen sich langsam
 	sun.shadow.autoUpdate = false;
-	if ( ++ shadowTick % ( vrRes.thin ? 9 : LOW ? inVR ? 5 : 3 : 2 ) === 0 ) sun.shadow.needsUpdate = true;
+	if ( ++ shadowTick % ( vrRes.thin ? 9 : LITE ? inVR ? 5 : 3 : 2 ) === 0 ) sun.shadow.needsUpdate = true;
 	if ( now - lastT > 500 ) {
 		fps = Math.round( frames * 1000 / ( now - lastT ) );
 		frames = 0; lastT = now;
