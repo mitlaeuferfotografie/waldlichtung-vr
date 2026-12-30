@@ -455,11 +455,20 @@ const U = {
 	fireflyShare: uniform( 0 ), // Anteil der Glühwürmchen, die schon unterwegs sind
 	rain: uniform( 0 ), wet: uniform( 0 ), drip: uniform( 0 ), rainT: uniform( 0 ) // Regen 0–1, Nässe, Nachtropfen, eigene Uhr
 };
+// Farbstimmung je Tageszeit: eigener Farbton für dunkle und helle Stellen, dazu die Sättigung. Nur Malnehmen, damit Schwarz schwarz bleibt
+U.toneLow = uniform( new THREE.Color( 1, 1, 1 ) ); U.toneHigh = uniform( new THREE.Color( 1, 1, 1 ) ); U.toneSat = uniform( 1 );
+const graded = Fn( ( [ c ] ) => {
+	const l = dot( c.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ).max( 0 ).toVar();
+	return vec4( mix( vec3( l ), c.rgb, U.toneSat ).max( 0 ).mul( mix( U.toneLow, U.toneHigh, l.div( l.add( 0.07 ) ) ) ), c.a );
+} );
+// Himmelslicht nach Himmelsrichtung: zur Sonne hin warm, gegenüber kühl (Länge von skyDir = wie deutlich die Seite ist)
+U.skyDir = uniform( new THREE.Vector3() ); U.skyTo = uniform( new THREE.Color( 1, 1, 1 ) ); U.skyFrom = uniform( new THREE.Color( 1, 1, 1 ) );
 const weather = { k: 0 }; // wie weit der Himmel zugezogen ist, 0–1
 
 // Nässe: Oberfläche wird dunkler und glänzt
-function wetted( mat, darken, gloss, where = float( 1 ) ) {
+function wetted( mat, darken, gloss, where = float( 1 ), film = null ) { // film: nasse Haut, in der sich am Rand der Himmel spiegelt
 	const w = U.wet.mul( where );
+	if ( film ) mat.emissiveNode = mix( U.skyLow, U.skyUp, normalWorld.y.mul( 0.5 ).add( 0.5 ) ).mul( pow( dot( normalWorldGeometry, normalize( cameraPosition.sub( positionWorld ) ) ).clamp( 0, 1 ).oneMinus(), 4 ) ).mul( film ).mul( w ).mul( U.winter.oneMinus() );
 	mat.colorNode = mat.colorNode.mul( w.mul( darken ).oneMinus() );
 	mat.roughnessNode = mix( mat.roughnessNode ?? float( mat.roughness ), float( gloss ), w );
 }
@@ -544,7 +553,7 @@ const natur = ! plainNature ? await ( async () => {
 	const cubeRT = new THREE.CubeRenderTarget( LOW ? 256 : 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter } ), cubeCam = new THREE.CubeCamera( 0.5, 90, cubeRT );
 	cubeCam.layers.set( 5 );
 	const capture = () => {
-		const keep = [ [ scene.fog.color, 0, 0, 0 ], [ U.sunColor.value, 0, 0, 0 ], [ hemi.color, 1, 1, 1 ], [ hemi.groundColor, 0.4, 0.4, 0.35 ] ].map( ( [ c, ...v ] ) => { const o = c.clone(); c.setRGB( ...v ); return [ c, o ]; } ), si = sun.intensity, hi = hemi.intensity;
+		const keep = [ [ scene.fog.color, 0, 0, 0 ], [ U.sunColor.value, 0, 0, 0 ], [ hemi.color, 1, 1, 1 ], [ hemi.groundColor, 0.4, 0.4, 0.35 ], [ U.skyTo.value, 1, 1, 1 ], [ U.skyFrom.value, 1, 1, 1 ] ].map( ( [ c, ...v ] ) => { const o = c.clone(); c.setRGB( ...v ); return [ c, o ]; } ), si = sun.intensity, hi = hemi.intensity;
 		sun.intensity = 0; hemi.intensity = Math.PI; cubeCam.position.set( POND.x, POND.level + 0.15, POND.z );
 		try { cubeCam.update( renderer, scene ); } finally { for ( const [ c, o ] of keep ) c.copy( o ); sun.intensity = si; hemi.intensity = hi; }
 	};
@@ -566,6 +575,10 @@ sky.renderOrder = 10; // zuletzt: nur dort rechnen, wo der Himmel wirklich zu se
 scene.add( sky );
 
 const hemi = new THREE.HemisphereLight( 0xbfd8ff, 0x3a4a22, 0.9 );
+THREE.HemisphereLightNode.prototype.setup = function ( builder ) { // wie im Original, dazu die Himmelsrichtung
+	const up = normalWorld.dot( this.lightDirectionNode ).mul( 0.5 ).add( 0.5 ), side = normalWorld.dot( U.skyDir ).mul( 0.5 ).add( 0.5 );
+	builder.context.irradiance.addAssign( mix( this.groundColorNode, this.colorNode, up ).mul( mix( U.skyFrom, U.skyTo, side ) ) );
+};
 scene.add( hemi );
 
 const sun = new THREE.DirectionalLight( 0xffffff, 3.2 );
@@ -776,6 +789,23 @@ function updateSun() {
 	if ( season.now === 'winter' ) hemi.groundColor.lerp( _c1.setRGB( 0.1, 0.12, 0.2 ).lerp( _c2.setRGB( 0.5, 0.56, 0.66 ), dayK ), 0.8 ); // Schnee wirft Licht zurück
 	hemiBase = hemi.intensity *= ( 1 + 0.6 * wk * dayK ) * ( natur ? 1 + 0.2 * dayK : 1 );
 
+	// Farbstimmung und Seitenlicht des Himmels: [ Schatten, Lichter, Sättigung, zur Sonne, von der Sonne weg ]
+	{
+		const gold = Math.exp( - ( ( ( elev - 4 ) / 9 ) ** 2 ) ), blue = Math.exp( - ( ( ( elev + 5 ) / 4 ) ** 2 ) ), soft = params.time < 13 ? 1 : 0, k = settings.mood;
+		const T = { lo: [ 0.8, 0.84, 0.9 ], hi: [ 1.09, 1.06, 1.02 ], sat: 1.1, to: [ 1.12, 1.07, 0.98 ], from: [ 0.88, 0.94, 1.03 ] };
+		const blend = ( o, a ) => { for ( const n in T ) if ( n === 'sat' ) T.sat += ( o.sat - T.sat ) * a; else for ( let i = 0; i < 3; i ++ ) T[ n ][ i ] += ( o[ n ][ i ] - T[ n ][ i ] ) * a; };
+		blend( { lo: [ 0.86, 0.97, 1.13 ], hi: [ 0.99, 1, 1.02 ], sat: 0.94, to: [ 1.2, 1.2, 1.15 ], from: [ 0.8, 0.84, 0.9 ] }, nightK );
+		blend( soft ? { lo: [ 0.82, 0.88, 1.02 ], hi: [ 1.24, 1.07, 0.9 ], sat: 1.05, to: [ 1.75, 1.2, 0.8 ], from: [ 0.65, 0.88, 1.2 ] }
+			: { lo: [ 0.82, 0.84, 1.02 ], hi: [ 1.42, 1.1, 0.74 ], sat: 1.2, to: [ 2.3, 1.3, 0.6 ], from: [ 0.6, 0.85, 1.3 ] }, gold );
+		blend( { lo: [ 0.9, 0.96, 1.12 ], hi: [ 1.03, 0.98, 1.02 ], sat: 1.04, to: [ 1.45, 1.02, 0.92 ], from: [ 0.72, 0.92, 1.12 ] }, blue * ( 1 - gold ) );
+		blend( { lo: [ 0.9, 0.94, 0.98 ], hi: [ 1.01, 1.03, 1.05 ], sat: 0.94, to: [ 1, 1, 1 ], from: [ 1, 1, 1 ] }, wk );
+		const put = ( c, a, s ) => c.setRGB( ...a.map( v => 1 + ( v - 1 ) * s ) );
+		put( U.toneLow.value, T.lo, k ); put( U.toneHigh.value, T.hi, k ); U.toneSat.value = 1 + ( T.sat - 1 ) * k;
+		put( U.skyTo.value, T.to, Math.min( k, 1.3 ) ); put( U.skyFrom.value, T.from, Math.min( k, 1.3 ) );
+		const turn = 1 - 2 * S( - elev, 6, 12 ), len = Math.hypot( _sunDir.x, _sunDir.z ) || 1; // nachts steht der Mond gegenüber: weich hinüber
+		U.skyDir.value.set( _sunDir.x / len * turn, 0, _sunDir.z / len * turn );
+	}
+
 	// Nebel: Tag bläulich, Dämmerung warm, Nacht tiefblau
 	_c1.setRGB( 0.85, 0.5, 0.38 ); _c2.setRGB( 0.62, 0.74, 0.84 );
 	_c3.copy( _c1 ).lerp( _c2, Math.pow( e, 0.6 ) ).multiplyScalar( 0.35 + 0.65 * e );
@@ -912,6 +942,7 @@ await lade( 0.3 );
 	}
 	let snowOn = float( 1 );
 	mat.roughnessNode = mix( float( 0.95 ), float( 0.8 ), path );
+	let hollow = float( 0.5 ); // Vertiefungen: dort steht bei Regen das Wasser
 	if ( natur ) { // zwei Maßstäbe im Wechsel, damit sich nichts sichtbar wiederholt
 		const pick = smoothstep( 0.4, 0.6, n2 ), ua = p.div( 2.3 ), ub = p.div( 3.7 ).add( vec2( 0.37, 0.71 ) );
 		const ph = mix( texture( natur.boden, ua ), texture( natur.boden, ub ), pick ).rgb, pn = mix( texture( natur.bodenN, ua ), texture( natur.bodenN, ub ), pick );
@@ -919,6 +950,8 @@ await lade( 0.3 );
 		const brown = mix( vec3( 0.25, 0.19, 0.112 ), vec3( 0.15, 0.18, 0.062 ), smoothstep( 0.45, 0.7, n1 ) );
 		const meadow = mix( final.mul( 1.15 ), vec3( 0.12, 0.135, 0.042 ), 0.4 );
 		final = mix( meadow, mix( brown, final, 0.25 ), max( inForest, path.mul( 0.8 ) ) ).mul( tone ).mul( pn.b.mul( 0.5 ).add( 0.5 ) ).mul( natur.shade( p ) );
+		hollow = smoothstep( 0.55, 0.95, pn.b ).oneMinus();
+		mat.roughnessNode = mix( float( 1 ), float( 0.68 ), smoothstep( 0.7, 1.7, lum( rel ) ).mul( path.mul( 0.4 ).add( 0.6 ) ) );
 		mat.normalNode = normalize( normalWorldGeometry.add( vec3( pn.x.sub( 0.5 ), 0, pn.y.sub( 0.5 ) ).mul( 2.4 ).mul( U.winter.mul( 0.7 ).oneMinus() ) ) ).transformDirection( cameraViewMatrix );
 	}
 	if ( wet ) { // Ufer: feuchte Erde, darunter Schlamm und Kiesel
@@ -936,13 +969,13 @@ await lade( 0.3 );
 		snowOn = smoothstep( - 0.02, 0.14, s );
 	}
 	mat.colorNode = final;
-	wetted( mat, 0.38, 0.55 );
+	wetted( mat, 0.38, mix( float( 0.72 ), float( 0.34 ), hollow ) );
 	mat.colorNode = mix( mat.colorNode, SNOW.mul( n2.mul( 0.1 ).add( 0.92 ) ).mul( litter.mul( 0.05 ).add( 1 ) ), U.winter.mul( snowOn ).mul( mix( float( 1 ), smoothstep( - 0.75, - 0.2, litter ), inForest ) ) );
 	if ( ! wet ) { // Pfützen auf dem Pfad spiegeln den Himmel
-		const pud = smoothstep( 0.52, 0.62, noise2( p.mul( 0.8 ).add( 3 ) ).mul( 0.5 ).add( 0.5 ) ).mul( smoothstep( 0.6, 0.95, path ) ).mul( U.wet );
+		const pud = smoothstep( 0.52, 0.62, noise2( p.mul( 0.8 ).add( 3 ) ).mul( 0.5 ).add( 0.5 ) ).mul( smoothstep( 0.6, 0.95, path ) ).mul( U.wet ), damp = max( pud, hollow.mul( 0.3 ).mul( path.mul( 0.8 ).add( 0.2 ) ).mul( U.wet ) );
 		const fres = pow( normalize( cameraPosition.sub( positionWorld ) ).y.max( 0 ).oneMinus(), 3 ).mul( 0.85 ).add( 0.05 );
 		mat.colorNode = mat.colorNode.mul( pud.mul( 0.6 ).oneMinus() );
-		mat.emissiveNode = mix( U.skyLow, U.skyUp, 0.5 ).mul( fres ).mul( pud ).mul( 0.8 );
+		mat.emissiveNode = mix( U.skyLow, U.skyUp, 0.5 ).mul( fres ).mul( damp ).mul( 0.8 );
 	}
 
 	const setup = m => { m.receiveShadow = true; m.renderOrder = 5; };
@@ -1440,10 +1473,12 @@ function barkMaterial( birch, sway, lying = false ) {
 		bark = mix( ph, vec3( lum( ph ) ), 0.25 ).mul( pn.b.mul( pn.b ) ).mul( 1.75 );
 		mat.normalNode = normalize( N.add( normalize( cross( axis, N ).add( 1e-4 ) ).mul( pn.x.sub( 0.5 ).mul( 2.6 ) ) ).add( axis.mul( pn.y.sub( 0.5 ).mul( 2.6 ) ) ) ).transformDirection( cameraViewMatrix );
 	}
+	mat.roughnessNode = mix( float( 1 ), float( birch ? 0.62 : 0.7 ), smoothstep( 0.03, birch ? 0.5 : 0.16, lum( bark ) ) ); // Rippen glatter als die Risse
 	let moss = smoothstep( 0.62, 0.9, normalWorld.y.mul( 0.75 ).add( fine.mul( 0.5 ) ) );
 	if ( sway ) moss = max( moss, smoothstep( 1.0, 1.6, p.y.sub( attribute( 'aTree', 'vec4' ).y ).add( fine.mul( 1.6 ) ) ).oneMinus().mul( 0.7 ) );
 	mat.colorNode = mix( bark, natur && ! birch ? vec3( 0.085, 0.105, 0.03 ).mul( lum( bark ).mul( 5 ).add( 0.35 ) ) : vec3( 0.075, 0.13, 0.03 ), natur ? moss.mul( 0.75 ) : moss );
-	wetted( mat, 0.4, 0.55 );
+	mat.roughnessNode = mix( mat.roughnessNode, float( 1 ), moss );
+	wetted( mat, 0.4, mix( float( 0.7 ), float( 0.4 ), smoothstep( 0.03, 0.16, lum( bark ) ) ), float( 1 ), lying ? float( 0.15 ) : null );
 	snowed( mat, 1, lying ? 0.45 : 0.55, 0.85 );
 	return mat;
 }
@@ -1682,7 +1717,9 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 		const body = mix( c, vec3( lum( c ) ).mul( vec3( 1.03, 1, 0.94 ) ), 0.6 ).mul( 1.8 );
 		const m = smoothstep( 0.55, 0.85, normalWorld.y.add( n.mul( 0.9 ) ).add( lum( c ) ).sub( 0.62 ) ).mul( own );
 		mat.colorNode = mix( body, vec3( 0.13, 0.165, 0.035 ).mul( lum( g ).mul( 4.2 ) ), m ).mul( t.b.mul( t.b ) ).mul( smoothstep( - 0.1, 0.45, low ).mul( 0.65 ).add( 0.35 ) );
-		wetted( mat, 0.42, 0.35 ); snowed( mat );
+		const smooth = smoothstep( 0.1, 0.4, lum( c ) ).mul( t.b );
+		mat.roughnessNode = mix( mix( float( 0.98 ), float( 0.62 ), smooth ), float( 1 ), m );
+		wetted( mat, 0.42, mix( mix( float( 0.5 ), float( 0.24 ), smooth ), float( 0.75 ), m ), float( 1 ), mix( float( 0.2 ), float( 0.05 ), m ).mul( smooth.mul( 0.7 ).add( 0.3 ) ) ); snowed( mat );
 	}
 	const _v0 = V3( 0, 0, 0 );
 	const scan = ( name, x, z, w, sink, turn, moos, geo = natur.steine[ name ] ) => {
@@ -3036,6 +3073,7 @@ const settings = {
 	bloomThreshold: 1.0,
 	godrays: ! LOW && ! MID && ! query.has( 'ohnestrahlen' ),
 	godraysPower: 1.0,
+	mood: query.has( 'stimmung' ) ? Number( query.get( 'stimmung' ) ) : 1, // Farbstimmung je Tageszeit, 0 = aus
 	toneMapping: 'AgX',
 	exposure: 1.0,
 	shadows: true,
@@ -3088,7 +3126,7 @@ function buildPipeline() {
 		color = color.add( bloomPass );
 	} else bloomPass = null;
 
-	color = renderOutput( color );
+	color = renderOutput( graded( color ) );
 
 	if ( mode === 'FXAA' ) color = fxaa( color );
 	else if ( mode === 'SMAA' ) color = smaa( color );
@@ -3118,7 +3156,7 @@ function drawDirect( on ) {
 		const { tone, space } = flatOutput;
 		renderer.contextNode = flatContext ??= context( { getOutput: ( out, builder ) => {
 			if ( builder.renderer.getRenderTarget() !== null ) return out; // Schatten, Spiegelbild
-			const n = renderOutput( out, tone, space );
+			const n = renderOutput( graded( out ), tone, space );
 			n.premultipliedAlpha = false;
 			return n;
 		} } );
@@ -3358,10 +3396,11 @@ const vrRes = { scale: 1, slow: 0, fast: 0, wait: 0, cap: 9, floor: 0, before: 0
 
 	nodes.getOutputCacheKey = () => origCacheKey() + ( useXRBloom() ? ':xrbloom' : '' );
 	nodes.getOutputNode = function ( outputTarget ) {
-		if ( ! useXRBloom() || outputTarget.isArrayTexture ) return origOutputNode( outputTarget ); // nicht bei Multiview
+		if ( outputTarget.isArrayTexture ) return origOutputNode( outputTarget ); // nicht bei Multiview
+		if ( ! useXRBloom() ) return graded( texture( outputTarget, screenUV ) ).renderOutput( renderer.toneMapping, renderer.currentColorSpace );
 		const scene = texture( outputTarget, screenUV );
 		xrBloom = bloom( scene, settings.bloomStrength, 0.4, settings.bloomThreshold );
-		return scene.add( xrBloom ).renderOutput( renderer.toneMapping, renderer.currentColorSpace );
+		return graded( scene.add( xrBloom ) ).renderOutput( renderer.toneMapping, renderer.currentColorSpace );
 	};
 }
 
@@ -7244,6 +7283,7 @@ fLi.add( settings, 'exposure', 0.2, 2.5, 0.05 ).name( 'Belichtung' ).onChange( u
 const fFx = gui.addFolder( 'Shader-Effekte' ).close();
 fFx.add( U.windStrength, 'value', 0, 3, 0.05 ).name( 'Windstärke' );
 fFx.add( U.windSpeed, 'value', 0, 3, 0.05 ).name( 'Windtempo' );
+fFx.add( settings, 'mood', 0, 1.5, 0.05 ).name( 'Farbstimmung' ).onChange( updateSun );
 fFx.add( U.translucency, 'value', 0, 1.5, 0.05 ).name( 'Blatt-Transluzenz' );
 fFx.add( params, 'fireflies', 0, 20, 0.5 ).name( 'Glühwürmchen' ).onChange( updateSun );
 
@@ -7332,6 +7372,7 @@ vSh.add( settings, 'grassShadows' ).name( 'Gras wirft Schatten' ).onChange( v =>
 const vFx = vrGui.addFolder( 'Shader-Effekte' );
 vFx.add( U.windStrength, 'value', 0, 3, 0.05 ).name( 'Windstärke' );
 vFx.add( U.windSpeed, 'value', 0, 3, 0.05 ).name( 'Windtempo' );
+vFx.add( settings, 'mood', 0, 1.5, 0.05 ).name( 'Farbstimmung' ).onChange( updateSun );
 vFx.add( U.translucency, 'value', 0, 1.5, 0.05 ).name( 'Blatt-Transluzenz' );
 vFx.add( params, 'fireflies', 0, 20, 0.5 ).name( 'Glühwürmchen' ).onChange( updateSun );
 
