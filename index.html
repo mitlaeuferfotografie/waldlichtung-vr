@@ -228,7 +228,7 @@
 import * as THREE from 'three/webgpu';
 import {
 	Fn, uniform, attribute, uv, time, vec2, vec3, vec4, float, sin, cos, mix, smoothstep, pow, max, dot, normalize,
-	positionLocal, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
+	positionLocal, normalLocal, tangentLocal, sqrt, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
 	atan, asin, cross, step, min, hash, instanceIndex, pass, mrt, output, velocity, renderOutput, texture, screenUV,
 	normalViewGeometry, positionGeometry, transformNormalToView, varying, select, positionView, fog, reference,
 	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix, specularColor, specularColorBlended, specularF90, context
@@ -529,10 +529,11 @@ const natur = ! plainNature ? await ( async () => {
 	const T = new THREE.TextureLoader().setPath( 'natur/' ), G = new GLTFLoader().setPath( 'natur/' );
 	const tex = async ( name, color, flip = true ) => { const t = await T.loadAsync( name ); if ( color ) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = flip; t.anisotropy = LOW ? 4 : 8; return t; };
 	const geos = async name => { const out = {}; ( await G.loadAsync( name ) ).scene.traverse( o => { if ( o.isMesh ) out[ o.name ] = o.geometry; } ); return out; };
-	const [ tanne, laub, kiesel, boden, bodenN, rinde, rindeN, stein, steinN, farn, steine, farne ] = await Promise.all( [
+	const [ tanne, laub, kiesel, boden, bodenN, rinde, rindeN, stein, steinN, farn, steine, farne, reh, rehF, rehN ] = await Promise.all( [
 		tex( LOW ? 'tanne_klein.webp' : 'tanne.webp', true ), tex( LOW ? 'laub_klein.webp' : 'laub.webp', true ), geos( 'kiesel.glb' ),
 		tex( 'boden.webp', true ), tex( 'boden_n.jpg' ), tex( 'rinde.webp', true ), tex( 'rinde_n.jpg' ),
-		tex( 'stein.webp', true, false ), tex( 'stein_n.jpg', false, false ), tex( 'farn.webp', true, false ), geos( 'steine.glb' ), geos( 'farn.glb' ) ] );
+		tex( 'stein.webp', true, false ), tex( 'stein_n.jpg', false, false ), tex( 'farn.webp', true, false ), geos( 'steine.glb' ), geos( 'farn.glb' ),
+		G.loadAsync( 'reh.glb' ), tex( LITE ? 'reh_klein.webp' : 'reh.webp', true, false ), LOW ? null : tex( LITE ? 'reh_n_klein.webp' : 'reh_n.webp', false, false ) ] );
 	// weiche Bodenschatten unter Bäumen, Steinen, Stamm: einmal gerechnet, danach nur noch ein Bildzugriff
 	const S = 384, span = 64, data = new Uint8Array( S * S ).fill( 255 ), shade = new THREE.DataTexture( data, S, S, THREE.RedFormat );
 	shade.minFilter = shade.magFilter = THREE.LinearFilter;
@@ -561,7 +562,7 @@ const natur = ! plainNature ? await ( async () => {
 		const x = ( i % S + 0.5 ) / S * span - span / 2 - POND.x, z = ( Math.floor( i / S ) + 0.5 ) / S * span - span / 2 - POND.z, near = 1 - THREE.MathUtils.smoothstep( Math.hypot( x, z ), 4, 8 );
 		data[ i ] = Math.max( 0.45 + 0.27 * near, f[ i ] ) * 255;
 	} shade.needsUpdate = true; };
-	return { wave, cube: cubeRT.texture, capture, cubeRT, cubeCam, tanne, laub, kiesel, boden, bodenN, rinde, rindeN, stein, steinN, farn, steine, farne, blob, bake, shade: xz => texture( shade, xz.div( span ).add( 0.5 ) ).r };
+	return { wave, cube: cubeRT.texture, capture, cubeRT, cubeCam, tanne, laub, kiesel, boden, bodenN, rinde, rindeN, stein, steinN, farn, steine, farne, reh: { mesh: reh.scene.getObjectByName( 'reh' ), color: rehF, normal: rehN }, blob, bake, shade: xz => texture( shade, xz.div( span ).add( 0.5 ) ).r };
 } )().catch( e => { console.warn( 'Fotografierte Natur nicht geladen, einfache Fassung:', e ); return null; } ) : null;
 const lum = c => dot( c, vec3( 0.3, 0.59, 0.11 ) );
 
@@ -2741,18 +2742,19 @@ const kit = ( () => {
 		m.opacityNode = tip.r; m.alphaTestNode = k.mul( 0.74 ).add( 0.1 );
 		return m;
 	};
+	kit.strands = strands; kit.aS = aS;
 	kit.layers = LOW ? 0 : LITE ? 4 : MID ? 6 : 9;
 	kit.fluff = ( geo, len, mat ) => { // len( x, y, z ) = Haarlänge an dieser Stelle
 		if ( ! kit.layers ) return null;
-		const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position, L = [], out = { position: [], normal: [], color: [], aF: [], aS: [] };
-		for ( let i = 0; i < p.count; i ++ ) L.push( len( p.getX( i ), p.getY( i ), p.getZ( i ) ) );
+		const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position, L = [], src = Object.entries( g.attributes ).filter( ( [ n ] ) => n !== 'haar' ), out = Object.fromEntries( src.map( ( [ n ] ) => [ n, [] ] ) ); out.aS = [];
+		for ( let i = 0; i < p.count; i ++ ) L.push( len ? len( p.getX( i ), p.getY( i ), p.getZ( i ) ) : g.attributes.haar.getX( i ) );
 		const order = Array.from( { length: kit.layers }, ( _, i ) => kit.layers - i ), half = order.filter( ( _, i ) => i % 2 === 0 ); // erst jede zweite Schicht, dann der Rest: aus der Ferne reicht der erste Teil
 		for ( const k of [ ...half, ...order.filter( ( _, i ) => i % 2 ) ] ) for ( let i = 0; i < p.count; i += 3 ) {
 			if ( L[ i ] + L[ i + 1 ] + L[ i + 2 ] < 1e-5 ) continue;
-			for ( let j = i; j < i + 3; j ++ ) { for ( const n of [ 'position', 'normal', 'color' ] ) { const a = g.attributes[ n ].array; out[ n ].push( a[ j * 3 ], a[ j * 3 + 1 ], a[ j * 3 + 2 ] ); } out.aF.push( g.attributes.aF.array[ j * 2 ], g.attributes.aF.array[ j * 2 + 1 ] ); out.aS.push( k / kit.layers, L[ j ] ); }
+			for ( let j = i; j < i + 3; j ++ ) { for ( const [ n, a ] of src ) for ( let q = 0; q < a.itemSize; q ++ ) out[ n ].push( a.array[ j * a.itemSize + q ] ); out.aS.push( k / kit.layers, L[ j ] ); }
 		}
-		const f = new THREE.BufferGeometry(); for ( const n in out ) f.setAttribute( n, new THREE.Float32BufferAttribute( out[ n ], n[ 0 ] === 'a' ? 2 : 3 ) );
-		const m = new THREE.Mesh( f, mat ), n = out.aS.length / 2; m.receiveShadow = true;
+		const f = new THREE.BufferGeometry(); for ( const n in out ) f.setAttribute( n, n === 'skinIndex' ? new THREE.Uint16BufferAttribute( out[ n ], 4 ) : new THREE.Float32BufferAttribute( out[ n ], g.attributes[ n ]?.itemSize ?? 2 ) );
+		const m = g.attributes.skinIndex ? new THREE.SkinnedMesh( f, mat ) : new THREE.Mesh( f, mat ), n = out.aS.length / 2; m.receiveShadow = true;
 		coats.push( { m, all: n, few: n / kit.layers * half.length, len: L.reduce( ( a, b ) => Math.max( a, b ), 0 ) } );
 		return m;
 	};
@@ -5291,27 +5293,72 @@ const wild = ( () => {
 		const hair = kit.fluffMat( [ 0, - 0.55, 0.9 ] ), glossy = new THREE.MeshStandardNodeMaterial( { roughness: 0.12 } ); glossy.colorNode = attribute( 'color', 'vec3' );
 		const root = new THREE.Group(), trunk = new THREE.Group();
 		root.add( trunk ); root.visible = false; scene.add( root );
-		const S = LOW ? 12 : 20, R = LOW ? 14 : 26;
-		fluffy( part( loft( [ [ 0, 0.7, - 0.42, 0.004, 0.006 ], [ 0, 0.695, - 0.39, 0.055, 0.085 ], [ 0, 0.675, - 0.28, 0.095, 0.15 ], [ 0, 0.655, - 0.12, 0.112, 0.158 ], [ 0, 0.662, 0.06, 0.118, 0.148 ], [ 0, 0.685, 0.22, 0.115, 0.142 ], [ 0, 0.7, 0.34, 0.1, 0.125 ], [ 0, 0.705, 0.42, 0.06, 0.08 ], [ 0, 0.705, 0.445, 0.004, 0.006 ] ], R, S,
-			( x, y, z ) => { const c = blend( blend( PALE, FUR, ( y - 0.53 ) / 0.07 ), BACK, ( y - 0.74 ) / 0.07 ); return blend( c, WHITE, ( z - 0.375 ) / 0.03 * ( y > 0.6 ? 1 : 0 ) ); } ), mat, trunk ), ( x, y, z ) => 0.013 + 0.012 * clamp( ( z - 0.36 ) / 0.04, 0, 1 ), hair );
-		const neck = fluffy( part( loft( [ [ 0, - 0.13, 0.12, 0.05, 0.075 ], [ 0, - 0.03, 0.03, 0.078, 0.112 ], [ 0, 0.12, - 0.05, 0.056, 0.078 ], [ 0, 0.26, - 0.115, 0.042, 0.054 ], [ 0, 0.37, - 0.155, 0.04, 0.046 ], [ 0, 0.4, - 0.165, 0.012, 0.014 ] ], LOW ? 9 : 16, S, ( x, y, z ) => blend( FUR, PALE, ( - z - 0.42 * y - 0.045 ) / 0.05 ) ), mat, trunk, 0, 0.76, - 0.3 ), () => 0.014, hair );
-		const ball = ( r, x, y, z, col ) => tint( new THREE.SphereGeometry( r, 10, 8 ).translate( x, y, z ), col );
-		const eyeAt = ( x, y, z ) => Math.hypot( Math.abs( x ) - 0.043, y - 0.022, z + 0.045 );
-		const head = fluffy( part( loft( [ [ 0, 0.012, 0.062, 0.004, 0.005 ], [ 0, 0.016, 0.045, 0.034, 0.04 ], [ 0, 0.016, 0, 0.05, 0.055 ], [ 0, 0.008, - 0.05, 0.046, 0.05 ], [ 0, - 0.008, - 0.1, 0.032, 0.037 ], [ 0, - 0.017, - 0.145, 0.0245, 0.029 ], [ 0, - 0.02, - 0.18, 0.0225, 0.025 ], [ 0, - 0.021, - 0.198, 0.017, 0.018 ], [ 0, - 0.021, - 0.204, 0.003, 0.004 ] ], LOW ? 14 : LITE ? 26 : 34, LOW ? 14 : LITE ? 22 : 30, ( x, y, z ) => {
-			let c = blend( blend( FUR, BACK, ( y - 0.035 ) / 0.02 ), PALE, ( - y - 0.018 ) / 0.02 ); // Kinn und Kehle hell
-			c = blend( c, PALE, clamp( 1.5 - Math.abs( eyeAt( x, y, z ) - 0.021 ) / 0.006, 0, 1 ) * 0.55 ); c = blend( c, DARK, ( 0.018 - eyeAt( x, y, z ) ) / 0.005 ); // heller Ring, dunkles Lid
-			c = blend( c, WHITE, clamp( 1.6 - Math.abs( z + 0.172 ) / 0.01, 0, 1 ) * ( y < - 0.018 ? 1 : 0.55 ) );
-			return blend( c, DARK, z < - 0.17 ? Math.min( ( - z - 0.19 + Math.max( 0, y + 0.02 ) * 0.4 ) / 0.004, ( y + 0.032 ) / 0.004 ) : 0 ); } ), mat, neck, 0, 0.385, - 0.16 ), ( x, y, z ) => z < - 0.15 || eyeAt( x, y, z ) < 0.024 ? 0 : 0.0065, hair );
-		part( join( [ ...[ - 1, 1 ].flatMap( s => [ tint( new THREE.SphereGeometry( 0.0135, 18, 14 ).scale( 0.62, 0.92, 1.15 ).translate( s * 0.0425, 0.0225, - 0.0465 ), ( x, y ) => blend( [ 0.012, 0.007, 0.004 ], [ 0.05, 0.055, 0.065 ], ( y - 0.026 ) / 0.008 ) ), tint( new THREE.SphereGeometry( 0.0021, 8, 6 ).translate( s * 0.0502, 0.0275, - 0.0505 ), [ 0.75, 0.78, 0.8 ] ) ] ),
-			...[ - 1, 1 ].map( s => tint( new THREE.SphereGeometry( 0.0042, 8, 6 ).scale( 1, 0.7, 0.6 ).translate( s * 0.0085, - 0.017, - 0.2015 ), [ 0.001, 0.001, 0.001 ] ) ) ] ), glossy, head );
-		const ears = [ - 1, 1 ].map( s => fluffy( part( loft( [ [ 0, 0, 0, 0.012, 0.01 ], [ 0, 0.04, 0, 0.03, 0.011 ], [ 0, 0.09, 0, 0.03, 0.009 ], [ 0, 0.135, 0, 0.014, 0.005 ], [ 0, 0.15, 0, 0.002, 0.002 ] ], 16, 16, ( x, y, z ) => z < 0 ? blend( blend( PALE, WHITE, 0.4 ), DARK, ( Math.abs( x ) - 0.014 ) / 0.02 ) : blend( BACK, DARK, ( y - 0.1 ) / 0.07 ) ), mat, head, s * 0.034, 0.045, 0.02 ), () => 0.006, hair ) );
-		// Beine: Ober- und Unterteil. vorn / hinten
-		const legs = [];
-		for ( const s of [ - 1, 1 ] ) for ( const hind of [ false, true ] ) {
-			const up = fluffy( hind ? part( loft( [ [ 0, 0.09, 0.02, 0.01, 0.02 ], [ 0, 0.02, 0.01, 0.052, 0.1 ], [ 0, - 0.12, - 0.015, 0.042, 0.07 ], [ 0, - 0.23, 0.01, 0.026, 0.034 ], [ 0, - 0.35, 0.085, 0.0165, 0.02 ], [ 0, - 0.375, 0.095, 0.014, 0.017 ] ], LOW ? 8 : 14, S >> 1, ( x, y ) => blend( FUR, SHANK, - y * 3 - 0.3 ) ), mat, trunk, s * 0.062, 0.68, 0.28 )
-				: part( loft( [ [ 0, 0.08, 0.01, 0.01, 0.02 ], [ 0, 0, 0, 0.04, 0.066 ], [ 0, - 0.13, 0.015, 0.027, 0.036 ], [ 0, - 0.28, 0, 0.0165, 0.0185 ], [ 0, - 0.31, 0, 0.0155, 0.017 ] ], LOW ? 7 : 12, S >> 1, ( x, y ) => blend( FUR, SHANK, - y * 4 - 0.3 ) ), mat, trunk, s * 0.058, 0.62, - 0.25 ), ( x, y ) => 0.011 * clamp( 1.2 + y * 3.4, 0.15, 1 ), hair );
-			const L = hind ? 0.32 : 0.325, low = part( loft( [ [ 0, 0.015, 0, 0.0155, 0.018 ], [ 0, - 0.05, 0, 0.0125, 0.0145 ], [ 0, - L * 0.72, 0, 0.0105, 0.012 ], [ 0, - L * 0.84, - 0.004, 0.014, 0.0155 ], [ 0, - L * 0.94, - 0.016, 0.014, 0.018 ], [ 0, - L, - 0.024, 0.0165, 0.026 ], [ 0, - L - 0.002, - 0.024, 0.002, 0.003 ] ], LOW ? 9 : 15, S >> 1, ( x, y ) => y < - L * 0.92 ? DARK : SHANK ), mat, up, 0, hind ? - 0.36 : - 0.295, hind ? 0.09 : 0 );
-			legs.push( { up, low, hind, side: s, off: ( hind ? 0 : 0.25 ) + ( s > 0 ? 0.5 : 0 ) } );
+		let neck, head, ears, pose = null; const legs = [];
+		if ( natur ) ( { neck, head, ears, pose } = skinned() ); else {
+			const S = LOW ? 12 : 20, R = LOW ? 14 : 26;
+			fluffy( part( loft( [ [ 0, 0.7, - 0.42, 0.004, 0.006 ], [ 0, 0.695, - 0.39, 0.055, 0.085 ], [ 0, 0.675, - 0.28, 0.095, 0.15 ], [ 0, 0.655, - 0.12, 0.112, 0.158 ], [ 0, 0.662, 0.06, 0.118, 0.148 ], [ 0, 0.685, 0.22, 0.115, 0.142 ], [ 0, 0.7, 0.34, 0.1, 0.125 ], [ 0, 0.705, 0.42, 0.06, 0.08 ], [ 0, 0.705, 0.445, 0.004, 0.006 ] ], R, S,
+				( x, y, z ) => { const c = blend( blend( PALE, FUR, ( y - 0.53 ) / 0.07 ), BACK, ( y - 0.74 ) / 0.07 ); return blend( c, WHITE, ( z - 0.375 ) / 0.03 * ( y > 0.6 ? 1 : 0 ) ); } ), mat, trunk ), ( x, y, z ) => 0.013 + 0.012 * clamp( ( z - 0.36 ) / 0.04, 0, 1 ), hair );
+			neck = fluffy( part( loft( [ [ 0, - 0.13, 0.12, 0.05, 0.075 ], [ 0, - 0.03, 0.03, 0.078, 0.112 ], [ 0, 0.12, - 0.05, 0.056, 0.078 ], [ 0, 0.26, - 0.115, 0.042, 0.054 ], [ 0, 0.37, - 0.155, 0.04, 0.046 ], [ 0, 0.4, - 0.165, 0.012, 0.014 ] ], LOW ? 9 : 16, S, ( x, y, z ) => blend( FUR, PALE, ( - z - 0.42 * y - 0.045 ) / 0.05 ) ), mat, trunk, 0, 0.76, - 0.3 ), () => 0.014, hair );
+			const ball = ( r, x, y, z, col ) => tint( new THREE.SphereGeometry( r, 10, 8 ).translate( x, y, z ), col );
+			const eyeAt = ( x, y, z ) => Math.hypot( Math.abs( x ) - 0.043, y - 0.022, z + 0.045 );
+			head = fluffy( part( loft( [ [ 0, 0.012, 0.062, 0.004, 0.005 ], [ 0, 0.016, 0.045, 0.034, 0.04 ], [ 0, 0.016, 0, 0.05, 0.055 ], [ 0, 0.008, - 0.05, 0.046, 0.05 ], [ 0, - 0.008, - 0.1, 0.032, 0.037 ], [ 0, - 0.017, - 0.145, 0.0245, 0.029 ], [ 0, - 0.02, - 0.18, 0.0225, 0.025 ], [ 0, - 0.021, - 0.198, 0.017, 0.018 ], [ 0, - 0.021, - 0.204, 0.003, 0.004 ] ], LOW ? 14 : LITE ? 26 : 34, LOW ? 14 : LITE ? 22 : 30, ( x, y, z ) => {
+				let c = blend( blend( FUR, BACK, ( y - 0.035 ) / 0.02 ), PALE, ( - y - 0.018 ) / 0.02 ); // Kinn und Kehle hell
+				c = blend( c, PALE, clamp( 1.5 - Math.abs( eyeAt( x, y, z ) - 0.021 ) / 0.006, 0, 1 ) * 0.55 ); c = blend( c, DARK, ( 0.018 - eyeAt( x, y, z ) ) / 0.005 ); // heller Ring, dunkles Lid
+				c = blend( c, WHITE, clamp( 1.6 - Math.abs( z + 0.172 ) / 0.01, 0, 1 ) * ( y < - 0.018 ? 1 : 0.55 ) );
+				return blend( c, DARK, z < - 0.17 ? Math.min( ( - z - 0.19 + Math.max( 0, y + 0.02 ) * 0.4 ) / 0.004, ( y + 0.032 ) / 0.004 ) : 0 ); } ), mat, neck, 0, 0.385, - 0.16 ), ( x, y, z ) => z < - 0.15 || eyeAt( x, y, z ) < 0.024 ? 0 : 0.0065, hair );
+			part( join( [ ...[ - 1, 1 ].flatMap( s => [ tint( new THREE.SphereGeometry( 0.0135, 18, 14 ).scale( 0.62, 0.92, 1.15 ).translate( s * 0.0425, 0.0225, - 0.0465 ), ( x, y ) => blend( [ 0.012, 0.007, 0.004 ], [ 0.05, 0.055, 0.065 ], ( y - 0.026 ) / 0.008 ) ), tint( new THREE.SphereGeometry( 0.0021, 8, 6 ).translate( s * 0.0502, 0.0275, - 0.0505 ), [ 0.75, 0.78, 0.8 ] ) ] ),
+				...[ - 1, 1 ].map( s => tint( new THREE.SphereGeometry( 0.0042, 8, 6 ).scale( 1, 0.7, 0.6 ).translate( s * 0.0085, - 0.017, - 0.2015 ), [ 0.001, 0.001, 0.001 ] ) ) ] ), glossy, head );
+			ears = [ - 1, 1 ].map( s => fluffy( part( loft( [ [ 0, 0, 0, 0.012, 0.01 ], [ 0, 0.04, 0, 0.03, 0.011 ], [ 0, 0.09, 0, 0.03, 0.009 ], [ 0, 0.135, 0, 0.014, 0.005 ], [ 0, 0.15, 0, 0.002, 0.002 ] ], 16, 16, ( x, y, z ) => z < 0 ? blend( blend( PALE, WHITE, 0.4 ), DARK, ( Math.abs( x ) - 0.014 ) / 0.02 ) : blend( BACK, DARK, ( y - 0.1 ) / 0.07 ) ), mat, head, s * 0.034, 0.045, 0.02 ), () => 0.006, hair ) );
+			// Beine: Ober- und Unterteil. vorn / hinten
+						for ( const s of [ - 1, 1 ] ) for ( const hind of [ false, true ] ) {
+				const up = fluffy( hind ? part( loft( [ [ 0, 0.09, 0.02, 0.01, 0.02 ], [ 0, 0.02, 0.01, 0.052, 0.1 ], [ 0, - 0.12, - 0.015, 0.042, 0.07 ], [ 0, - 0.23, 0.01, 0.026, 0.034 ], [ 0, - 0.35, 0.085, 0.0165, 0.02 ], [ 0, - 0.375, 0.095, 0.014, 0.017 ] ], LOW ? 8 : 14, S >> 1, ( x, y ) => blend( FUR, SHANK, - y * 3 - 0.3 ) ), mat, trunk, s * 0.062, 0.68, 0.28 )
+					: part( loft( [ [ 0, 0.08, 0.01, 0.01, 0.02 ], [ 0, 0, 0, 0.04, 0.066 ], [ 0, - 0.13, 0.015, 0.027, 0.036 ], [ 0, - 0.28, 0, 0.0165, 0.0185 ], [ 0, - 0.31, 0, 0.0155, 0.017 ] ], LOW ? 7 : 12, S >> 1, ( x, y ) => blend( FUR, SHANK, - y * 4 - 0.3 ) ), mat, trunk, s * 0.058, 0.62, - 0.25 ), ( x, y ) => 0.011 * clamp( 1.2 + y * 3.4, 0.15, 1 ), hair );
+				const L = hind ? 0.32 : 0.325, low = part( loft( [ [ 0, 0.015, 0, 0.0155, 0.018 ], [ 0, - 0.05, 0, 0.0125, 0.0145 ], [ 0, - L * 0.72, 0, 0.0105, 0.012 ], [ 0, - L * 0.84, - 0.004, 0.014, 0.0155 ], [ 0, - L * 0.94, - 0.016, 0.014, 0.018 ], [ 0, - L, - 0.024, 0.0165, 0.026 ], [ 0, - L - 0.002, - 0.024, 0.002, 0.003 ] ], LOW ? 9 : 15, S >> 1, ( x, y ) => y < - L * 0.92 ? DARK : SHANK ), mat, up, 0, hind ? - 0.36 : - 0.295, hind ? 0.09 : 0 );
+				legs.push( { up, low, hind, side: s, off: ( hind ? 0 : 0.25 ) + ( s > 0 ? 0.5 : 0 ) } );
+			}
+		}
+
+		// Reh aus einem Guss (natur/reh.glb, gebaut mit werkzeug/reh): eine Haut über Knochen, damit Hals und Gelenke sich weich biegen.
+		//   Fellbild und Normalenbild liegen im Rahmen der Haarrichtung (Merkmal tangent), haar = Haarlänge
+		function skinned() {
+			const { mesh: from, color, normal } = natur.reh, g = new THREE.BufferGeometry(), a = from.geometry.attributes, info = from.userData;
+			for ( const n in a ) { // ausgepackt: WebGPU mag keine Dreiergruppen kurzer Zahlen
+				const src = a[ n ], size = src.itemSize, d = n === 'skinIndex' ? new Uint16Array( src.count * size ) : new Float32Array( src.count * size );
+				for ( let i = 0; i < src.count; i ++ ) for ( let q = 0; q < size; q ++ ) d[ i * size + q ] = src.getComponent( i, q );
+				g.setAttribute( n === '_haar' ? 'haar' : n, new THREE.BufferAttribute( d, size ) );
+			}
+			g.setIndex( from.geometry.index );
+			const bones = {}, list = info.knochen.map( ( [ n, p, x, y, z ] ) => { const b = new THREE.Bone(), P = info.knochen[ p ]; b.name = n; b.position.set( x, y, z ); if ( P ) { b.position.sub( V3( P[ 2 ], P[ 3 ], P[ 4 ] ) ); bones[ P[ 0 ] ].add( b ); } bones[ n ] = b; return b; } );
+			bones.rumpf.updateMatrixWorld( true );
+			const skel = new THREE.Skeleton( list ), one = new THREE.Matrix4(), ball = new THREE.Sphere( V3( 0, 0.6, - 0.1 ), 1.15 );
+			const T = varying( transformNormalToView( tangentLocal.xyz ) ), hand = varying( attribute( 'tangent', 'vec4' ).w ), at = uv();
+			const skin = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } ); skin.colorNode = texture( color, at );
+			if ( normal ) {
+				const m = texture( normal, at ), n = normalize( normalViewGeometry ), t = normalize( T.sub( n.mul( dot( T, n ) ) ) ), x = m.r.mul( 2 ).sub( 1 ), y = m.g.mul( 2 ).sub( 1 );
+				skin.normalNode = normalize( t.mul( x ).add( n.cross( t ).mul( hand ).mul( y ) ).add( n.mul( sqrt( max( float( 1 ).sub( x.mul( x ) ).sub( y.mul( y ) ), 0.05 ) ) ) ) );
+				skin.roughnessNode = m.b;
+			}
+			const flaum = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } ), k = kit.aS.x;
+			flaum.positionNode = positionLocal.add( normalLocal.mul( kit.aS.y.mul( k ).mul( 0.62 ) ) ).add( tangentLocal.xyz.mul( kit.aS.y.mul( k ).mul( k ).mul( 1.5 ) ) );
+			flaum.colorNode = texture( color, at ).rgb.mul( k.mul( 0.5 ).add( 0.74 ) );
+			const back = pow( max( dot( normalize( positionWorld.sub( cameraPosition ) ), U.sunDir ), 0 ), 3 );
+			flaum.emissiveNode = texture( color, at ).rgb.mul( U.sunColor ).mul( back.mul( k ).mul( 0.35 ) );
+			flaum.opacityNode = texture( kit.strands, at.mul( 22 ) ).r; flaum.alphaTestNode = k.mul( 0.74 ).add( 0.1 );
+			const body = new THREE.SkinnedMesh( g, skin ), fur = kit.fluff( g, null, flaum );
+			body.castShadow = body.receiveShadow = true; trunk.add( bones.rumpf );
+			for ( const m of [ body, fur ] ) if ( m ) { m.bind( skel, one ); m.boundingSphere = ball; m.geometry.boundingSphere = ball; trunk.add( m ); all.push( m ); }
+			const B = bones, E = new THREE.Object3D(), H = new THREE.Object3D(), Q = new THREE.Quaternion();
+			part( join( [ - 1, 1 ].flatMap( s => [ tint( new THREE.SphereGeometry( 0.0125, 20, 16 ).translate( s * 0.04, 0.0125, - 0.0545 ), ( x, y ) => blend( [ 0.014, 0.008, 0.004 ], [ 0.045, 0.05, 0.058 ], ( y - 0.0165 ) / 0.008 ) ), tint( new THREE.SphereGeometry( 0.0019, 8, 6 ).translate( s * 0.0508, 0.0178, - 0.0572 ), [ 0.75, 0.78, 0.8 ] ) ] ) ), glossy, B.kopf );
+			for ( const [ v, hind ] of [ [ 'v', false ], [ 'h', true ] ] ) for ( const [ n, side ] of [ [ 'L', - 1 ], [ 'R', 1 ] ] ) legs.push( { up: B[ v + 'o' + n ], low: B[ v + 'u' + n ], foot: B[ v + 'f' + n ], hind, side, off: ( hind ? 0 : 0.25 ) + ( side > 0 ? 0.5 : 0 ) } );
+			const ears = [ - 1, 1 ].map( s => { const o = new THREE.Object3D(); o.userData = { bone: s < 0 ? B.ohrL : B.ohrR, rest: new THREE.Quaternion().setFromEuler( new THREE.Euler( info.ohr[ 0 ], s * info.ohr[ 1 ], s * info.ohr[ 2 ] ) ).invert() }; return o; } );
+			return { neck: H, head: B.kopf, ears, pose( run, ph, go, bend, e ) {
+				// der Hals biegt sich über drei Wirbelgruppen, unten am stärksten
+				const n = H.rotation; B.hals1.rotation.set( n.x * ( 0.42 + 0.4 * e ), n.y * 0.3, 0 ); B.hals2.rotation.set( n.x * ( 0.3 - 0.02 * e ), n.y * 0.35, 0 ); B.hals3.rotation.set( n.x * ( 0.28 - 0.14 * e ), n.y * 0.35, 0 ); B.kopf.rotation.x += 0.3 * e;
+				B.brust.rotation.set( run ? 0.16 * Math.sin( ph + 0.6 ) : - 0.14 * e, bend, 0.014 * Math.sin( ph ) * ( run ? 0 : go ) );
+				if ( e > 0 ) for ( const l of legs ) if ( ! l.hind ) { l.up.rotation.x += e * ( 0.14 + l.side * 0.2 ); l.low.rotation.x -= 0.05 * e; } // zum Äsen ein Vorderlauf voraus, die Schultern tiefer
+				for ( const l of legs ) l.foot.rotation.x = run ? - 0.9 * Math.max( 0, Math.cos( ph + ( l.hind ? 2.5 : 0.4 ) ) ) : - 0.55 * ( l.up.rotation.x + l.low.rotation.x * ( l.hind ? 2.2 : - 0.4 ) );
+				for ( const o of ears ) o.userData.bone.quaternion.copy( Q.setFromEuler( o.rotation ) ).multiply( o.userData.rest );
+			} };
 		}
 
 		// Plätze am Waldrand mit freiem Weg in den Wald
@@ -5429,6 +5476,8 @@ const wild = ( () => {
 			if ( Math.random() < dt * 0.5 ) st.twitch = 1;
 			st.twitch = Math.max( 0, st.twitch - dt * 3 );
 			ears.forEach( ( m, i ) => { const s = i ? 1 : - 1; m.rotation.set( 0.25 - 0.15 * watch, s * ( 0.55 - 0.45 * watch ), - s * ( 0.85 + ( i === ( st.t % 9 > 4.5 ? 1 : 0 ) ? 0.4 * Math.sin( st.twitch * 9 ) * st.twitch : 0 ) ) ); } );
+			st.bend = near( st.bend ?? 0, clamp( turn( want - st.yaw ), - 0.7, 0.7 ) * 0.22 * go, Math.min( 1, dt * 3 ) );
+			pose?.( run, ph, go, st.bend, e );
 			const beat = Math.floor( st.phase * ( run ? 1 : 2 ) );
 			if ( beat !== step.last && st.speed > 0.2 ) { step.last = beat; audio.step?.( pos, run ? 0.6 : 0.16, r > CLEARING + 1 ? 'waldboden' : 'wiese' ); }
 		}
