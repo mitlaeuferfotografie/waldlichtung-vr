@@ -2615,18 +2615,22 @@ const gipfel = ( () => {
 	// --- Licht und Luft für alles Ferne. Morgens liegt Nebel im Tal: alles unter seiner Oberkante verschwindet darin
 	U.meer = uniform( 0 );
 	const lit = ( c, N, ao, sunny = float( 1 ) ) => c.mul( U.farSun.div( 1.6 ).mul( max( dot( N, U.sunDir ), 0 ) ).mul( ao.mul( 0.6 ).add( 0.4 ) ).mul( sunny )
-		.add( U.farSky.div( 1.25 ).mul( mix( U.skyFrom, U.skyTo, dot( N, U.skyDir ).mul( 0.5 ).add( 0.5 ) ) ).mul( N.y.mul( 0.4 ).add( 0.6 ) ).mul( ao ) )
+		.add( U.farSky.div( 1.25 ).mul( sunny.mul( 0.3 ).add( 0.7 ) ).mul( mix( U.skyFrom, U.skyTo, dot( N, U.skyDir ).mul( 0.5 ).add( 0.5 ) ) ).mul( N.y.mul( 0.4 ).add( 0.6 ) ).mul( ao ) )
 		.add( U.alpen.mul( max( dot( N, U.sunTrue ), 0 ) ).mul( smoothstep( 60, 170, positionWorld.y ) ).mul( 0.8 ) ) );
 	const air = ( c, billow = true ) => {
 		const p = positionWorld, away = p.sub( cameraPosition ), d = away.length(), y = p.y;
 		const glow = pow( max( dot( away.div( d ), U.sunDir ), 0 ), 8 ).mul( U.night.oneMinus() ).mul( 0.3 ), fogC = mix( U.fogColor, U.sunColor.mul( 0.95 ), glow );
 		const haze = d.mul( reference( 'density', 'float', scene.fog ) ).mul( mix( float( - 0.056 ), float( - 0.024 ), smoothstep( - 110, 330, y ) ) ).exp().oneMinus(), veil = d.mul( U.gloom ).mul( - 0.011 ).exp().oneMinus();
 		let out = mix( c, fogC.mul( U.farAir ).mul( mix( vec3( 0.84, 0.94, 1.05 ), vec3( 1 ), smoothstep( 0.2, 0.85, haze ).max( U.dusk ) ) ), haze );
-		const q = p.xz.mul( 0.0075 ).add( vec2( time.mul( 0.004 ), 0 ) ), n = billow ? noise2( q ).add( noise2( q.mul( 2.7 ).add( 5 ) ).mul( 0.45 ) ) : noise2( q ), top = U.meer.mul( 62 ).sub( 22 );
-		const in_ = smoothstep( - 9, 7, top.add( n.mul( 17 ) ).sub( y ) ).mul( U.meer.mul( 2.2 ).clamp( 0, 0.97 ) );
+		const q = p.xz.mul( 0.0075 ).add( vec2( time.mul( 0.004 ), 0 ) ), n = noise2( q ).add( noise2( q.mul( 2.7 ).add( 5 ) ).mul( 0.45 ) ), top = U.meer.mul( 62 ).sub( 22 );
+		const in_ = smoothstep( - 9, 7, top.add( n.mul( 17 ) ).sub( y ) ).mul( smoothstep( 0.06, 0.5, U.meer ).mul( 0.97 ) ).mul( mix( smoothstep( - 0.25, 0.45, n ), float( 1 ), smoothstep( 0.3, 0.55, U.meer ) ) ); // löst er sich auf, bleiben einzelne Schwaden
 		const puff = billow ? noise2( q.add( U.sunDir.xz.mul( 0.05 ) ) ).sub( noise2( q ) ).mul( - 1.1 ).add( n.mul( 0.16 ) ).add( 1.02 ) : float( 1 );
 		out = mix( out, mix( fogC, U.sunColor.mul( 0.8 ), 0.22 ).mul( puff ), in_.mul( haze.mul( 0.55 ).oneMinus() ) );
 		return mix( out, fogC, veil );
+	};
+	const wolke = () => { // Schatten der Schönwetterwolken ziehen langsam übers Tal; je Ecke gerechnet, kostet also fast nichts
+		const q = positionWorld.xz.sub( U.sunDir.xz.div( max( U.sunDir.y, 0.35 ) ).mul( positionWorld.y ) ).div( 340 ).add( vec2( time.mul( 0.011 ), time.mul( 0.005 ) ) ), n = noise2( q ).add( noise2( q.mul( 2.3 ).add( 9 ) ).mul( 0.4 ) );
+		return varying( smoothstep( 0.03, 0.17, n.add( sky.cloudCoverage.mul( 0.5 ) ).sub( 0.17 ) ).mul( smoothstep( 0.02, 0.2, sky.cloudCoverage ) ).mul( U.night.oneMinus() ).mul( 0.85 ).oneMinus() );
 	};
 	const dunst = () => { const a = varying( air( vec3( 0 ), false ) ), k = varying( air( vec3( 1 ), false ).x.sub( air( vec3( 0 ), false ).x ) ); return c => c.mul( k ).add( a ); }; // Luft je Ecke statt je Bildpunkt
 	const wuv = uv();
@@ -2655,6 +2659,9 @@ const gipfel = ( () => {
 		const kluft = texture( stein, N0.x.abs().greaterThan( N0.z.abs() ).select( p.zy, p.xy ).div( 37 ) ), grain = kluft.b, bare = smoothstep( 0.86, 0.62, N0.y ).mul( near ).mul( green.oneMinus() ); // Klüfte und Bänder im Fels, je steiler, desto deutlicher
 		a = a.mul( mix( float( 1 ), grain.mul( 1.5 ).add( 0.3 ), smoothstep( 0.92, 0.6, N0.y ).mul( smoothstep( 500, 2600, d ).oneMinus().mul( 0.8 ).add( 0.2 ) ) ) );
 		a = mix( a, vec3( 0.245, 0.24, 0.23 ).mul( grain.mul( 1.45 ).add( 0.2 ) ).mul( n2.mul( 0.25 ).add( 1 ) ), bare.mul( 0.7 ) ); // nahe Wände: klarer Fels statt verwaschener Farbe
+		const gross = texture( stein, N0.x.abs().greaterThan( N0.z.abs() ).select( p.zy, p.xy ).add( p.xz.mul( 0.2 ) ).div( 290 ) ), korn = mix( gross.b, kluft.b, near.mul( 0.6 ) ), fern = smoothstep( 0.17, 0.3, tone ); // große Felsrippen, die auch von weitem zu sehen sind
+		const weiss = smoothstep( - 0.05, 0.07, tone.sub( 0.47 ).clamp( - 0.4, 0.1 ).add( korn.sub( 0.56 ).mul( 1.1 ) ).add( N0.y.sub( 0.52 ).mul( 1.1 ) ) ); // Schnee bleibt in Rinnen und auf Bändern liegen, steile Rippen sind frei
+		a = mix( a, mix( vec3( 0.165, 0.157, 0.15 ).mul( korn.mul( 1.7 ).add( 0.2 ) ), vec3( 0.72, 0.78, 0.87 ).mul( korn.mul( 0.25 ).add( 0.85 ) ), weiss ), fern.mul( 0.9 ) );
 		const boden = smoothstep( 90, 420, d ).oneMinus().mul( green ), under = dach.at( p.xz ), beam = LITE ? under : dach.at( p.xz.add( U.sunDir.xz.div( max( U.sunDir.y, 0.3 ) ).mul( 4.5 ) ) );
 		if ( natur ) { // Waldboden: aus der Nähe Nadelstreu und Moos statt einer verwaschenen Farbe
 			const s1 = LITE ? float( 0.251 ) : lum( texture( natur.boden, p.xz.div( 3.7 ) ).rgb ), s2 = lum( texture( natur.boden, p.xz.div( LITE ? 15 : 23 ).add( 0.37 ) ).rgb ), g = s1.div( 0.251 ).mul( 0.7 ).add( 0.3 ).mul( pow( s2.div( 0.251 ), 2.2 ) ).clamp( 0.15, 2.6 );
@@ -2662,14 +2669,14 @@ const gipfel = ( () => {
 		}
 		a = mix( a, a.mul( vec3( 1.55, 0.98, 0.6 ) ), U.autumn.mul( green ).mul( n1.mul( 0.5 ).add( 0.55 ) ) );
 		a = mix( a, mix( vec3( 0.3, 0.34, 0.38 ), vec3( 0.68, 0.73, 0.8 ), smoothstep( 0.05, 0.14, tone.add( n2.mul( 0.02 ) ).add( talwaldBild ? boden.mul( 0.1 ) : 0 ) ) ), U.winter.mul( smoothstep( 0.35, 0.72, N0.y ) ) );
-		const N = normalize( N0.add( vec3( n2, 0, n1 ).mul( near.mul( 0.22 ) ) ).add( kluft.xyx.mul( 2 ).sub( 1 ).mul( bare.mul( 0.75 ) ) ) );
-		let out = lit( a, N, t.g.mul( under.mul( 0.65 ).add( 0.35 ) ), beam.mul( 0.8 ).add( 0.2 ) );
+		const N = normalize( N0.add( vec3( n2, 0, n1 ).mul( near.mul( 0.22 ) ) ).add( kluft.xyx.mul( 2 ).sub( 1 ).mul( bare.mul( 0.75 ) ) ).add( gross.xyx.mul( 2 ).sub( 1 ).mul( fern.mul( weiss.mul( 0.5 ).oneMinus() ).mul( 0.8 ) ) ) );
+		let out = lit( a, N, t.g.mul( under.mul( 0.65 ).add( 0.35 ) ), beam.mul( 0.8 ).add( 0.2 ).mul( wolke() ) );
 		const view = normalize( p.sub( cameraPosition ) ), wave = vec3( noise2( p.xz.mul( 0.11 ).add( time.mul( 0.12 ) ) ), 0, noise2( p.xz.mul( 0.13 ).sub( time.mul( 0.1 ) ) ) ).mul( 0.03 ), rN = normalize( vec3( 0, 1, 0 ).add( wave ) ), refl = view.sub( rN.mul( dot( view, rN ).mul( 2 ) ) );
 		const fres = pow( view.y.abs().oneMinus(), 4 ).mul( 0.85 ).add( 0.1 ), lakeC = mix( vec3( 0.012, 0.085, 0.09 ).mul( U.farSky ).mul( 2 ), mix( U.skyLow, U.skyUp, smoothstep( 0.02, 0.5, refl.y ) ), fres ).add( U.sunColor.mul( pow( max( dot( refl, U.sunDir ), 0 ), 180 ) ).mul( 5 ).mul( U.night.mul( 0.8 ).oneMinus() ) );
 		out = mix( mix( lakeC, vec3( 0.5, 0.56, 0.62 ).mul( U.farSky ), U.winter.mul( 0.7 ) ), out, min( max( smoothstep( 0.12, 0.28, t.g ), smoothstep( 0.985, 0.95, N0.y ) ), pool.oneMinus() ) ); // Wasser ist immer eben: dunkle Felsspalten sind keins
 		out = out.add( vec3( 1, 0.42, 0.1 ).mul( U.fireGlow ).mul( p.xz.sub( vec2( FIRE.x, FIRE.z ) ).length().mul( - 0.28 ).exp() ).mul( 0.5 ) ); // das Lagerfeuer unten
 		mat.colorNode = air( out );
-		const SECT = 8, SA = LOW ? 30 : LITE ? 42 : MID ? 54 : 72, SR = LOW ? 84 : LITE ? 104 : 150, D = 43;
+		const SECT = 8, SA = LOW ? 34 : LITE ? 54 : MID ? 84 : 110, SR = LOW ? 96 : LITE ? 130 : MID ? 190 : 230, D = 43;
 		for ( let s = 0; s < SECT; s ++ ) {
 			const P = [], T = [], I = [];
 			for ( let j = 0; j <= SR; j ++ ) for ( let i = 0; i <= SA; i ++ ) {
@@ -2745,11 +2752,11 @@ const gipfel = ( () => {
 	function seilwald( list ) { // die Bäume dicht am Seil stehen dort als echte 3D-Bäume: aus der Nähe wirken Bilder flach
 		if ( ! list.length || ! natur || ! forest.tpl ) return;
 		const grove = new THREE.Group(), m4 = new THREE.Matrix4(), qu = new THREE.Quaternion(), mitte = new THREE.Box3().setFromPoints( list.map( t => V3( t[ 0 ], t[ 1 ], t[ 2 ] ) ) ).getBoundingSphere( new THREE.Sphere() );
-		const P = attribute( 'aP', 'vec4' ), K = attribute( 'aK', 'vec4' ), d = varying( P.xyz.add( vec3( 0, P.w.mul( 0.5 ), 0 ) ).sub( U.eye ).length() ), h = varying( positionWorld.y.sub( P.y ).div( P.w ) ).clamp( 0, 1 ), rnd = varying( K.y );
+		const P = attribute( 'aP', 'vec4' ), K = attribute( 'aK', 'vec4' ), d = varying( P.xyz.add( vec3( 0, P.w.mul( 0.5 ), 0 ) ).sub( U.eye ).length() ), h = varying( positionWorld.y.sub( P.y ).div( P.w ) ).clamp( 0, 1 ), rnd = varying( K.y ), schatten = wolke();
 		const make = ( tex, leafy, birch ) => {
 			const m = new THREE.MeshBasicNodeMaterial( { fog: false, side: tex ? THREE.DoubleSide : THREE.FrontSide } ), px = tex ? texture( tex, uv() ).bias( - 0.5 ) : null, N = normalWorldGeometry;
 			const B = tex ? sqrt( lum( px.rgb ).mul( 4 ).mul( smoothstep( 0.45, 1, px.a ).mul( 0.5 ).add( 0.68 ) ).mul( attribute( 'aShade', 'float' ) ).clamp( 0, 1 ) ).mul( 0.72 ).add( 0.28 ) : birch ? smoothstep( 0.28, 0.42, noise3( positionWorld.mul( vec3( 5, 11, 5 ) ) ) ).oneMinus().mul( 0.15 ).add( 0.03 ) : float( 0.09 );
-			m.colorNode = vec4( dunst()( lit( schnee( baumton( B, rnd, float( leafy ), float( birch ), 1.15 ), N ), N, h.mul( 0.68 ).add( 0.37 ), h.mul( 0.5 ).add( 0.5 ) ) ), 1 );
+			m.colorNode = vec4( dunst()( lit( schnee( baumton( B, rnd, float( leafy ), float( birch ), 1.15 ), N ), N, h.mul( 0.68 ).add( 0.37 ), h.mul( 0.5 ).add( 0.5 ).mul( schatten ) ) ), 1 );
 			m.opacityNode = ( tex ? px.a.mul( U.winter.mul( leafy * 0.35 ).oneMinus() ) : float( 1 ) ).mul( tex ? mix( B.mul( 0.5 ).add( 0.1 ), float( 1 ), waechst( d ) ) : float( 1 ) ); m.alphaTest = 0.45;
 			m.positionNode = select( d.greaterThan( NAH ), vec3( 0, - 999, 0 ), positionLocal ); // weit weg: gar nicht zeichnen
 			return m;
@@ -2779,9 +2786,9 @@ const gipfel = ( () => {
 		const leafy = step( 1.5, col ), birch = step( 3.5, col ), b = baumton( s.b, rnd, leafy, birch ), d = positionWorld.sub( cameraPosition ).length();
 		const nx = s.r.mul( 2 ).sub( 1 ).mul( flip ), ny = s.g.mul( 2 ).sub( 1 ), N = normalize( vR.mul( nx ).add( vU.mul( ny ) ).add( vD.mul( nx.mul( nx ).add( ny.mul( ny ) ).oneMinus().max( 0.04 ).sqrt() ) ) );
 		const h = varying( positionWorld.y.sub( P.y ).div( P.w ) ).clamp( 0, 1 ), ao = mix( h.mul( 0.75 ).add( 0.3 ), float( 1 ), 0.1 );
-		const c = schnee( b, N ), weg = varying( select( K.z.abs().greaterThan( 1.5 ), vergeht( to.length() ), float( 0 ) ) );
+		const schatten = wolke(), c = schnee( b, N ), weg = varying( select( K.z.abs().greaterThan( 1.5 ), vergeht( to.length() ), float( 0 ) ) );
 		mat.opacityNode = s.a.mul( smoothstep( 40, 300, d ).mul( 0.7 ).add( 1 ) ).mul( U.winter.mul( leafy ).mul( b.leaf ).mul( 0.35 ).oneMinus() ).mul( weg.mul( s.b.mul( 0.7 ).oneMinus().add( 0.25 ) ).mul( 1.3 ).oneMinus() ); mat.alphaTest = 0.45; // in der Ferne großzügiger, sonst dünnen die Kronen aus
-		mat.colorNode = vec4( dunst()( lit( c, N, ao, h.mul( 0.5 ).add( 0.5 ) ) ), 1 );
+		mat.colorNode = vec4( dunst()( lit( c, N, ao, h.mul( 0.5 ).add( 0.5 ).mul( schatten ) ) ), 1 );
 		const quad = new THREE.PlaneGeometry( 2, 2, 1, 2 );
 		for ( let i = 0; i < lists.length; i += 2 ) {
 			const list = [ ...lists[ i ], ...lists[ i + 1 ] ]; if ( ! list.length ) continue;
