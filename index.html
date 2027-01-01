@@ -2697,8 +2697,12 @@ const distant = ( () => {
 		const t = texture( norTex ), nx = t.r.mul( 2 ).sub( 1 ), nz = t.b.mul( 2 ).sub( 1 ), ny = nx.mul( nx ).add( nz.mul( nz ) ).oneMinus().max( 0.001 ).sqrt();
 		// Fels aus der Nähe (vom Waldpfad): Schichten und Risse in zwei Größen
 		const p = positionWorld, side = p.xz.length().mul( 0.3 ).add( vec2( p.x.sub( p.z ), 0 ).x ), fels = gipfelBilder[ 2 ], f = texture( fels, vec2( side, p.y ).div( 31 ) ).b.mul( 0.6 ).add( texture( fels, vec2( side, p.y.mul( 0.8 ) ).div( 8.3 ) ).b.mul( 0.4 ) );
-		const rough = mix( float( 1 ), smoothstep( 0.15, 0.85, f ).mul( 1.25 ).add( 0.42 ), U.nah.mul( 0.9 ) );
-		mat.colorNode = lit( rough.mul( mix( texture( colTex ).rgb, vec3( 0.66, 0.7, 0.78 ), smoothstep( - 40, 60, positionWorld.y ).mul( smoothstep( 0.35, 0.75, ny.mul( 0.5 ).add( 0.5 ) ) ).mul( U.winter ).mul( 0.8 ) ) ), vec3( nx, ny, nz ), t.g, 1 );
+		const g1 = texture( fels, vec2( side, p.y.mul( 0.8 ) ).div( 67 ).add( 0.3 ) ), g2 = texture( fels, vec2( side.add( p.y.mul( 0.3 ) ).div( 29 ), p.y.div( 84 ) ) ), korn = g1.b.mul( 0.5 ).add( g2.b.mul( 0.5 ) ), steil = smoothstep( 0.62, 0.9, ny ).oneMinus();
+		const roh = texture( colTex ).rgb, tone = lum( roh ), hoch = smoothstep( 35, 75, p.y ), firn = smoothstep( 0.42, 0.5, tone.add( korn.sub( 0.62 ).mul( 0.8 ) ) ); // Schneekanten folgen dem Fels statt weich zu verlaufen
+		const klar = mix( roh, mix( min( roh, vec3( 0.27, 0.258, 0.24 ) ), vec3( 0.76, 0.805, 0.87 ), firn ), smoothstep( 0.2, 0.32, tone ).mul( hoch ) );
+		const rough = mix( mix( float( 1 ), pow( korn.div( 0.67 ), 2 ), steil.mul( firn.mul( hoch ).mul( 0.8 ).oneMinus() ).mul( 0.85 ) ), smoothstep( 0.15, 0.85, f ).mul( 1.25 ).add( 0.42 ), U.nah.mul( 0.9 ) );
+		const bump = g1.xy.add( g2.xy ).sub( 1 ).mul( steil.mul( firn.mul( 0.4 ).oneMinus() ).mul( 1.3 ) ), N = normalize( vec3( nx, ny, nz ).add( vec3( nz, 0, nx.negate() ).mul( bump.x ) ).add( vec3( 0, bump.y.mul( 0.6 ), 0 ) ) );
+		mat.colorNode = lit( rough.mul( mix( klar, vec3( 0.66, 0.7, 0.78 ), smoothstep( - 40, 60, positionWorld.y ).mul( smoothstep( 0.35, 0.75, ny.mul( 0.5 ).add( 0.5 ) ) ).mul( U.winter ).mul( 0.8 ) ) ), N, t.g, 1 );
 	}
 	const meshes = [], RN = 40;
 	for ( const g of ringNetz( bergNetze[ 0 ], 960 * ( RN + 1 ), 0, 960, RN, 6, LOW ? 2 : 1, 64, ( a, j, y, P, T ) => { // in Stücken, damit nur die Blickrichtung gezeichnet wird
@@ -2895,10 +2899,13 @@ const gipfel = ( () => {
 		const r = p.xz.length(), open = smoothstep( 12, 17, r.add( n1.mul( 4 ) ) ).oneMinus(), pool = smoothstep( 0.9, 1.05, p.xz.sub( vec2( POND.x, POND.z ) ).div( vec2( POND.rx, POND.rz ) ).length() ).oneMinus().mul( step( r, 30 ) );
 		let a = mix( c.rgb, vec3( 0.15, 0.19, 0.045 ), open ).mul( n1.mul( 0.3 ).add( n2.mul( 0.42 ) ).mul( near ).add( 1 ) );
 		const tone = lum( c.rgb ), green = smoothstep( 0.1, 0.3, tone ).oneMinus();
-		const kluft = texture( stein, N0.x.abs().greaterThan( N0.z.abs() ).select( p.zy, p.xy ).div( 37 ) ), grain = kluft.b, bare = smoothstep( 0.86, 0.62, N0.y ).mul( near ).mul( green.oneMinus() ); // Klüfte und Bänder im Fels, je steiler, desto deutlicher
-		const firn = smoothstep( 0.4, 0.56, tone.add( grain.sub( 0.5 ).mul( 0.3 ) ) ).mul( smoothstep( 110, 220, d ) ); // Schneekanten scharf nachgezogen, das Bild selbst ist dort grob
+		const quer = N0.x.abs().greaterThan( N0.z.abs() ).select( p.zy, p.xy ), kluft = texture( stein, quer.div( 37 ) );
+		const fern = smoothstep( 350, 900, d ), mass = texture( stein, quer.mul( vec2( 1, 0.8 ) ).div( 430 ).add( 0.17 ) ), rinne = texture( stein, vec2( quer.x.add( quer.y.mul( 0.35 ) ).div( 240 ), quer.y.div( 800 ) ) ); // für die Ferne: Felspfeiler und steile Rinnen in Größen, die man dort noch erkennt
+		const korn = mix( kluft.b, mass.b.mul( 0.5 ).add( rinne.b.mul( 0.5 ) ).sub( 0.69 ).mul( 2.6 ).add( 0.64 ).clamp( 0.12, 1.15 ), fern.mul( 0.9 ) ), grain = korn, bare = smoothstep( 0.86, 0.62, N0.y ).mul( near ).mul( green.oneMinus() ); // Klüfte und Bänder im Fels, je steiler, desto deutlicher
+		const firn = smoothstep( 0.44, mix( float( 0.56 ), float( 0.5 ), fern ), tone.add( grain.sub( mix( float( 0.5 ), float( 0.62 ), fern ) ).mul( mix( float( 0.3 ), float( 0.85 ), fern ) ) ) ).mul( smoothstep( 110, 220, d ) ); // Schneekanten scharf nachgezogen, das Bild selbst ist dort grob
 		a = mix( a, mix( min( a, vec3( 0.27, 0.258, 0.24 ) ), vec3( 0.8, 0.845, 0.91 ), firn ), smoothstep( 0.2, 0.3, tone ).mul( smoothstep( 110, 220, d ) ) );
-		a = a.mul( mix( float( 1 ), grain.mul( 1.5 ).add( 0.3 ), firn.oneMinus().mul( smoothstep( 0.92, 0.6, N0.y ) ).mul( smoothstep( 500, 2600, d ).oneMinus().mul( 0.8 ).add( 0.2 ) ) ) );
+		a = a.mul( mix( float( 1 ), pow( grain.div( 0.67 ), 1.7 ).mul( 1.02 ), firn.oneMinus().mul( smoothstep( 0.6, 0.92, N0.y ).oneMinus() ).mul( smoothstep( 1200, 3600, d ).oneMinus().mul( 0.6 ).add( 0.4 ) ) ) );
+		a = a.mul( mix( float( 1 ), noise2( p.xz.add( p.y.mul( 0.6 ) ).mul( 0.085 ) ).mul( 0.55 ).add( noise2( p.xz.sub( p.y.mul( 0.5 ) ).mul( 0.027 ) ).mul( 0.5 ) ).add( 0.95 ), green.mul( fern ).mul( smoothstep( 1700, 3000, d ).oneMinus() ) ) );
 		a = mix( a, vec3( 0.245, 0.24, 0.23 ).mul( grain.mul( 1.45 ).add( 0.2 ) ).mul( n2.mul( 0.25 ).add( 1 ) ), bare.mul( 0.7 ) ); // nahe Wände: klarer Fels statt verwaschener Farbe
 		const boden = smoothstep( 90, 420, d ).oneMinus().mul( green ), under = dach.at( p.xz ), beam = LITE ? under : dach.at( p.xz.add( U.sunDir.xz.div( max( U.sunDir.y, 0.3 ) ).mul( 4.5 ) ) );
 		if ( natur ) { // Waldboden: aus der Nähe Nadelstreu und Moos statt einer verwaschenen Farbe
@@ -2907,7 +2914,7 @@ const gipfel = ( () => {
 		}
 		a = mix( a, a.mul( vec3( 1.55, 0.98, 0.6 ) ), U.autumn.mul( green ).mul( n1.mul( 0.5 ).add( 0.55 ) ) );
 		a = mix( a, mix( vec3( 0.3, 0.34, 0.38 ), vec3( 0.68, 0.73, 0.8 ), smoothstep( 0.05, 0.14, tone.add( n2.mul( 0.02 ) ).add( talwaldBild ? boden.mul( 0.1 ) : 0 ) ) ), U.winter.mul( smoothstep( 0.35, 0.72, N0.y ) ) );
-		const N = normalize( N0.add( vec3( n2, 0, n1 ).mul( near.mul( 0.22 ) ) ).add( kluft.xyx.mul( 2 ).sub( 1 ).mul( bare.mul( 0.75 ) ) ) );
+		const N = normalize( N0.add( vec3( n2, 0, n1 ).mul( near.mul( 0.22 ) ) ).add( kluft.xyx.mul( 2 ).sub( 1 ).mul( bare.mul( 0.75 ) ) ).add( mass.xyx.add( rinne.xyx ).sub( 1 ).mul( vec3( 1, 0.5, - 1 ) ).mul( fern.mul( smoothstep( 0.72, 0.96, N0.y ).oneMinus() ).mul( firn.mul( 0.3 ).oneMinus() ).mul( 3 ) ) ) );
 		let out = lit( a, N, t.g.mul( under.mul( 0.65 ).add( 0.35 ) ), beam.mul( 0.8 ).add( 0.2 ).mul( wolke() ) );
 		const view = normalize( p.sub( cameraPosition ) ), wave = vec3( noise2( p.xz.mul( 0.11 ).add( time.mul( 0.12 ) ) ), 0, noise2( p.xz.mul( 0.13 ).sub( time.mul( 0.1 ) ) ) ).mul( 0.03 ), rN = normalize( vec3( 0, 1, 0 ).add( wave ) ), refl = view.sub( rN.mul( dot( view, rN ).mul( 2 ) ) );
 		const fres = pow( view.y.abs().oneMinus(), 4 ).mul( 0.85 ).add( 0.1 ), lakeC = mix( vec3( 0.012, 0.085, 0.09 ).mul( U.farSky ).mul( 2 ), mix( min( himmel.at( refl ), 0.9 ), mix( U.skyLow, U.skyUp, smoothstep( 0.02, 0.5, refl.y ) ), max( U.night, U.gloom ) ), fres ).add( U.sunColor.mul( pow( max( dot( refl, U.sunDir ), 0 ), 180 ) ).mul( 5 ).mul( U.night.mul( 0.8 ).oneMinus() ) );
@@ -2916,7 +2923,7 @@ const gipfel = ( () => {
 		mat.colorNode = air( out );
 		const N1 = 576, K1 = 74, N2 = 1152, K2 = 64, MID_D = 600, total = N1 * ( K1 + 1 ) + N2 * ( K2 + 1 ); // außen doppelt so fein: dort stehen die Zacken vor dem Himmel
 		const ring = ( d0, d1, n ) => ( a, j, y, P, T ) => { const d = d0 * Math.pow( d1 / d0, j / n ); P.push( C.x + Math.sin( a * 6.283185 ) * d, y - ( d < 43.01 ? 1.5 : 0 ), C.z + Math.cos( a * 6.283185 ) * d ); T.push( a, vOf( d ) ); };
-		const seen = [ [ C.x, C.z, C.y + 12 ], [ 0, 0, 60 ] ].flatMap( ( [ x, z, y ] ) => [ - 70, 70 ].flatMap( a => [ - 70, 70 ].flatMap( b => [ [ x + a, y, z + b ], [ x + a, - 20, z + b ] ] ) ) ); // Gipfel, Seilrutsche und Lichtung samt Umgebung
+		const seen = Array.from( { length: 10 }, ( _, i ) => i / 10 * 6.2832 ).flatMap( a => [ - 20, C.y + 90 ].map( y => [ Math.sin( a ) * 950, y, Math.cos( a ) * 950 ] ) ); // so weit kommt der Gleitschirm. Was von allen Ecken dieses Raums abgewandt ist, sieht man auch von innen nie
 		for ( const g of [ ...ringNetz( bergNetze[ 1 ], total, 0, N1, K1, 8, LOW ? 2 : 1, 40, ring( 43, MID_D, K1 ), true, seen ), ...ringNetz( bergNetze[ 1 ], total, N1 * ( K1 + 1 ), N2, K2, 8, LOW ? 2 : 1, 40, ring( MID_D, D1, K2 ), true, seen ) ] ) {
 			const m = new THREE.Mesh( g, mat ); m.renderOrder = 6; group.add( m );
 		}
@@ -4687,6 +4694,7 @@ const pond = ( () => {
 // Wildbach am Waldpfad (Verlauf: WILD): Wasserfall mit Felsen und Gischt, Holzbrücke mit Geländer, Rastbank mit Blick aufs Wasser
 // ---------------------------------------------------------------------------
 const wildbach = ( () => {
+	const S01 = v => THREE.MathUtils.smoothstep( v, 0.1, 0.4 );
 	const q0 = mulberry32( 3307 ), q = ( a, b ) => a + ( b - a ) * q0(), { at, lip, pool, half, deck, turn } = WILD, H = lip.y - pool;
 	const add = m => { m.geometry.computeBoundingSphere(); scene.add( m ); waldpfad.parts.push( m ); return m; };
 	const block = ( a, b, r ) => obstacles.push( { ax: a[ 0 ], az: a[ 1 ], bx: b[ 0 ], bz: b[ 1 ], r } );
@@ -4694,33 +4702,79 @@ const wildbach = ( () => {
 	{
 		const parts = [], big = LITE ? [ '02_rock08', '02_rock10', '02_rock08' ] : [ '01_rock01', '02_rock10', '02_rock08', '02_rock11', '02_rock10', '02_rock08' ];
 		const rock = ( s, t, w, sink, moss, y, flat = 1 ) => { const [ x, z ] = at( s, t ), high = y === undefined ? terrainHeight : () => y; parts.push( natur ? natur.scan( null, x, z, w, sink, q( 0, 6.28 ), moss, w < 0.65 ? Object.values( natur.kiesel )[ parts.length % 3 ] : natur.steine[ 'rock_moss_set_' + big[ parts.length % big.length ] ].clone().scale( 1, flat, 1 ), high ) : rockGeo( 200 + parts.length, LOW ? 2 : 4 ).scale( w * 0.5, w * 0.34 * flat, w * 0.42 ).rotateY( q( 0, 6 ) ).translate( x, high( x, z ) + w * 0.1 * flat, z ) ); };
-		for ( const [ s, t, w, y, f ] of [ [ - 5.2, - 1.35, 1.7, 0.1, 1.9 ], [ - 5.15, 1.55, 1.8, 0.05, 1.9 ], [ - 5.35, - 1.1, 1.3, 1, 1.3 ], [ - 5.35, 1.25, 1.4, 1, 1.3 ], [ - 5.65, 0.1, 1.5, - 0.1, 1.8 ], [ - 5.75, 0.1, 1.3, 0.7, 1.1 ], [ - 4.3, - 1.95, 1.6, - 0.05, 1.8 ], [ - 4.2, 2, 1.6, - 0.05, 1.7 ], [ - 6, - 0.95, 1, 1.5, 1 ], [ - 5.9, 1.1, 0.9, 1.5, 1 ] ] ) rock( s, t, w, 0.1, 0.45, pool - 0.1 + y * H / 1.8, f );
+		for ( const [ s, t, w, y ] of [ [ - 4.75, - 1.05, 0.85, - 0.12 ], [ - 4.7, 1.15, 0.95, - 0.12 ], [ - 4.1, 1.35, 0.6, - 0.05 ], [ - 4.95, 0.62, 0.5, - 0.1 ], [ - 4.05, - 1.2, 0.5, - 0.05 ] ] ) rock( s, t, w, 0.1, 0.5, pool + y, 1.5 );
 		for ( const [ s, t, w ] of [ [ - 3.6, - 1.75, 1.1 ], [ - 3.3, 1.65, 0.95 ], [ - 2.4, 1.3, 0.6 ], [ - 2.2, - 1.5, 0.7 ], [ - 7.3, 1.2, 0.9 ], [ - 7, - 1.3, 1.2 ], [ - 14.4, 1.2, 1.5 ], [ - 14.7, 2.2, 1.3 ], [ 1.7, 1.6, 0.6 ], [ 1.9, - 0.75, 0.55 ], [ 12, 0.1, 1.2 ], [ 12.4, 1.1, 1.4 ] ] ) rock( s, t, w, 0.24, 0.8 );
 		for ( const L of [ WILD.up, WILD.down ] ) for ( let i = 1; i < L.length - 1; i ++ ) { const b = L[ i ], n = L[ i + 1 ], l = Math.hypot( n.x - b.x, n.z - b.z ), fall = ( b.y - n.y ) / l > 0.3; for ( let k = 0; k < ( fall ? 2 : q0() < 0.7 ? 1 : 0 ); k ++ ) { const o = fall ? q( - 0.5, 0.5 ) : ( q0() < 0.5 ? - 1 : 1 ) * ( b.w + q( - 0.06, 0.22 ) ), [ s, t ] = WILD.of( b.x - ( n.z - b.z ) / l * o, b.z + ( n.x - b.x ) / l * o ); rock( s, t, fall ? q( 0.2, 0.4 ) : q( 0.15, 0.55 ), 0.3, q( 0.1, 0.7 ) ); } }
 		const m = add( new THREE.Mesh( mergeGeometries( parts ), natur ? natur.steinMat : rockMat ) ); natur?.bake(); m.castShadow = m.receiveShadow = true; solids.push( m );
 		block( at( - 3.9, 0 ), at( - 4.6, 0 ), 1.75 );
 	}
-	// --- Der fallende Vorhang: Strähnen laufen nach unten und reißen weiter unten auf
+	// --- Felswand rund um das Becken: geschichtete Blöcke, zum Wasser hin nass und dunkel, oben Moos
 	{
-		const P = [], U2 = [], I = [], A = LOW ? 8 : 14, R = LOW ? 8 : 16, D = H + 0.06;
+		const noise = distant.noise, S = THREE.MathUtils.smoothstep, L = THREE.MathUtils.lerp, rnd = ( a, b ) => { const k = Math.sin( a * 127.1 + b * 311.7 ) * 43758.5453; return k - Math.floor( k ); }, D = LITE ? 0.095 : 0.062, rays = [], P = [], U2 = [], W = [], I = [];
+		for ( let s = - 1.9; s > - 4.1; s -= D ) rays.push( [ s, 0, 0, - 1 ] ); for ( let a = 0; a <= Math.PI; a += D / 1.35 ) rays.push( [ - 4.1, 0, - Math.sin( a ), - Math.cos( a ) ] ); for ( let s = - 4.1; s < - 1.7; s += D ) rays.push( [ s, 0, 0, 1 ] );
+		const J = Math.round( 2.7 / D ), ROW = J + 3, ground = ( r, d ) => terrainHeight( ...at( r[ 0 ] + r[ 2 ] * d, r[ 1 ] + r[ 3 ] * d ) );
+		rays.forEach( ( r, i ) => {
+			const u = i * D, ende = S( u, 0, 0.9 ) * S( rays.length * D - u, 0, 0.9 ), hinten = 1 - S( Math.abs( r[ 3 ] ), 0.3, 0.55 ), wasser = r[ 2 ] < - 0.5 ? 1 - S( Math.abs( r[ 3 ] ), 0.1, 0.5 ) : 0, top = ( wasser > 0.5 ? lip.y - 0.1 : Math.max( ground( r, 2.25 ), ground( r, 1.9 ) ) ) - pool; let d = 0.3, d0 = 0;
+			for ( let j = 0; j < ROW; j ++ ) {
+				const h = L( - 0.25, top + 0.03, Math.min( 1, j / J ) ); while ( d < 2.5 && ground( r, d ) < pool + h ) d += 0.03; if ( h < 0.15 ) d0 = d;
+				const steil = Math.min( d, d0 + ( 0.24 + 0.1 * noise( u * 0.8, 6 ) ) * Math.max( 0, h ) + 0.05 ), kopf = S( j, J - 2, J + 2 );
+				const lage = h / 0.36 + 0.9 * noise( u * 0.5, 3 ) + 0.3 * noise( u * 1.7, h ), z = Math.floor( lage ), breit = 0.42 + 0.35 * rnd( z, 5 ), sp = u / breit + rnd( z, 9 ), x = Math.floor( sp ), fx = sp - x, fy = lage - z; // Schicht und Block darin
+				const kante = S( Math.min( fx, 1 - fx ) * breit, 0, 0.055 ) * S( Math.min( fy, 1 - fy ) * 0.36, 0, 0.05 ), raus = ( 0.02 + 0.3 * rnd( x + 3, z ) + 0.22 * ( rnd( x, z + 7 ) - 0.5 ) * ( fx - 0.5 ) * 2 + 0.12 * ( rnd( x + 5, z ) - 0.3 ) * ( 0.5 - fy ) ) * ( 0.25 + 0.75 * kante ) + 0.035 * noise( u * 5, h * 5 ) + 0.05 * noise( u * 1.9 + 8, h * 1.5 );
+				const frei = r[ 2 ] < 0 ? 1 - S( Math.abs( r[ 1 ] + r[ 3 ] * d - 0.1 ), LITE ? 0.42 : 0.62, LITE ? 0.58 : 0.84 ) : 0; // hinter dem Wasservorhang bleibt die Wand zurück, daneben steht sie deutlich vor dem Gelände
+				let q = ( wasser > 0.5 ? d : L( steil, d, 0.15 ) ) - ( raus * L( 1, 0.15, frei ) + L( LITE ? 0.27 + 0.22 * hinten * ( 1 - S( h, 0.5, 1.3 ) ) : 0.11, 0.03, frei ) ) * ende * ( 1 - S( j, J, J + 2 ) ) + ( 1 - ende ) * 0.12, y = pool + h; if ( j > J ) { q = L( q, d + 0.12 + 0.2 * rnd( Math.floor( u / 0.3 ), 2 ), ( j - J ) / 2 ); y = Math.min( y, ground( r, q ) + ( wasser > 0.2 ? - 0.14 : 0.05 - 0.06 * ( j - J ) + 0.05 * noise( u * 2.3, j ) ) ); }
+				const [ X, Z ] = at( r[ 0 ] + r[ 2 ] * q, r[ 1 ] + r[ 3 ] * q ); P.push( X, y, Z ); U2.push( u, y ); W.push( kante, ( 1 - S( h, 0.02, 0.5 ) ) + ( hinten ) * ( 1 - 0.3 * h ), h / top );
+				if ( i < rays.length - 1 && j < ROW - 1 ) { const k = i * ROW + j; I.push( k, k + 1, k + ROW, k + 1, k + ROW + 1, k + ROW ); }
+			}
+		} );
+		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( U2, 2 ) ); g.setAttribute( 'aW', new THREE.Float32BufferAttribute( W, 3 ) ); g.setIndex( I ); g.computeVertexNormals();
+		{ const k = Math.floor( rays.length * 0.15 ) * ROW + 6, n = g.attributes.normal, [ x0, z0 ] = at( - 3.2, 0 ); if ( n.getX( k ) * ( x0 - P[ k * 3 ] ) + n.getZ( k ) * ( z0 - P[ k * 3 + 2 ] ) < 0 ) { I.reverse(); g.setIndex( I ); g.computeVertexNormals(); } }
+		const mat = new THREE.MeshStandardNodeMaterial(), w = attribute( 'aW', 'vec3' ), N = normalWorldGeometry, oben = smoothstep( 0.45, 0.8, N.y ), von = ( k, o ) => mix( texture( gipfelBilder[ 2 ], uv().mul( k ).add( o ) ), texture( gipfelBilder[ 2 ], positionWorld.xz.mul( k ).add( o ) ), oben ), t = von( 0.53, 0 ), f = von( 1.4, 0.3 ), // Wand von vorn, Absätze von oben
+			 k = von( 3.9, 0.6 ), hell = pow( t.b.mul( 0.4 ).add( f.b.mul( 0.36 ) ).add( k.b.mul( 0.24 ) ).div( 0.56 ), 2.6 ).mul( 0.5 ).clamp( 0, 1.3 ), streu = natur ? pow( lum( texture( natur.boden, positionWorld.xz.add( positionWorld.y.mul( 0.6 ) ).mul( 1.1 ) ).rgb ).div( 0.25 ), 1.3 ).clamp( 0.1, 2.4 ) : f.b.mul( 2 ), nass = smoothstep( 0.25, 0.85, w.y.add( t.b.sub( 0.5 ).mul( 0.5 ) ) );
+		let c = mix( vec3( 0.035, 0.033, 0.03 ), vec3( 0.29, 0.275, 0.245 ), hell ).mul( w.x.mul( 0.6 ).add( 0.4 ) ); const moos = smoothstep( 0.52, 0.72, N.y.add( w.z.mul( 0.14 ) ).add( f.b.sub( 0.5 ).mul( 0.5 ) ).add( t.b.sub( 0.5 ).mul( 0.5 ) ) ).mul( nass.mul( 0.55 ).oneMinus() );
+		c = mix( c, mix( vec3( 0.06, 0.048, 0.022 ), vec3( 0.052, 0.07, 0.016 ), smoothstep( 0.3, 0.7, t.b ) ).mul( streu.mul( 0.8 ).add( 0.15 ) ), moos.mul( smoothstep( 0.1, 0.7, moos.add( streu.sub( 1 ).mul( 0.35 ) ) ) ) );
+		c = mix( c, mix( vec3( 0.088, 0.064, 0.036 ), vec3( 0.06, 0.066, 0.022 ), smoothstep( 0.35, 0.65, f.b ) ).mul( streu.mul( 0.95 ).add( 0.4 ) ), smoothstep( 0.93, 1, w.z ).mul( oben ) ); mat.colorNode = c.mul( nass.mul( 0.52 ).oneMinus() ); mat.roughnessNode = mix( float( 0.93 ), mix( float( 0.22 ), float( 0.5 ), f.b ), nass.mul( moos.mul( 0.6 ).oneMinus() ) );
+		const b = t.xy.add( f.xy.mul( 0.9 ) ).add( k.xy.mul( 0.6 ) ).sub( 1.25 ), quer = normalize( cross( vec3( 0, 1, 0 ), N ) ); mat.normalNode = normalize( N.add( quer.mul( b.x ).add( vec3( 0, b.y, 0 ) ).mul( 1.5 ).mul( moos.mul( 0.5 ).oneMinus() ) ) ).transformDirection( cameraViewMatrix ); snowed( mat, 1, 0.55, 0.85 ); mat.receivedShadowPositionNode = positionWorld.add( N.mul( 0.2 ) ).add( U.sunDir.mul( 0.2 ) ); // das Gelände dicht dahinter soll keine Streifen werfen
+		const m = add( new THREE.Mesh( g, mat ) ); m.receiveShadow = true; solids.push( m ); // wirft selbst keinen Schatten: sonst Streifen auf den flachen Absätzen
+	}
+	// --- Der fallende Vorhang: zwei Lagen. Strähnen werden im Fallen schneller, ziehen sich lang und reißen unten auf
+	const NM = ( x, y ) => natur ? texture( natur.wave, vec2( x, y ) ).z : noise2( vec2( x.mul( 7 ), y.mul( 7 ) ) ).mul( 0.5 ).add( 0.5 ), licht = U.ambient.add( U.sunColor.mul( 0.045 ) ).mul( U.night.mul( 0.45 ).oneMinus() );
+	for ( const lage of LOW ? [ 0 ] : [ 1, 0 ] ) { // 1 = dahinter, breiter und dünner
+		const P = [], U2 = [], I = [], A = LOW ? 10 : 22, R = LOW ? 8 : 18, D = H + 0.06;
 		for ( let r = 0; r <= R; r ++ ) for ( let k = 0; k <= A; k ++ ) {
-			const v = r / R, u = k / A * 2 - 1, k0 = Math.max( 0, ( v - 0.14 ) / 0.86 ), fall = k0 ** 1.35, s = ( v < 0.14 ? - 5.42 + v / 0.14 * 0.5 : - 4.92 + 0.42 * Math.sqrt( k0 ) ) - 0.07 * u * u * k0 + 0.035 * Math.sin( u * 9 ) * v, [ x, z ] = at( s, 0.1 + u * ( 0.36 + 0.22 * v ) );
-			P.push( x, lip.y + 0.012 - D * fall, z ); U2.push( k / A, v * D );
+			const v = r / R, u = k / A * 2 - 1, k0 = Math.max( 0, ( v - 0.14 ) / 0.86 ), fall = k0 ** 1.35, wulst = 0.05 * Math.sin( u * 5.3 + lage * 2 ) + 0.03 * Math.sin( u * 13 + 1 ), s = ( v < 0.14 ? - 5.42 + v / 0.14 * 0.5 : - 4.92 + ( 0.42 + wulst * 1.6 ) * Math.sqrt( k0 ) ) - 0.07 * u * u * k0 - lage * 0.09 * S01( v ), [ x, z ] = at( s, 0.1 + u * ( 0.36 + ( 0.17 + 0.1 * lage ) * v ) + 0.03 * Math.sin( v * 5 + u * 3 ) );
+			P.push( x, lip.y + 0.012 - D * fall - lage * 0.012, z ); U2.push( k / A, v );
 			if ( r < R && k < A ) { const a = r * ( A + 1 ) + k, b = a + A + 1; I.push( a, b, a + 1, a + 1, b, b + 1 ); }
 		}
 		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( U2, 2 ) ); g.setIndex( I ); g.computeVertexNormals();
-		const mat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide } ), c = uv(), v = c.y.div( D ), fast = c.y.mul( 0.34 ).sub( time.mul( 0.85 ) );
-		const a = natur ? texture( natur.wave, vec2( c.x.mul( 1.3 ), fast.mul( 0.45 ) ) ).z : noise2( vec2( c.x.mul( 9 ), fast.mul( 2.5 ) ) ).mul( 0.5 ).add( 0.5 ), b = natur ? texture( natur.wave, vec2( c.x.mul( 2.9 ).add( 0.4 ), fast.mul( 0.8 ).add( 0.3 ) ) ).z : noise2( vec2( c.x.mul( 21 ), fast.mul( 4 ) ) ).mul( 0.5 ).add( 0.5 );
-		const streak = a.mul( 0.6 ).add( b.mul( 0.4 ) ), edge = smoothstep( 0, 0.16, c.x ).mul( smoothstep( 0.84, 1, c.x ).oneMinus() );
-		mat.colorNode = mix( vec3( 0.16, 0.22, 0.22 ), vec3( 0.66, 0.72, 0.73 ), smoothstep( 0.3, 0.72, streak.add( v.mul( 0.2 ) ) ) ).mul( U.ambient.add( U.sunColor.mul( 0.045 ) ) ).mul( U.night.mul( 0.45 ).oneMinus() );
-		mat.opacityNode = smoothstep( 0.2, 0.62, streak.add( edge.mul( 0.5 ) ).sub( v.mul( 0.16 ) ).sub( 0.22 ) ).mul( smoothstep( 0, 0.25, edge ) ).mul( 0.9 );
-		add( new THREE.Mesh( g, mat ) ).renderOrder = 8;
+		const mat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide } ), c = uv(), v = c.y, zeit = pow( v, 0.62 ).mul( 0.62 ).sub( time.mul( lage ? 0.8 : 0.95 ) ), x = c.x.add( NM( c.x.mul( 0.4 ), zeit.mul( 0.5 ) ).sub( 0.5 ).mul( 0.07 ).mul( v ) ); // Fallzeit statt Weg: unten läuft alles schneller
+		const a = NM( x.mul( 1.05 ).add( lage * 0.37 ), zeit.mul( 0.42 ) ), b = NM( x.mul( 2.7 ).add( 0.4 ), zeit.mul( 0.7 ).add( 0.3 ) ), fein = NM( x.mul( 5.3 ).add( 0.7 ), zeit.mul( 1.5 ) ), ader = NM( x.mul( 0.8 ).add( 0.21 + lage * 0.5 ), v.mul( 0.05 ).add( time.mul( 0.012 ) ) ); // ader: stehende Stränge
+		const dick = a.mul( 0.42 ).add( b.mul( 0.33 ) ).add( fein.mul( 0.22 ) ).add( ader.sub( 0.5 ).mul( 0.75 ) ), rand = smoothstep( 0, 0.2, c.x.add( b.sub( 0.5 ).mul( 0.16 ) ) ).mul( smoothstep( 0.8, 1, c.x.add( a.sub( 0.5 ).mul( 0.16 ) ) ).oneMinus() ), weiss = smoothstep( 0.34, 0.66, dick.add( v.mul( 0.2 ) ).sub( smoothstep( 0, 0.22, v ).oneMinus().mul( 0.25 ) ) );
+		mat.colorNode = mix( vec3( 0.1, 0.15, 0.15 ), vec3( 0.68, 0.74, 0.75 ), weiss.mul( fein.mul( 0.35 ).add( 0.72 ) ) ).mul( licht ).mul( lage ? 0.72 : 1 );
+		mat.opacityNode = smoothstep( 0.16, 0.5, dick.sub( v.mul( lage ? 0.05 : 0.15 ) ).add( smoothstep( 0, 0.25, v ).oneMinus().mul( 0.3 ) ) ).mul( rand ).mul( weiss.mul( 0.42 ).add( 0.5 ) ).mul( smoothstep( 0.93, 1, v ).oneMinus().mul( 0.6 ).add( 0.4 ) );
+		add( new THREE.Mesh( g, mat ) ).renderOrder = lage ? 7.8 : 8;
+	}
+	// --- Tropfen: lösen sich vom Vorhang und spritzen unten im Bogen auf. Die Bahn rechnet die Grafikkarte
+	{
+		const n = LOW ? 60 : LITE ? 110 : 240, quad = new THREE.PlaneGeometry( 1, 1 ), g = new THREE.InstancedBufferGeometry(), A = [], V = []; g.index = quad.index; g.setAttribute( 'position', quad.attributes.position ); g.setAttribute( 'uv', quad.attributes.uv ); g.instanceCount = n;
+		for ( let i = 0; i < n; i ++ ) { const oben = i % 4 === 0, t = 0.1 + q( - 0.5, 0.5 ), s = oben ? - 4.86 : q( - 4.68, - 4.42 ), [ x, z ] = at( s, t ), a = q( - 1.9, 1.9 ), k = oben ? q( 0.25, 0.6 ) : q( 0.25, 1 ), vs = oben ? q( 0.55, 1 ) : Math.cos( a ) * k, vt = oben ? q( - 0.25, 0.25 ) : Math.sin( a ) * k, [ x1, z1 ] = at( s + vs, t + vt ), hoch = oben ? 0.2 : q( 0.8, 2.3 ), y = oben ? lip.y - q( 0, 0.25 ) : pool, dauer = ( hoch + Math.sqrt( hoch * hoch + 2 * 9.8 * ( y - pool ) ) ) / 9.8; A.push( x, y, z, q( 0, 9 ) ); V.push( x1 - x, hoch, z1 - z, dauer ); }
+		g.setAttribute( 'aA', new THREE.InstancedBufferAttribute( new Float32Array( A ), 4 ) ); g.setAttribute( 'aV', new THREE.InstancedBufferAttribute( new Float32Array( V ), 4 ) );
+		const a = attribute( 'aA', 'vec4' ), v = attribute( 'aV', 'vec4' ), lauf = time.div( v.w ).add( a.w ).fract(), T = lauf.mul( v.w ), ort = a.xyz.add( v.xyz.mul( T ) ).sub( vec3( 0, T.mul( T ).mul( 4.9 ), 0 ) ), zug = vec3( v.x, v.y.sub( T.mul( 9.8 ) ), v.z ), blick = normalize( cameraPosition.sub( ort ) ), lang = normalize( zug ), quer = normalize( cross( lang, blick ) ), dicke = a.w.fract().mul( 0.009 ).add( 0.007 );
+		const mat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide } ); mat.positionNode = ort.add( quer.mul( positionGeometry.x.mul( dicke ) ) ).add( lang.mul( positionGeometry.y.mul( dicke.add( zug.length().mul( 0.011 ) ) ) ) );
+		mat.colorNode = vec3( 0.72, 0.78, 0.8 ).mul( licht ); mat.opacityNode = smoothstep( 0.12, 0.5, uv().sub( 0.5 ).length() ).oneMinus().mul( 0.75 );
+		const m = new THREE.Mesh( g, mat ); m.frustumCulled = false; m.renderOrder = 8.5; m.userData.immerNeu = true; const [ cx, cz ] = at( - 4.4, 0 ); g.boundingSphere = new THREE.Sphere( V3( cx, pool + 0.8, cz ), 2.2 ); scene.add( m ); waldpfad.parts.push( m );
+	}
+	// --- Schaum im Becken: quillt an der Aufprallstelle hoch und treibt in Ringen davon
+	{
+		const [ cx, cz ] = at( - 4.25, 0.1 ), g = new THREE.CircleGeometry( 1.25, LOW ? 20 : 36 ).rotateX( - Math.PI / 2 ).translate( cx, pool + 0.016, cz ), mat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false } ), d = uv().sub( 0.5 ).mul( 2 ), r = d.length(), w = atan( d.y, d.x ).div( 6.28319 );
+		const a = NM( w.mul( 3 ), r.mul( 0.5 ).sub( time.mul( 0.16 ) ) ), b = NM( d.x.mul( 0.9 ).add( time.mul( 0.05 ) ), d.y.mul( 0.9 ).sub( time.mul( 0.04 ) ) ), ring = sin( r.mul( 26 ).sub( time.mul( 7 ) ).add( a.mul( 5 ) ) ).mul( 0.5 ).add( 0.5 );
+		mat.colorNode = vec3( 0.66, 0.73, 0.74 ).mul( licht ); mat.opacityNode = smoothstep( 0.42, 0.72, a.mul( 0.5 ).add( b.mul( 0.5 ) ).add( r.oneMinus().mul( 0.55 ) ).sub( 0.18 ) ).mul( smoothstep( 0.45, 1, r ).oneMinus() ).mul( 0.85 ).add( ring.mul( smoothstep( 0.3, 1, r ).oneMinus() ).mul( 0.1 ) );
+		const m = add( new THREE.Mesh( g, mat ) ); m.renderOrder = 7.5;
 	}
 	// --- Gischt: weiche, aufsteigende Wölkchen
-	if ( ! LOW ) {
-		const mat = new THREE.SpriteNodeMaterial( { transparent: true, depthWrite: false } ), d = uv().sub( 0.5 ), n = natur ? texture( natur.wave, uv().mul( 0.3 ).add( vec2( time.mul( 0.03 ), time.mul( - 0.07 ) ) ) ).z : float( 0.5 );
-		mat.colorNode = vec3( 0.62, 0.68, 0.7 ).mul( U.ambient ); mat.opacityNode = pow( smoothstep( 0, 0.5, d.length() ).oneMinus(), 1.6 ).mul( smoothstep( 0.25, 0.8, n ) ).mul( 0.3 );
-		for ( const [ s, t, y, w ] of [ [ - 4.25, - 0.2, 0.18, 1.1 ], [ - 4.1, 0.4, 0.14, 1.2 ], [ - 3.8, 0.1, 0.3, 1.6 ] ] ) { const m = new THREE.Sprite( mat ), [ x, z ] = at( s, t ); m.position.set( x, pool + y, z ); m.scale.set( w, w * 0.6, 1 ); m.renderOrder = 9; scene.add( m ); }
+	if ( ! LOW ) for ( const [ s, t, y, w, ph ] of [ [ - 4.35, - 0.25, 0.2, 1, 0 ], [ - 4.2, 0.45, 0.18, 1.1, 2.1 ], [ - 3.95, 0.1, 0.32, 1.5, 4 ], [ - 4.5, 0.1, 0.5, 1.2, 5.2 ] ] ) {
+		const mat = new THREE.SpriteNodeMaterial( { transparent: true, depthWrite: false } ), d = uv().sub( 0.5 ), n = natur ? texture( natur.wave, uv().mul( 0.3 ).add( vec2( time.mul( 0.03 ).add( ph ), time.mul( - 0.09 ) ) ) ).z : float( 0.5 );
+		mat.colorNode = vec3( 0.62, 0.68, 0.7 ).mul( licht ); mat.opacityNode = pow( smoothstep( 0, 0.5, d.length() ).oneMinus(), 1.5 ).mul( smoothstep( 0.25, 0.8, n ) ).mul( 0.34 );
+		const m = new THREE.Sprite( mat ), [ x, z ] = at( s, t ); m.position.set( x, pool + y, z ); m.scale.set( w, w * 0.75, 1 ); m.renderOrder = 9; scene.add( m );
 	}
 	// --- Brücke: zwei Stämme, Bohlen quer, Geländer aus Rundholz
 	{
