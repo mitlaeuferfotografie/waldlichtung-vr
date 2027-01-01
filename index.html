@@ -263,7 +263,7 @@ import {
 	positionLocal, normalLocal, tangentLocal, sqrt, floor, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
 	atan, asin, cross, step, min, hash, instanceIndex, pass, mrt, output, velocity, renderOutput, texture, screenUV,
 	normalViewGeometry, positionGeometry, normalGeometry, transformNormalToView, varying, select, positionView, fog, reference,
-	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix, specularColor, specularColorBlended, specularF90, context, sign, uniformArray, modelViewProjection
+	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix, specularColor, specularColorBlended, specularF90, context, sign, uniformArray, modelViewProjection, BRDF_GGX, BRDF_Lambert, F_Schlick, diffuseContribution, roughness, positionViewDirection, normalView
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
@@ -658,12 +658,17 @@ function wetted( mat, darken, gloss, where = float( 1 ), film = null ) { // film
 // Rauschmuster. Auf schwachen Geräten aus einem vorberechneten Bild (gleiche Rechenvorschrift, wiederholt sich erst nach
 // 64 Zellen): ein Blick ins Bild statt Dutzender Rechenschritte je Bildpunkt, und in der Ferne flimmert es nicht.
 const noiseMap = LITE && ( () => {
-	const N = 64, S = 1024, r = mulberry32( 99 ), G = Uint8Array.from( { length: N * N }, () => r() * 8 ), D = new Uint8Array( S * S * 4 );
+	const N = 64, S = 1024, r = mulberry32( 99 ), G = Uint8Array.from( { length: N * N }, () => r() * 8 ), D = new Uint8Array( S * S * 4 ), E = new Float32Array( S * S );
 	const grad = ( i, j, x, y ) => { const h = G[ ( j % N ) * N + i % N ], u = h < 4 ? x : y, v = 2 * ( h < 4 ? y : x ); return ( h & 1 ? - u : u ) + ( h & 2 ? - v : v ); }, f = t => t * t * t * ( t * ( t * 6 - 15 ) + 10 );
 	for ( let b = 0; b < S; b ++ ) for ( let a = 0; a < S; a ++ ) {
 		const X = a * N / S, Y = b * N / S, i = Math.floor( X ), j = Math.floor( Y ), x = X - i, y = Y - j, u = f( x ), v = f( y );
 		const n = 0.6616 * ( ( 1 - v ) * ( ( 1 - u ) * grad( i, j, x, y ) + u * grad( i + 1, j, x - 1, y ) ) + v * ( ( 1 - u ) * grad( i, j + 1, x, y - 1 ) + u * grad( i + 1, j + 1, x - 1, y - 1 ) ) );
-		D.fill( Math.max( 0, Math.min( 255, Math.round( n * 127.5 + 127.5 ) ) ), ( b * S + a ) * 4, ( b * S + a ) * 4 + 4 );
+		E[ b * S + a ] = n;
+	}
+	// Grün: vier Lagen übereinander, Blau: feine Streu. So genügt ein Blick, wo sonst vier bzw. zwei nötig wären
+	const at = ( a, b, k ) => E[ ( b * k % S ) * S + a * k % S ], byte = v => Math.max( 0, Math.min( 255, Math.round( v * 127.5 + 127.5 ) ) );
+	for ( let b = 0, i = 0; b < S; b ++ ) for ( let a = 0; a < S; a ++, i += 4 ) {
+		D[ i ] = D[ i + 3 ] = byte( at( a, b, 1 ) ); D[ i + 1 ] = byte( ( at( a, b, 1 ) + at( a, b, 2 ) * 0.5 + at( a, b, 4 ) * 0.25 + at( a, b, 8 ) * 0.125 ) / 1.5 ); D[ i + 2 ] = byte( at( a, b, 1 ) * 0.55 + at( a, b, 3 ) * 0.45 );
 	}
 	const t = new THREE.DataTexture( D, S, S ); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 2; t.needsUpdate = true;
 	return t;
@@ -671,7 +676,7 @@ const noiseMap = LITE && ( () => {
 const noise2 = p => LITE ? texture( noiseMap, p.add( 0.5 ).div( 64 ) ).r.mul( 2 ).sub( 1 ) : mx_noise_float( p );
 const noise3 = p => LITE ? noise2( vec2( p.x.add( p.z.mul( 0.62 ) ), p.y.add( p.z.mul( 0.41 ) ) ) ).add( noise2( vec2( p.z.sub( p.x.mul( 0.55 ) ).add( 17.3 ), p.y.sub( p.x.mul( 0.47 ) ).add( 5.1 ) ) ) ).mul( 0.68 ) : mx_noise_float( p );
 const fractal = ( noise, p, n ) => { let sum = noise( p ); for ( let i = 1; i < n; i ++ ) sum = sum.add( noise( p.mul( 2 ** i ) ).mul( 0.5 ** i ) ); return sum; };
-const fractal2 = ( p, n ) => LITE ? fractal( noise2, p, n ) : mx_fractal_noise_float( p, n ), fractal3 = ( p, n ) => LITE ? fractal( noise3, p, n ) : mx_fractal_noise_float( p, n );
+const fractal2 = ( p, n ) => LITE ? texture( noiseMap, p.add( 0.5 ).div( 64 ) ).g.mul( 3 ).sub( 1.5 ) : mx_fractal_noise_float( p, n ), fractal3 = ( p, n ) => LITE ? fractal( noise3, p, n ) : mx_fractal_noise_float( p, n );
 const SNOW = vec3( 0.62, 0.67, 0.76 );
 const snowLump = p => sin( p.x.mul( 2.9 ).add( sin( p.z.mul( 2.1 ) ).mul( 1.8 ) ) ).mul( sin( p.z.mul( 3.7 ).add( sin( p.x.mul( 1.7 ) ).mul( 1.6 ) ) ) );
 function snowed( mat, amount = 1, lo = 0.4, hi = 0.75 ) {
@@ -715,6 +720,7 @@ const rundbild = async ( name, color, aniso, both = false ) => { // vorab gerech
 const sternLader = rundbild( LOW ? 'sterne_klein' : 'sterne', false, 1 );
 const bergLader = Promise.all( [ 'berge', 'berge_n' ].map( ( name, i ) => rundbild( name + ( LOW ? '_klein' : '' ), ! i, LOW ? 2 : 4 ) ) );
 const gipfelLader = Promise.all( [ 'gipfel', 'gipfel_n', 'gipfel_fels' ].map( ( name, i ) => rundbild( name + ( LITE && i < 2 ? '_klein' : '' ), ! i, LITE ? 2 : 6, i === 2 ) ) );
+const netzLader = Promise.all( [ 'berge', 'gipfel' ].map( n => fetch( `natur/${ n }.bin` ).then( r => r.ok ? r.arrayBuffer() : Promise.reject( new Error( n + '.bin' ) ) ) ) ); // Form der Berge, mit den Bildern zusammen vorab gerechnet
 const talwaldLader = new THREE.TextureLoader().loadAsync( `natur/talwald${ LITE ? '_klein' : '' }.webp` ).then( t => { t.flipY = false; t.anisotropy = LITE ? 1 : 4; return t; } ).catch( () => null ); // Baumbilder, siehe werkzeug/talwald
 const natur = ! plainNature ? await ( async () => {
 	const T = new THREE.TextureLoader().setPath( 'natur/' ), G = new GLTFLoader().setPath( 'natur/' );
@@ -803,6 +809,28 @@ const himmel = ( () => {
 	m.vertexNode = Fn( () => { const p = modelViewProjection.toVar(); p.z.assign( p.w ); return p; } )(); // hinter allem anderen
 	m.colorNode = vec4( himmel.at( normalize( positionWorld.sub( cameraPosition ) ) ), 1 );
 	sky.material = m;
+}
+
+// Schlankes Licht für alles Matte. Das Original rechnet für jeden Bildpunkt Umgebungsglanz aus einer Umgebungskarte, die es hier gar
+// nicht gibt (Ergebnis immer null), dazu Korrekturen, die man erst bei Metall sieht, und den Glanz des Lagerfeuers auf Gras und Erde.
+class MattesLicht extends THREE.PhysicalLightingModel {
+	constructor( nass ) { super(); this.nass = nass; }
+	start( builder ) { builder.lightsNode.setupLights( builder, builder.lightsNode.getLightNodes( builder ) ); this.indirect( builder ); }
+	direct( { lightDirection, lightColor, reflectedLight, lightNode } ) {
+		const light = normalView.dot( lightDirection ).clamp().mul( lightColor ).toVar(), body = light.mul( BRDF_Lambert( { diffuseColor: diffuseContribution } ) );
+		if ( lightNode?.light?.isPointLight && ! this.nass ) { reflectedLight.directDiffuse.addAssign( body.mul( 0.95 ) ); return; }
+		const F = F_Schlick( { f0: specularColor, f90: specularF90, dotVH: positionViewDirection.dot( lightDirection.add( positionViewDirection ).normalize() ).clamp() } );
+		reflectedLight.directDiffuse.addAssign( body.mul( F.oneMinus() ) );
+		reflectedLight.directSpecular.addAssign( light.mul( BRDF_GGX( { lightDirection, f0: specularColorBlended, f90: specularF90, roughness } ) ) );
+	}
+	indirect( builder ) {
+		const { irradiance, reflectedLight } = builder.context;
+		reflectedLight.indirectDiffuse.addAssign( irradiance.mul( BRDF_Lambert( { diffuseColor: diffuseContribution } ) ).mul( 0.95 ) );
+	}
+}
+if ( ! query.has( 'altlicht' ) ) {
+	const proto = THREE.MeshStandardNodeMaterial.prototype, full = proto.setupLightingModel;
+	proto.setupLightingModel = function ( builder ) { return this.roughness < 0.6 || this.metalness > 0 || this.metalnessNode ? full.call( this, builder ) : new MattesLicht( !! this.feuerschein ); };
 }
 
 const hemi = new THREE.HemisphereLight( 0xbfd8ff, 0x3a4a22, 0.9 );
@@ -1175,7 +1203,7 @@ await lade( 0.3 );
 	path = max( path, step ).toVar();
 	col = mix( col, vec3( 0.25, 0.19, 0.12 ), path.mul( 0.8 ) );
 	// Streu: feine helle/dunkle Sprenkel, im Wald stärker
-	const litter = noise2( p.mul( 7 ) ).mul( 0.55 ).add( noise2( p.mul( 19 ) ).mul( 0.45 ) );
+	const litter = LITE ? texture( noiseMap, p.mul( 7 ).div( 64 ) ).b.mul( 2 ).sub( 1 ) : noise2( p.mul( 7 ) ).mul( 0.55 ).add( noise2( p.mul( 19 ) ).mul( 0.45 ) );
 	let final = col.mul( n2.mul( 0.2 ).add( mix( float( 0.36 ), float( 0.6 ), inForest ) ) ).mul( litter.mul( inForest.mul( 0.7 ).add( 0.45 ) ).add( 1 ) );
 	{ // Herbst: Laub am Boden, Frühling: frischeres Grün
 		const fallen = smoothstep( 0.02, 0.22, litter ).mul( inForest.mul( 0.45 ).add( 0.45 ) );
@@ -1212,7 +1240,7 @@ await lade( 0.3 );
 		final = mix( final, mix( vec3( 0.05, 0.04, 0.027 ), vec3( 0.15, 0.122, 0.085 ), noise2( vec2( p.x.add( p.y ).mul( 2.1 ), positionWorld.y.mul( 6 ) ) ).mul( 0.5 ).add( 0.5 ) ).mul( litter.mul( 0.4 ).add( 1 ) ), smoothstep( 0.6, 0.85, normalWorldGeometry.y ).oneMinus() ); // steile Böschung: nackte Erde und Steine
 	}
 	if ( weg ) final = mix( mix( final, final.mul( vec3( 0.62, 0.95, 0.5 ) ), smoothstep( 0.02, 0.4, weg.r ).mul( inForest ).mul( 0.75 ) ), vec3( lum( final ) ).mul( vec3( 1.95, 1.62, 1.22 ) ).add( vec3( 0.012, 0.009, 0.006 ) ), step.mul( 0.85 ).mul( wet ? smoothstep( 0.1, 0.5, attribute( 'aShore', 'float' ) ) : 1 ) ).mul( weg.g ); // heller, festgetretener Boden zwischen moosigen Rändern
-	mat.colorNode = final;
+	mat.colorNode = final; mat.feuerschein = true; // bei Regen spiegelt sich das Lagerfeuer im nassen Boden
 	wetted( mat, 0.38, mix( float( 0.72 ), float( 0.34 ), hollow ) );
 	mat.colorNode = mix( mat.colorNode, SNOW.mul( n2.mul( 0.1 ).add( 0.92 ) ).mul( litter.mul( 0.05 ).add( 1 ) ), U.winter.mul( snowOn ).mul( weg ? weg.r.mul( 0.55 ).oneMinus() : 1 ).mul( mix( float( 1 ), smoothstep( - 0.75, - 0.2, litter ), inForest ) ) );
 	if ( ! wet ) { // Pfützen auf dem Pfad spiegeln den Himmel
@@ -2564,7 +2592,25 @@ const campfire = ( () => {
 // ---------------------------------------------------------------------------
 
 const bergBilder = await bergLader;
-const gipfelBilder = await gipfelLader, talwaldBild = await talwaldLader;
+const gipfelBilder = await gipfelLader, talwaldBild = await talwaldLader, bergNetze = await netzLader;
+// Ringnetz aus werkzeug/gipfel/backen.mjs: n Punkte je Ring, sect Stücke, ab Punkt from in der Datei. place( Winkelanteil, Ring samt Verschiebung ) gibt Ort und Bildstelle
+const ringNetz = ( buffer, count, from, n, rings, sect, step, scale, place, flip, seen ) => { // seen: Eckpunkte des Raums, in dem man sich aufhalten kann. Flächen, die allen abgewandt sind, sieht man nie
+	const H = new Int16Array( buffer, 0, count ), V = new Int8Array( buffer, count * 2, count ), SA = n / sect / step, out = [];
+	for ( let s = 0; s < sect; s ++ ) {
+		const P = [], T = [], I = [];
+		for ( let j = 0; j <= rings; j ++ ) for ( let i = 0; i <= SA; i ++ ) {
+			const g = s * n / sect + i * step, k = from + j * n + g % n;
+			place( g / n, j + V[ k ] / 254, H[ k ] / scale, P, T );
+		}
+		const face = ( a, b, c ) => {
+			if ( seen ) { const A = a * 3, B = b * 3, D = c * 3, ux = P[ B ] - P[ A ], uy = P[ B + 1 ] - P[ A + 1 ], uz = P[ B + 2 ] - P[ A + 2 ], vx = P[ D ] - P[ A ], vy = P[ D + 1 ] - P[ A + 1 ], vz = P[ D + 2 ] - P[ A + 2 ], nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; if ( ! seen.some( p => nx * ( p[ 0 ] - P[ A ] ) + ny * ( p[ 1 ] - P[ A + 1 ] ) + nz * ( p[ 2 ] - P[ A + 2 ] ) > 0 ) ) return; }
+			I.push( a, b, c );
+		};
+		for ( let j = 0; j < rings; j ++ ) for ( let i = 0; i < SA; i ++ ) { const q = j * ( SA + 1 ) + i, r = q + SA + 1; if ( flip ) { face( q, r, q + 1 ); face( q + 1, r, r + 1 ); } else { face( q, q + 1, r ); face( q + 1, r + 1, r ); } }
+		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( T, 2 ) ); g.setIndex( I ); out.push( g );
+	}
+	return out;
+};
 const distant = ( () => {
 	const M = THREE.MathUtils, S = M.smoothstep, R0 = 170, R1 = 336, NA = LOW ? 1024 : 2048, NR = LOW ? 160 : 320, rp = mulberry32( 4711 );
 	const perm = new Uint8Array( 512 ); { const p = Array.from( { length: 256 }, ( _, i ) => i ); for ( let i = 255; i > 0; i -- ) { const j = Math.floor( rp() * ( i + 1 ) ); [ p[ i ], p[ j ] ] = [ p[ j ], p[ i ] ]; } for ( let i = 0; i < 512; i ++ ) perm[ i ] = p[ i & 255 ]; }
@@ -2617,17 +2663,10 @@ const distant = ( () => {
 		const rough = mix( float( 1 ), smoothstep( 0.15, 0.85, f ).mul( 1.25 ).add( 0.42 ), U.nah.mul( 0.9 ) );
 		mat.colorNode = lit( rough.mul( mix( texture( colTex ).rgb, vec3( 0.66, 0.7, 0.78 ), smoothstep( - 40, 60, positionWorld.y ).mul( smoothstep( 0.35, 0.75, ny.mul( 0.5 ).add( 0.5 ) ) ).mul( U.winter ).mul( 0.8 ) ) ), vec3( nx, ny, nz ), t.g, 1 );
 	}
-	const SECT = 6, SA = LOW ? 60 : MID ? 84 : 120, SR = LOW ? 20 : 34, meshes = [];
-	for ( let s = 0; s < SECT; s ++ ) { // in Stücken, damit nur die Blickrichtung gezeichnet wird
-		const P = [], T = [], I = [];
-		for ( let j = 0; j <= SR; j ++ ) for ( let i = 0; i <= SA; i ++ ) {
-			const a = ( s + i / SA ) / SECT, v = j / SR, r = R0 + v * ( R1 - R0 );
-			P.push( Math.sin( a * 6.283185 ) * r, at( Math.round( a * NA ), Math.round( v * ( NR - 1 ) ) ), Math.cos( a * 6.283185 ) * r );
-			T.push( a + 0.5 / NA, ( v * ( NR - 1 ) + 0.5 ) / NR );
-			if ( i < SA && j < SR ) { const q = j * ( SA + 1 ) + i; I.push( q, q + 1, q + SA + 1, q + 1, q + SA + 2, q + SA + 1 ); }
-		}
-		const g = new THREE.BufferGeometry();
-		g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( T, 2 ) ); g.setIndex( I );
+	const meshes = [], RN = 40;
+	for ( const g of ringNetz( bergNetze[ 0 ], 960 * ( RN + 1 ), 0, 960, RN, 6, LOW ? 2 : 1, 64, ( a, j, y, P, T ) => { // in Stücken, damit nur die Blickrichtung gezeichnet wird
+		const v = j / RN, r = R0 + v * ( R1 - R0 ); P.push( Math.sin( a * 6.283185 ) * r, y, Math.cos( a * 6.283185 ) * r ); T.push( a + 0.5 / 2048, ( v * 319 + 0.5 ) / 320 );
+	} ) ) {
 		const m = new THREE.Mesh( g, mat );
 		m.material.side = THREE.DoubleSide; m.renderOrder = 9; // nach Bäumen und Boden, vor dem Himmel
 		scene.add( m ); meshes.push( m );
@@ -2769,7 +2808,7 @@ const gipfel = ( () => {
 
 	// --- Rundumbild: je Zeile ein Ring, nach außen immer weiter auseinander. Farbe; R,B = Neigung, G = Mulden-Schatten (unter 0.2: Wasser).
 	//   Vorab gerechnet mit werkzeug/gipfel/backen.mjs, dort neu erzeugen, wenn sich das Gelände ändert
-	const D0 = 6, D1 = 3900, LOGD = Math.log( D1 / D0 ), vOf = d => Math.log( Math.max( d, D0 ) / D0 ) / LOGD, [ colTex, norTex, stein ] = gipfelBilder;
+	const D0 = 6, D1 = 3900, LOGD = Math.log( D1 / D0 ), vOf = d => Math.pow( Math.log( Math.max( d, D0 ) / D0 ) / LOGD, 2.2 ), [ colTex, norTex, stein ] = gipfelBilder;
 	const woodAt = ( x, z, y, ny, d, n1, n2 ) => { // wie dicht dort Wald steht, 0–1
 		const far = S( d, 480, 1100 ), line = 80 + 85 * far, r = Math.hypot( x, z );
 		return S( ny + n2 * 0.12, 0.3, 0.42 ) * ( 1 - S( y + n1 * 26 + n2 * 14, line, line + 22 ) ) * S( r, 15, 19 + 3 * n2 ) * ( r < 260 ? 1 : 1 - S( noise( x / 130 + 2, z / 130 ), 0.12, 0.25 ) ) * S( lakeAt( x, z ), 1.04, 1.12 );
@@ -2820,11 +2859,10 @@ const gipfel = ( () => {
 		let a = mix( c.rgb, vec3( 0.15, 0.19, 0.045 ), open ).mul( n1.mul( 0.3 ).add( n2.mul( 0.42 ) ).mul( near ).add( 1 ) );
 		const tone = lum( c.rgb ), green = smoothstep( 0.1, 0.3, tone ).oneMinus();
 		const kluft = texture( stein, N0.x.abs().greaterThan( N0.z.abs() ).select( p.zy, p.xy ).div( 37 ) ), grain = kluft.b, bare = smoothstep( 0.86, 0.62, N0.y ).mul( near ).mul( green.oneMinus() ); // Klüfte und Bänder im Fels, je steiler, desto deutlicher
-		a = a.mul( mix( float( 1 ), grain.mul( 1.5 ).add( 0.3 ), smoothstep( 0.92, 0.6, N0.y ).mul( smoothstep( 500, 2600, d ).oneMinus().mul( 0.8 ).add( 0.2 ) ) ) );
+		const firn = smoothstep( 0.4, 0.56, tone.add( grain.sub( 0.5 ).mul( 0.3 ) ) ).mul( smoothstep( 110, 220, d ) ); // Schneekanten scharf nachgezogen, das Bild selbst ist dort grob
+		a = mix( a, mix( min( a, vec3( 0.27, 0.258, 0.24 ) ), vec3( 0.8, 0.845, 0.91 ), firn ), smoothstep( 0.2, 0.3, tone ).mul( smoothstep( 110, 220, d ) ) );
+		a = a.mul( mix( float( 1 ), grain.mul( 1.5 ).add( 0.3 ), firn.oneMinus().mul( smoothstep( 0.92, 0.6, N0.y ) ).mul( smoothstep( 500, 2600, d ).oneMinus().mul( 0.8 ).add( 0.2 ) ) ) );
 		a = mix( a, vec3( 0.245, 0.24, 0.23 ).mul( grain.mul( 1.45 ).add( 0.2 ) ).mul( n2.mul( 0.25 ).add( 1 ) ), bare.mul( 0.7 ) ); // nahe Wände: klarer Fels statt verwaschener Farbe
-		const gross = texture( stein, N0.x.abs().greaterThan( N0.z.abs() ).select( p.zy, p.xy ).add( p.xz.mul( 0.2 ) ).div( 290 ) ), korn = mix( gross.b, kluft.b, near.mul( 0.6 ) ), fern = smoothstep( 0.17, 0.3, tone ); // große Felsrippen, die auch von weitem zu sehen sind
-		const weiss = smoothstep( - 0.05, 0.07, tone.sub( 0.47 ).clamp( - 0.4, 0.1 ).add( korn.sub( 0.56 ).mul( 1.1 ) ).add( N0.y.sub( 0.52 ).mul( 1.1 ) ) ); // Schnee bleibt in Rinnen und auf Bändern liegen, steile Rippen sind frei
-		a = mix( a, mix( vec3( 0.165, 0.157, 0.15 ).mul( korn.mul( 1.7 ).add( 0.2 ) ), vec3( 0.72, 0.78, 0.87 ).mul( korn.mul( 0.25 ).add( 0.85 ) ), weiss ), fern.mul( 0.9 ) );
 		const boden = smoothstep( 90, 420, d ).oneMinus().mul( green ), under = dach.at( p.xz ), beam = LITE ? under : dach.at( p.xz.add( U.sunDir.xz.div( max( U.sunDir.y, 0.3 ) ).mul( 4.5 ) ) );
 		if ( natur ) { // Waldboden: aus der Nähe Nadelstreu und Moos statt einer verwaschenen Farbe
 			const s1 = LITE ? float( 0.251 ) : lum( texture( natur.boden, p.xz.div( 3.7 ) ).rgb ), s2 = lum( texture( natur.boden, p.xz.div( LITE ? 15 : 23 ).add( 0.37 ) ).rgb ), g = s1.div( 0.251 ).mul( 0.7 ).add( 0.3 ).mul( pow( s2.div( 0.251 ), 2.2 ) ).clamp( 0.15, 2.6 );
@@ -2832,22 +2870,17 @@ const gipfel = ( () => {
 		}
 		a = mix( a, a.mul( vec3( 1.55, 0.98, 0.6 ) ), U.autumn.mul( green ).mul( n1.mul( 0.5 ).add( 0.55 ) ) );
 		a = mix( a, mix( vec3( 0.3, 0.34, 0.38 ), vec3( 0.68, 0.73, 0.8 ), smoothstep( 0.05, 0.14, tone.add( n2.mul( 0.02 ) ).add( talwaldBild ? boden.mul( 0.1 ) : 0 ) ) ), U.winter.mul( smoothstep( 0.35, 0.72, N0.y ) ) );
-		const N = normalize( N0.add( vec3( n2, 0, n1 ).mul( near.mul( 0.22 ) ) ).add( kluft.xyx.mul( 2 ).sub( 1 ).mul( bare.mul( 0.75 ) ) ).add( gross.xyx.mul( 2 ).sub( 1 ).mul( fern.mul( weiss.mul( 0.5 ).oneMinus() ).mul( 0.8 ) ) ) );
+		const N = normalize( N0.add( vec3( n2, 0, n1 ).mul( near.mul( 0.22 ) ) ).add( kluft.xyx.mul( 2 ).sub( 1 ).mul( bare.mul( 0.75 ) ) ) );
 		let out = lit( a, N, t.g.mul( under.mul( 0.65 ).add( 0.35 ) ), beam.mul( 0.8 ).add( 0.2 ).mul( wolke() ) );
 		const view = normalize( p.sub( cameraPosition ) ), wave = vec3( noise2( p.xz.mul( 0.11 ).add( time.mul( 0.12 ) ) ), 0, noise2( p.xz.mul( 0.13 ).sub( time.mul( 0.1 ) ) ) ).mul( 0.03 ), rN = normalize( vec3( 0, 1, 0 ).add( wave ) ), refl = view.sub( rN.mul( dot( view, rN ).mul( 2 ) ) );
 		const fres = pow( view.y.abs().oneMinus(), 4 ).mul( 0.85 ).add( 0.1 ), lakeC = mix( vec3( 0.012, 0.085, 0.09 ).mul( U.farSky ).mul( 2 ), mix( min( himmel.at( refl ), 0.9 ), mix( U.skyLow, U.skyUp, smoothstep( 0.02, 0.5, refl.y ) ), max( U.night, U.gloom ) ), fres ).add( U.sunColor.mul( pow( max( dot( refl, U.sunDir ), 0 ), 180 ) ).mul( 5 ).mul( U.night.mul( 0.8 ).oneMinus() ) );
 		out = mix( mix( lakeC, vec3( 0.5, 0.56, 0.62 ).mul( U.farSky ), U.winter.mul( 0.7 ) ), out, min( max( smoothstep( 0.12, 0.28, t.g ), smoothstep( 0.985, 0.95, N0.y ) ), pool.oneMinus() ) ); // Wasser ist immer eben: dunkle Felsspalten sind keins
 		out = out.add( vec3( 1, 0.42, 0.1 ).mul( U.fireGlow ).mul( p.xz.sub( vec2( FIRE.x, FIRE.z ) ).length().mul( - 0.28 ).exp() ).mul( 0.5 ) ); // das Lagerfeuer unten
 		mat.colorNode = air( out );
-		const SECT = 8, SA = LOW ? 34 : LITE ? 54 : MID ? 84 : 110, SR = LOW ? 96 : LITE ? 130 : MID ? 190 : 230, D = 43;
-		for ( let s = 0; s < SECT; s ++ ) {
-			const P = [], T = [], I = [];
-			for ( let j = 0; j <= SR; j ++ ) for ( let i = 0; i <= SA; i ++ ) {
-				const a = ( s + i / SA ) / SECT * Math.PI * 2, d = D * Math.pow( D1 / D, j / SR ), x = C.x + Math.sin( a ) * d, z = C.z + Math.cos( a ) * d;
-				P.push( x, high( x, z ) - ( j ? 0 : 1.5 ), z ); T.push( a / Math.PI / 2, vOf( d ) );
-				if ( i < SA && j < SR ) { const q = j * ( SA + 1 ) + i; I.push( q, q + SA + 1, q + 1, q + 1, q + SA + 1, q + SA + 2 ); }
-			}
-			const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( T, 2 ) ); g.setIndex( I );
+		const N1 = 576, K1 = 74, N2 = 1152, K2 = 64, MID_D = 600, total = N1 * ( K1 + 1 ) + N2 * ( K2 + 1 ); // außen doppelt so fein: dort stehen die Zacken vor dem Himmel
+		const ring = ( d0, d1, n ) => ( a, j, y, P, T ) => { const d = d0 * Math.pow( d1 / d0, j / n ); P.push( C.x + Math.sin( a * 6.283185 ) * d, y - ( d < 43.01 ? 1.5 : 0 ), C.z + Math.cos( a * 6.283185 ) * d ); T.push( a, vOf( d ) ); };
+		const seen = [ [ C.x, C.z, C.y + 12 ], [ 0, 0, 60 ] ].flatMap( ( [ x, z, y ] ) => [ - 70, 70 ].flatMap( a => [ - 70, 70 ].flatMap( b => [ [ x + a, y, z + b ], [ x + a, - 20, z + b ] ] ) ) ); // Gipfel, Seilrutsche und Lichtung samt Umgebung
+		for ( const g of [ ...ringNetz( bergNetze[ 1 ], total, 0, N1, K1, 8, LOW ? 2 : 1, 40, ring( 43, MID_D, K1 ), true, seen ), ...ringNetz( bergNetze[ 1 ], total, N1 * ( K1 + 1 ), N2, K2, 8, LOW ? 2 : 1, 40, ring( MID_D, D1, K2 ), true, seen ) ] ) {
 			const m = new THREE.Mesh( g, mat ); m.renderOrder = 6; group.add( m );
 		}
 	}
@@ -5008,6 +5041,7 @@ function buildPipeline() {
 
 	const mode = settings.aa;
 	const scenePass = mainPass = pass( scene, camera, { samples: mode === 'MSAA 4x' ? 4 : 0 } );
+	scenePass.renderTarget.resolveDepthBuffer = mode === 'TRAA (temporal)' || !! ( settings.godrays && settings.shadows ); // sonst liest niemand die Tiefe: das Kopieren kostete ein Sechstel der Bildzeit
 	let color;
 	if ( mode === 'TRAA (temporal)' ) {
 		scenePass.setMRT( mrt( { output, velocity } ) );
