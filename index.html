@@ -354,9 +354,39 @@ function brookDist( x, z ) { // Abstand zum Ufer des Bachs (innen negativ) und W
 }
 const waterDist = ( x, z ) => Math.min( pondDist( x, z ), brookDist( x, z ).s );
 
+// Waldpfad zur Baumgrenze: beginnt am Wegweiser und steigt in Kehren auf einen Hügel vor dem Berg. Angaben als a = zum Berg hin, c = quer dazu
+const WEG = ( () => {
+	const at = ( a, c ) => [ - 0.719 * a + 0.695 * c, 0.695 * a + 0.719 * c ], of = ( x, z ) => [ - 0.719 * x + 0.695 * z, 0.695 * x + 0.719 * z ];
+	const curve = new THREE.CatmullRomCurve3( [ [ 8.5, 3.8 ], [ 13, 1.5 ], [ 20, - 2 ], [ 28, - 1 ], [ 35, 7 ], [ 41, 16 ], [ 48, 18 ], [ 54, 10 ], [ 57, - 2 ], [ 61, - 13 ], [ 68, - 19 ], [ 76, - 15 ], [ 80, - 4 ], [ 84, 8 ], [ 91, 12 ], [ 98, 7 ], [ 103, 0 ] ].map( p => { const [ x, z ] = at( ...p ); return new THREE.Vector3( x, 0, z ); } ) );
+	const len = curve.getLength(), pts = curve.getSpacedPoints( Math.round( len / 0.4 ) ), top = { a: 104, c: 0 }; [ top.x, top.z ] = at( 104, 0 );
+	// Karte der Umgebung: Abstand zum Weg und Schatten unter den Bäumen, für den Boden-Shader und für alles, was am Weg wächst
+	const C = 0.22, x0 = Math.min( ...pts.map( p => p.x ) ) - 9, z0 = Math.min( ...pts.map( p => p.z ) ) - 9, W = Math.ceil( ( Math.max( ...pts.map( p => p.x ) ) + 9 - x0 ) / C ), H = Math.ceil( ( Math.max( ...pts.map( p => p.z ) ) + 9 - z0 ) / C );
+	const far = new Float32Array( W * H ).fill( 9 ), dark = new Float32Array( W * H ).fill( 1 ), data = new Uint8Array( W * H * 4 ), tex = new THREE.DataTexture( data, W, H );
+	tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4;
+	const stamp = ( x, z, r, fn ) => {
+		for ( let j = Math.max( 0, Math.ceil( ( z - r - z0 ) / C - 0.5 ) ); j < H && ( j + 0.5 ) * C + z0 < z + r; j ++ ) for ( let i = Math.max( 0, Math.ceil( ( x - r - x0 ) / C - 0.5 ) ); i < W && ( i + 0.5 ) * C + x0 < x + r; i ++ ) { const d = Math.hypot( ( i + 0.5 ) * C + x0 - x, ( j + 0.5 ) * C + z0 - z ); if ( d < r ) fn( j * W + i, d ); }
+	};
+	for ( const p of pts ) stamp( p.x, p.z, 4.6, ( k, d ) => { if ( d < far[ k ] ) far[ k ] = d; } );
+	stamp( top.x, top.z, 5, ( k, d ) => { far[ k ] = Math.min( far[ k ], Math.max( 0, d - 1.3 ) ); } ); // ausgetretener Platz oben
+	const dist = ( x, z ) => { const i = Math.floor( ( x - x0 ) / C ), j = Math.floor( ( z - z0 ) / C ); return i < 0 || j < 0 || i >= W || j >= H ? 9 : far[ j * W + i ]; };
+	const S = THREE.MathUtils.smoothstep;
+	const side = ( i, o ) => { const a = pts[ Math.min( i, pts.length - 2 ) ], b = pts[ Math.min( i, pts.length - 2 ) + 1 ], l = Math.hypot( b.x - a.x, b.z - a.z ); return [ a.x - ( b.z - a.z ) / l * o, a.z + ( b.x - a.x ) / l * o ]; }; // o = Meter rechts vom Weg, bergauf gesehen
+	// Plätze, die frei von Bäumen, Felsen und Farn bleiben: Wegweiser, Kugelbahn, Klangstationen ( x, z, Radius )
+	const signAt = [ at( 13.1, 3.9 ), at( 99.6, 3.1 ) ], RUN = [ 131, 96 ], SPIEL = [ 58, - 1.9 ], HOLZ = [ 168, - 1.7 ], HARFE = [ 292, 1.9 ], keep = signAt.map( p => [ ...p, 3.4 ] );
+	for ( let i = RUN[ 1 ] - 1; i <= RUN[ 0 ] + 2; i += 3 ) keep.push( [ ...side( i, - 1.8 ), 2.5 ] );
+	for ( const p of [ SPIEL, HOLZ, HARFE ] ) keep.push( [ ...side( ...p ), 2.9 ] );
+	const taken = ( x, z, k = 1 ) => keep.some( p => Math.hypot( p[ 0 ] - x, p[ 1 ] - z ) < p[ 2 ] * k );
+	return { at, of, len, pts, top, dist, tex, side, taken, RUN, SPIEL, HOLZ, HARFE, marks: [], signAt,
+		open: ( x, z ) => { const [ a, c ] = of( x, z ); return Math.hypot( a - 104, c ) < 9.5 || a > 100 && Math.abs( c ) < 8 + 0.45 * ( a - 100 ); }, // Baumgrenze: freier Blick zum Berg
+		rise: ( x, z ) => { const a = - 0.719 * x + 0.695 * z; if ( a < 24 ) return 0; const c = Math.abs( 0.695 * x + 0.719 * z ); return c > 56 ? 0 : 14 * S( a, 24, 102 ) * ( 1 - S( a, 110, 152 ) ) * ( 1 - S( c, 24, 56 ) ); },
+		blob: ( x, z, r, k ) => stamp( x, z, r, ( i, d ) => { dark[ i ] *= 1 - k * ( 1 - ( d / r ) ** 2 ) ** 2; } ),
+		bake() { for ( let i = 0; i < W * H; i ++ ) { const e = i % W < 2 || i % W > W - 3 || i < 2 * W || i >= ( H - 2 ) * W; data[ i * 4 ] = e ? 0 : 255 * Math.max( 0, 1 - far[ i ] / 2.4 ); data[ i * 4 + 1 ] = e ? 255 : 255 * Math.max( 0.45, dark[ i ] ); data[ i * 4 + 2 ] = 255 * ( 1 - S( Math.hypot( ( i % W + 0.5 ) * C + x0 - top.x, ( Math.floor( i / W ) + 0.5 ) * C + z0 - top.z ), 5.5, 12 ) ) * ( e ? 0 : 1 ); data[ i * 4 + 3 ] = 255; } tex.needsUpdate = true; },
+		map: xz => texture( tex, xz.sub( vec2( x0, z0 ) ).div( vec2( W * C, H * C ) ) ) };
+} )();
+
 // Geländehöhe mit ausgehobenem Teich- und Bachbett
 function terrainHeight( x, z ) {
-	const h = naturalHeight( x, z );
+	const h = naturalHeight( x, z ) + WEG.rise( x, z );
 	if ( x < 5 || x > 31 || z < - 12.5 || z > 6 ) return h;
 	const S = THREE.MathUtils.smoothstep, L = THREE.MathUtils.lerp, p = pondDist( x, z ), { s, y } = brookDist( x, z );
 	const hp = p > 1.3 ? h : L( p < 0 ? POND.level - 0.75 * ( 1 - Math.exp( p / 0.9 ) ) : POND.level + 0.12 * p, h, S( p, 0.05, 1.3 ) );
@@ -385,7 +415,16 @@ const quests = ( () => {
 		[ 'lichtung', 'atem', 'Eine Minute mitatmen', 'Die Atemübung im Menü starten' ],
 		[ 'lichtung', 'reh', 'Ein Reh entdecken', 'Es kommt ab und zu an den Waldrand' ],
 		[ 'lichtung', 'gast', 'Besuch bekommen', 'Ganz still sitzen, bis ein kleines Tier auf dir landet' ],
-		[ 'gipfel', 'oben', 'Auf den Gipfel kommen', 'Im Menü auf „Zum Gipfel“' ],
+		[ 'weg', 'weiser', 'Den Wegweiser finden', 'Am Waldrand, dort wo der Berg über den Bäumen steht' ],
+		[ 'weg', 'zeichen', 'Vier rot-weiß-roten Zeichen folgen', 'Sie sind an die Stämme neben dem Pfad gemalt', 4 ],
+		[ 'weg', 'mann', 'Drei Steinmännchen entdecken', 'Kleine Steintürme am Wegrand', 3 ],
+		[ 'weg', 'kugel', 'Eine Holzkugel ins Ziel rollen lassen', 'An der Kugelbahn neben den Holzstufen' ],
+		[ 'weg', 'klang', 'Drei Klangstationen ausprobieren', 'Windspiel, Klanghölzer und Windharfe stehen am Wegrand', 3 ],
+		[ 'weg', 'kunst', 'Zwei Kunstwerke entdecken', 'Oben an der Baumgrenze: eines rahmt den Berg, eines liegt am Boden', 2 ],
+		[ 'weg', 'grenze', 'Zu Fuß bis zur Baumgrenze', 'Immer dem Pfad nach, bis der Wald aufhört' ],
+		[ 'weg', 'rast', 'An der Baumgrenze rasten', 'Auf der Bank sitzen und zur Felswand schauen' ],
+		[ 'weg', 'aufstieg', 'Weiter zum Gipfel steigen', 'Am oberen Wegweiser' ],
+		[ 'gipfel', 'oben', 'Auf den Gipfel kommen', 'Über den Waldpfad oder im Menü auf „Zum Gipfel“' ],
 		[ 'gipfel', 'kreuz', 'Am Gipfelkreuz stehen', 'Ein paar Schritte hinauf auf den Hügel' ],
 		[ 'gipfel', 'bank', 'Auf der Gipfelbank ausruhen', 'Hinsetzen und ins Tal schauen' ],
 		[ 'gipfel', 'dohlen', 'Den Dohlen beim Segeln zusehen', 'Tagsüber kreisen sie vor der Kante' ],
@@ -399,12 +438,12 @@ const quests = ( () => {
 		[ 'himmel', 'schnuppe', 'Eine Sternschnuppe sehen', 'In klaren Nächten, mit etwas Geduld' ],
 		[ 'himmel', 'jahr', 'Alle vier Jahreszeiten erleben', 'Sie lassen sich im Menü wechseln', 4 ],
 	].map( ( [ area, key, name, hint, n = 1 ] ) => ( { area, key, name, hint, n } ) );
-	const AREAS = { lichtung: 'Auf der Lichtung', gipfel: 'Auf dem Gipfel', himmel: 'Himmel & Jahreszeiten' }, KEY = 'waldlichtung-quests';
+	const AREAS = { lichtung: 'Auf der Lichtung', weg: 'Auf dem Waldpfad', gipfel: 'Auf dem Gipfel', himmel: 'Himmel & Jahreszeiten' }, KEY = 'waldlichtung-quests';
 	let st = { seen: {}, tell: true };
 	try { const s = JSON.parse( localStorage.getItem( KEY ) ); if ( s && s.seen ) st = { seen: s.seen, tell: s.tell !== false }; } catch {}
 	const save = () => { try { localStorage.setItem( KEY, JSON.stringify( st ) ); } catch {} };
 	const count = q => Math.min( q.n, st.seen[ q.key ]?.length ?? 0 ), done = q => count( q ) >= q.n;
-	const api = { LIST, AREAS, count, done, notice: null, changed: null, last: null,
+	const api = { LIST, AREAS, get here() { return place.now === 'lichtung' && Math.hypot( U.eye.value.x, U.eye.value.z ) > 22 ? 'weg' : place.now; }, count, done, notice: null, changed: null, last: null,
 		get tell() { return st.tell; }, set tell( v ) { st.tell = v; save(); },
 		open: key => ! done( LIST.find( q => q.key === key ) ),
 		total: () => LIST.filter( done ).length,
@@ -810,6 +849,21 @@ const eye = { base: 1, day: 1, k: 0, gain: () => 1 + 0.16 * eye.k * eye.day * ( 
 		eye.k += ( want - eye.k ) * ( 1 - Math.exp( - dt / 1.2 ) );
 		renderer.toneMappingExposure = eye.base * eye.gain();
 	} };
+// Mitte der Schattenkarte: auf der Lichtung fest, auf dem Waldpfad wandert sie mit – in ganzen Bildpunkten der Karte, damit nichts flimmert
+const shade = ( () => {
+	const at = new THREE.Vector3(), out = new THREE.Vector3(), x = new THREE.Vector3(), y = new THREE.Vector3();
+	return { follow( p ) {
+		if ( place.now !== 'lichtung' ) return;
+		const home = Math.hypot( p.x, p.z ) < 20, d = Math.hypot( p.x - at.x, p.z - at.z );
+		if ( home ? at.lengthSq() === 0 : d < 6 || Math.hypot( p.x, p.z ) < 24 && at.lengthSq() === 0 ) return;
+		if ( home ) at.set( 0, 0, 0 ); else at.set( p.x, terrainHeight( p.x, p.z ), p.z );
+		updateSun(); sun.shadow.needsUpdate = true;
+	}, snap( dir ) {
+		if ( at.lengthSq() === 0 ) return out.copy( at );
+		x.set( dir.z, 0, - dir.x ).normalize(); y.crossVectors( dir, x ).normalize(); const t = 80 / sun.shadow.mapSize.x, a = at.dot( x ), b = at.dot( y );
+		return out.copy( at ).addScaledVector( x, Math.round( a / t ) * t - a ).addScaledVector( y, Math.round( b / t ) * t - b );
+	} };
+} )();
 function updateSun() {
 	const elev = params.sunElevation = sunElevationAt( params.time );
 	const az = params.sunAzimuth + ( params.time - 13 ) * 15;
@@ -845,7 +899,7 @@ function updateSun() {
 	sun.intensity *= 1 - 0.9 * wk;
 	sun.color.lerp( _c1.setRGB( 0.75, 0.82, 0.9 ), 0.8 * wk );
 	const up = place.now === 'gipfel', grow = up ? 10 : 1; // am Gipfel reicht der Blick weiter: Himmelskörper hinter die fernsten Berge
-	if ( up ) { sun.target.position.copy( gipfel.C ); sun.position.add( gipfel.C ); } else sun.target.position.set( 0, 0, 0 );
+	if ( up ) { sun.target.position.copy( gipfel.C ); sun.position.add( gipfel.C ); } else { sun.target.position.copy( shade.snap( U.sunDir.value ) ); sun.position.add( sun.target.position ); }
 	U.sunColor.value.copy( sun.color ).multiplyScalar( Math.min( 1, sun.intensity / 1.5 ) );
 
 	// Himmelslicht: tagsüber hellblau, nachts dunkles Blau
@@ -1000,10 +1054,13 @@ await lade( 0.3 );
 	const grassC = mix( vec3( 0.10, 0.20, 0.035 ), vec3( 0.22, 0.32, 0.06 ), n1 );
 	const forestC = mix( vec3( 0.12, 0.085, 0.05 ), vec3( 0.20, 0.17, 0.08 ), n2 ); // Nadelstreu
 	const mossC = vec3( 0.09, 0.16, 0.05 );
-	const inForest = smoothstep( CLEARING * 0.9, CLEARING * 1.6, r.add( n1.mul( 6 ) ) );
+	let weg = null, inForest = smoothstep( CLEARING * 0.9, CLEARING * 1.6, r.add( n1.mul( 6 ) ) );
+	if ( ! wet ) { weg = WEG.map( p ).toVar(); inForest = inForest.mul( weg.b.oneMinus() ); } // an der Baumgrenze wächst wieder Wiese
 	let col = mix( grassC, mix( forestC, mossC, smoothstep( 0.45, 0.7, n1 ) ), inForest );
 	// kleiner Trampelpfad
-	const path = float( 1 ).sub( smoothstep( 0.4, 1.4, p.y.sub( sin( p.x.mul( 0.15 ) ).mul( 3 ) ).abs().add( n2.mul( 0.6 ) ) ) );
+	let path = float( 1 ).sub( smoothstep( 0.4, 1.4, p.y.sub( sin( p.x.mul( 0.15 ) ).mul( 3 ) ).abs().add( n2.mul( 0.6 ) ) ) ).mul( smoothstep( 15, 21, r ).oneMinus() );
+	const step = weg ? smoothstep( 0.5, 0.82, weg.r.add( n2.sub( 0.5 ).mul( 0.3 ) ) ).toVar() : null;
+	if ( ! wet ) { path = max( path, step ).toVar(); }
 	col = mix( col, vec3( 0.25, 0.19, 0.12 ), path.mul( 0.8 ) );
 	// Streu: feine helle/dunkle Sprenkel, im Wald stärker
 	const litter = noise2( p.mul( 7 ) ).mul( 0.55 ).add( noise2( p.mul( 19 ) ).mul( 0.45 ) );
@@ -1041,9 +1098,10 @@ await lade( 0.3 );
 		mat.roughnessNode = mix( float( 0.5 ), float( 0.95 ), smoothstep( 0.0, 0.3, s ) );
 		snowOn = smoothstep( - 0.02, 0.14, s );
 	}
+	if ( weg ) final = mix( mix( final, final.mul( vec3( 0.62, 0.95, 0.5 ) ), smoothstep( 0.02, 0.4, weg.r ).mul( inForest ).mul( 0.75 ) ), vec3( lum( final ) ).mul( vec3( 1.95, 1.62, 1.22 ) ).add( vec3( 0.012, 0.009, 0.006 ) ), step.mul( 0.85 ) ).mul( weg.g ); // heller, festgetretener Boden zwischen moosigen Rändern
 	mat.colorNode = final;
 	wetted( mat, 0.38, mix( float( 0.72 ), float( 0.34 ), hollow ) );
-	mat.colorNode = mix( mat.colorNode, SNOW.mul( n2.mul( 0.1 ).add( 0.92 ) ).mul( litter.mul( 0.05 ).add( 1 ) ), U.winter.mul( snowOn ).mul( mix( float( 1 ), smoothstep( - 0.75, - 0.2, litter ), inForest ) ) );
+	mat.colorNode = mix( mat.colorNode, SNOW.mul( n2.mul( 0.1 ).add( 0.92 ) ).mul( litter.mul( 0.05 ).add( 1 ) ), U.winter.mul( snowOn ).mul( weg ? weg.r.mul( 0.55 ).oneMinus() : 1 ).mul( mix( float( 1 ), smoothstep( - 0.75, - 0.2, litter ), inForest ) ) );
 	if ( ! wet ) { // Pfützen auf dem Pfad spiegeln den Himmel
 		const pud = smoothstep( 0.52, 0.62, noise2( p.mul( 0.8 ).add( 3 ) ).mul( 0.5 ).add( 0.5 ) ).mul( smoothstep( 0.6, 0.95, path ) ).mul( U.wet ), damp = max( pud, hollow.mul( 0.3 ).mul( path.mul( 0.8 ).add( 0.2 ) ).mul( U.wet ) );
 		const fres = pow( normalize( cameraPosition.sub( positionWorld ) ).y.max( 0 ).oneMinus(), 3 ).mul( 0.85 ).add( 0.05 );
@@ -1201,7 +1259,7 @@ const grass = ( () => {
 		const y0 = terrainHeight( x, z ) - 0.02;
 		// höhere und niedrigere Flecken statt gleichmäßigem Rasen
 		const tuft = 0.75 + 0.35 * Math.sin( x * 0.9 + 2 * Math.sin( z * 0.5 ) ) * Math.sin( z * 1.1 + 1.5 * Math.sin( x * 0.6 ) );
-		const h = q( 0.14, 0.46 ) * tuft * ( r > CLEARING ? 0.75 : 1 ) * ( nearFire( x, z, 1.1 + 0.25 * Math.sin( x * 9 ) ) || onBlanket( x, z, 0.04 ) || waterDist( x, z ) < 0.12 + 0.12 * Math.sin( x * 7 + z * 5 ) || onDock( x, z, 0.02 ) || onShelter( x, z, 0.1 ) ? 0 : 1 );
+		const h = q( 0.14, 0.46 ) * tuft * ( r > CLEARING ? 0.75 : 1 ) * ( nearFire( x, z, 1.1 + 0.25 * Math.sin( x * 9 ) ) || onBlanket( x, z, 0.04 ) || waterDist( x, z ) < 0.12 + 0.12 * Math.sin( x * 7 + z * 5 ) || WEG.dist( x, z ) < 0.5 + 0.2 * Math.sin( x * 5 + z * 3 ) || onDock( x, z, 0.02 ) || onShelter( x, z, 0.1 ) ? 0 : 1 );
 		const w = LOW ? q( 0.011, 0.019 ) : LITE ? q( 0.0095, 0.017 ) : MID ? q( 0.008, 0.0155 ) : q( 0.0065, 0.0125 );
 		const rot = r0() * Math.PI * 2, lean = q( 0.1, SEG === 2 ? 0.4 : 0.7 ); // wenige Segmente: weniger Knick
 		const cx = Math.cos( rot ), sz = Math.sin( rot ), rnd = r0(), base = vi;
@@ -1256,7 +1314,7 @@ const grass = ( () => {
 	mat.emissiveNode = tipC.mul( U.sunColor ).mul( back.mul( h ).mul( U.translucency ) );
 
 	const tiles = addTiles( geo, mat, R, TILES, 0.6, m => { m.receiveShadow = true; } );
-	return { tiles, set castShadow( v ) { for ( const m of tiles ) m.castShadow = v; }, set visible( v ) { for ( const m of tiles ) m.visible = v; } };
+	return { mat, tiles, set castShadow( v ) { for ( const m of tiles ) m.castShadow = v; }, set visible( v ) { for ( const m of tiles ) m.visible = v; } };
 } )();
 
 // ---------------------------------------------------------------------------
@@ -1567,11 +1625,11 @@ const forest = ( () => {
 		for ( const o of meshes ) { o.geometry.computeBoundingBox(); box.union( o.geometry.boundingBox ); }
 		const cy = ( box.min.y + box.max.y ) / 2, rad = Math.hypot( Math.max( - box.min.x, box.max.x ), Math.max( - box.min.z, box.max.z ), ( box.max.y - box.min.y ) / 2 );
 		const n = list.length, s = {
-			key, n, shown: n, meshes, order: Array.from( { length: n }, ( _, i ) => i ), vis: new Uint8Array( n ).fill( 1 ), d: new Float32Array( n ),
+			key, n, shown: n, meshes, order: Array.from( { length: n }, ( _, i ) => i ), lod: list.some( t => t.lod ) ? Int8Array.from( list, t => t.lod ?? 0 ) : null, off: new Uint8Array( n ), offs: 0, vis: new Uint8Array( n ).fill( 1 ), d: new Float32Array( n ),
 			ball: Float32Array.from( list.flatMap( t => [ t.x, t.y + cy * t.s, t.z, rad * t.s + 1 ] ) ), // 1 m Luft für den Wind
 			parts: [ [ tree, 4 ], [ rnd, 1 ], [ meshes[ 0 ].instanceMatrix, 16 ] ].map( ( [ a, w ] ) => ( { a, w, src: a.array.slice() } ) )
 		};
-		for ( const o of meshes ) o.onBeforeRender = ( r, sc, cam ) => { o.count = cam.isOrthographicCamera || cam.layers.mask === 32 ? s.n : s.shown; }; // Sonne = Schattenkarte
+		for ( const o of meshes ) o.onBeforeRender = ( r, sc, cam ) => { o.count = cam.isOrthographicCamera || cam.layers.mask === 32 ? s.n - s.offs : s.shown; }; // Sonne = Schattenkarte
 		sorts.push( s );
 	}
 	function update( cams, all = false ) {
@@ -1587,6 +1645,14 @@ const forest = ( () => {
 		for ( const s of sorts ) {
 			let changed = moved, shown = 0;
 			const b = s.ball;
+			if ( s.lod ) { // Bäume am Waldpfad: bis 30 m fein, dahinter grob; die der Lichtung bis 55 m
+				s.offs = 0;
+				for ( let i = 0; i < s.n; i ++ ) if ( s.lod[ i ] ) {
+					const near = ( b[ i * 4 ] - eye.x ) ** 2 + ( b[ i * 4 + 2 ] - eye.z ) ** 2 < ( ( s.lod[ i ] > 0 ) === ! s.off[ i ] ? 1024 : 841 ) * ( s.lod[ i ] * s.lod[ i ] > 1 ? 3.4 : 1 ), o = near === s.lod[ i ] > 0 ? 0 : 1;
+					if ( o !== s.off[ i ] ) { s.off[ i ] = o; changed = true; }
+					s.offs += o;
+				}
+			}
 			for ( let i = 0; i < s.n; i ++ ) {
 				const x = b[ i * 4 ], y = b[ i * 4 + 1 ], z = b[ i * 4 + 2 ], r = b[ i * 4 + 3 ];
 				let v = all ? 1 : 0;
@@ -1594,12 +1660,13 @@ const forest = ( () => {
 					v = 1;
 					for ( const p of eyes[ c ] ) if ( p.normal.x * x + p.normal.y * y + p.normal.z * z + p.constant < - r ) { v = 0; break; }
 				}
+				if ( s.off[ i ] ) v = 0;
 				if ( v !== s.vis[ i ] ) { s.vis[ i ] = v; changed = true; }
 				shown += v;
 			}
 			if ( ! changed ) continue;
 			s.shown = shown;
-			for ( let i = 0; i < s.n; i ++ ) s.d[ i ] = ( b[ i * 4 ] - eye.x ) ** 2 + ( b[ i * 4 + 2 ] - eye.z ) ** 2 + ( s.vis[ i ] ? 0 : 1e6 );
+			for ( let i = 0; i < s.n; i ++ ) s.d[ i ] = ( b[ i * 4 ] - eye.x ) ** 2 + ( b[ i * 4 + 2 ] - eye.z ) ** 2 + ( s.vis[ i ] ? 0 : s.off[ i ] ? 2e6 : 1e6 );
 			s.order.sort( ( i, j ) => s.d[ i ] - s.d[ j ] );
 			for ( const { a, w, src } of s.parts ) {
 				for ( let k = 0; k < s.n; k ++ ) for ( let j = 0, q = s.order[ k ] * w; j < w; j ++ ) a.array[ k * w + j ] = src[ q + j ];
@@ -1621,14 +1688,44 @@ const treeSpots = [];
 		const a = tr() * Math.PI * 2, r = CLEARING + 1.5 + Math.pow( tr(), 1.3 ) * 105;
 		const x = Math.cos( a ) * r, z = Math.sin( a ) * r;
 		if ( ! spotFree( x, z, r < 40 ? 3.1 : 4 ) ) continue;
-		const spot = { x, z, wet: waterDist( x, z ) < ( z > - 3 && x < 16 ? 1.8 : 1.15 ) }; // im Bachbett wächst nichts
+		const spot = { x, z, wet: waterDist( x, z ) < ( z > - 3 && x < 16 ? 1.8 : 1.15 ) || WEG.dist( x, z ) < 1.7 || WEG.open( x, z ) }; // im Bachbett wächst nichts
 		treeSpots.push( spot );
 		const k = tr(), type = k < 0.55 ? 'fichte' : k < 0.86 ? 'laub' : 'birke';
 		const key = `${ type }${ Math.floor( tr() * ( type === 'fichte' ? 3 : 2 ) ) }${ r < NEAR ? 'nah' : 'fern' }`;
 		( kinds[ key ] ??= [] ).push( { x, y: terrainHeight( x, z ) - 0.12, z, s: spot.s = tq( 0.72, 1.3 ), rot: tr() * 6.283, rnd: tr(), wet: spot.wet } );
 		spot.type = type;
+		if ( type === 'fichte' && ( WEG.dist( x, z ) < 1 + 2.5 * spot.s || WEG.taken( x, z, 1.55 ) ) || WEG.taken( x, z ) ) spot.wet = kinds[ key ].at( - 1 ).wet = true; // Äste hängen nicht in den Weg
 	}
 	for ( const list of [ treeSpots, ...Object.values( kinds ) ] ) for ( let i = list.length; i --; ) if ( list[ i ].wet ) list.splice( i, 1 );
+
+	// Waldpfad: zusätzliche Bäume zu beiden Seiten. Am Weg gibt es jeden Baum fein und grob; gezeichnet wird je nach Abstand nur einer
+	{
+		const q0 = mulberry32( 7719 ), put = ( key, t, k = 1 ) => { for ( const [ part, lod ] of [ [ 'nah', k ], [ 'fern', - k ] ] ) ( kinds[ key + part ] ??= [] ).push( { ...t, lod } ); };
+		for ( const key of Object.keys( kinds ) ) if ( key.endsWith( 'fern' ) ) for ( let i = kinds[ key ].length; i --; ) { const t = kinds[ key ][ i ]; if ( ! t.lod && WEG.pts.some( p => ( p.x - t.x ) ** 2 + ( p.z - t.z ) ** 2 < 200 ) ) { kinds[ key ].splice( i, 1 ); put( key.slice( 0, - 4 ), t ); } }
+		// auch die feinen Bäume der Lichtung werden grob, sobald man weit genug oben am Weg steht
+		for ( const key of Object.keys( kinds ) ) if ( /\dnah$/.test( key ) ) { const own = kinds[ key ].filter( t => ! t.lod ); kinds[ key ] = kinds[ key ].filter( t => t.lod ); for ( const t of own ) put( key.slice( 0, - 3 ), t, 2 ); }
+		const grow = ( x, z, type, v, s ) => { treeSpots.push( { x, z, s, type } ); const t = { x, y: terrainHeight( x, z ) - 0.12, z, s, rot: q0() * 6.283, rnd: q0() }; put( type + v, t ); return t; };
+		for ( let m = 1; m <= 8; m ++ ) { // Laubbäume mit freiem Stamm für die Wegzeichen, etwa alle 18 m, mal links, mal rechts
+			const k = Math.round( m / 8.5 * ( WEG.pts.length - 1 ) ), a = WEG.pts[ k ], b = WEG.pts[ k + 1 ], l = Math.hypot( b.x - a.x, b.z - a.z ), o = m % 2 ? 2 : - 2, x = a.x - ( b.z - a.z ) / l * o, z = a.z + ( b.x - a.x ) / l * o;
+			for ( const t of treeSpots ) if ( Math.hypot( t.x - x, t.z - z ) < 2.4 ) t.wet = true;
+			for ( const list of Object.values( kinds ) ) for ( let i = list.length; i --; ) if ( Math.hypot( list[ i ].x - x, list[ i ].z - z ) < 2.4 ) list.splice( i, 1 );
+			for ( let i = treeSpots.length; i --; ) if ( treeSpots[ i ].wet ) treeSpots.splice( i, 1 );
+			WEG.marks.push( { t: grow( x, z, 'laub', m % 2, 0.95 - 0.04 * m ), key: 'laub' + m % 2 + 'nah', back: WEG.pts[ Math.max( 0, k - 14 ) ] } );
+		}
+		for ( let n = 0, tries = 0; n < ( LOW ? 12 : 30 ) && tries < 600; tries ++ ) { // Wald in der Senke vor der Felswand, von oben gesehen
+			const [ x, z ] = WEG.at( 120 + 42 * q0(), - 46 + 92 * q0() ); if ( ! spotFree( x, z, 3.2 ) ) continue;
+			treeSpots.push( { x, z } ); ( kinds[ 'fichte' + n % 3 + 'fern' ] ??= [] ).push( { x, y: terrainHeight( x, z ) - 0.12, z, s: 0.55 + 0.45 * q0(), rot: q0() * 6.283, rnd: q0() } ); n ++;
+		}
+		for ( let n = 0, tries = 0; n < ( LOW ? 45 : LITE ? 75 : 105 ) && tries < 6000; tries ++ ) {
+			const k = Math.floor( q0() * ( WEG.pts.length - 1 ) ), a = WEG.pts[ k ], b = WEG.pts[ k + 1 ], l = Math.hypot( b.x - a.x, b.z - a.z ), o = ( q0() < 0.5 ? - 1 : 1 ) * ( 2 + 11 * q0() ** 1.3 ), x = a.x - ( b.z - a.z ) / l * o, z = a.z + ( b.x - a.x ) / l * o;
+			if ( Math.hypot( x, z ) < 23 || WEG.dist( x, z ) < 1.8 || WEG.open( x, z ) || ! spotFree( x, z, 2.5 ) || WEG.taken( x, z ) ) continue;
+			const up = THREE.MathUtils.smoothstep( WEG.of( x, z )[ 0 ], 50, 100 ), m = q0(), type = m < 0.6 + 0.4 * up ? 'fichte' : m < 0.85 ? 'laub' : 'birke', s = ( 0.72 + 0.55 * q0() ) * ( 1 - 0.42 * up );
+			if ( type === 'fichte' && ( WEG.dist( x, z ) < 1 + 2.5 * s || WEG.taken( x, z, 1.55 ) ) ) continue;
+			grow( x, z, type, Math.floor( q0() * ( type === 'fichte' ? 3 : 2 ) ), s ); n ++;
+		}
+		for ( const t of treeSpots ) { WEG.blob( t.x, t.z, 2.8, 0.25 ); WEG.blob( t.x, t.z, 0.95, 0.5 ); }
+		WEG.bake();
+	}
 
 	for ( const [ side, key, s ] of [ [ 1, 'laubHnah', 0.95 ], [ - 1, 'birkeHnah', 1.15 ] ] ) { // Bäume der Hängematte
 		const x = HAMMOCK.x + Math.sin( HAMMOCK.yaw ) * HAMMOCK.half * side, z = HAMMOCK.z + Math.cos( HAMMOCK.yaw ) * HAMMOCK.half * side;
@@ -1674,6 +1771,16 @@ const treeSpots = [];
 		for ( let i = 0; i < ( n + 1 ) * ( ( key === 'laubHnah' ? ( LOW ? 6 : 10 ) : ( LOW ? 6 : 9 ) ) + 1 ); i ++ ) if ( Math.abs( p.getY( i ) - row ) < 0.01 ) { c.x += p.getX( i ); c.z += p.getZ( i ); count ++; }
 		c.multiplyScalar( s * y / row / count ).applyAxisAngle( V3( 0, 1, 0 ), 2 + side - HAMMOCK.yaw ); // im Koordinatensystem der Hängematte
 		return { x: c.x, z: c.z + side * HAMMOCK.half, r: r + 0.012 };
+	} );
+
+	// Ort und Dicke der leicht gebogenen Stämme in Zeichenhöhe
+	WEG.marks = WEG.marks.map( ( { t: best, key, back } ) => {
+		const g = tpl[ key ][ 1 ].attributes.position, y = 1.5 / best.s, rows = new Map();
+		for ( let i = 0; i < g.count; i ++ ) { const k = g.getY( i ).toFixed( 2 ); if ( k > 4 ) continue; if ( ! rows.has( k ) ) rows.set( k, [] ); rows.get( k ).push( [ g.getX( i ), g.getZ( i ) ] ); }
+		const ring = [ ...rows ].filter( ( [ , l ] ) => l.length > 5 ).map( ( [ k, l ] ) => { const u = l.slice( 1 ), x = u.reduce( ( a, v ) => a + v[ 0 ], 0 ) / u.length, z = u.reduce( ( a, v ) => a + v[ 1 ], 0 ) / u.length; return [ + k, x, z, Math.max( ...u.map( v => Math.hypot( v[ 0 ] - x, v[ 1 ] - z ) ) ) ]; } ).sort( ( a, b ) => a[ 0 ] - b[ 0 ] );
+		const j = Math.max( 1, ring.findIndex( r => r[ 0 ] > y ) ), f = ( y - ring[ j - 1 ][ 0 ] ) / ( ring[ j ][ 0 ] - ring[ j - 1 ][ 0 ] ), [ , cx, cz, r ] = ring[ j ].map( ( v, i ) => ring[ j - 1 ][ i ] + ( v - ring[ j - 1 ][ i ] ) * f ), c = Math.cos( best.rot ), s = Math.sin( best.rot );
+		const x = best.x + ( cx * c + cz * s ) * best.s, z = best.z + ( cz * c - cx * s ) * best.s;
+		return { x, y: best.y + 1.5, z, r: r * best.s, turn: Math.atan2( back.x - x, back.z - z ) };
 	} );
 
 	// von der Lichtung aus nah -> fern: verdeckte Pixel werden früh verworfen
@@ -1896,7 +2003,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 	const b = builder(), rndA = [], fotos = Array.from( { length: 8 }, () => [] );
 	for ( let i = 0; i < ( LOW ? 55 : 170 ); i ++ ) {
 		const a = q0() * 6.283, r = q( CLEARING * 0.93, CLEARING * ( LOW ? 1.7 : 2.4 ) ), x = Math.cos( a ) * r, z = Math.sin( a ) * r;
-		if ( treeSpots.some( t => ( t.x - x ) ** 2 + ( t.z - z ) ** 2 < 0.25 ) || waterDist( x, z ) < 0.3 ) continue;
+		if ( treeSpots.some( t => ( t.x - x ) ** 2 + ( t.z - z ) ** 2 < 0.25 ) || waterDist( x, z ) < 0.3 || WEG.dist( x, z ) < 0.9 ) continue;
 		const y0 = terrainHeight( x, z ) - 0.03, n = LOW ? 6 : 9, rnd = q0(), size = q( 0.55, 1.05 );
 		if ( natur ) {
 			const g = Object.values( natur.farne )[ LOW ? ( i % 2 ) * 3 : i % 4 ].clone().rotateY( rnd * 40 ).scale( size * 2.2, size * 2.3, size * 2.2 ).translate( x, y0, z ), n = g.attributes.position.count, sh = new Float32Array( n );
@@ -1923,6 +2030,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 	const geos = natur ? fotos.map( l => l.length && mergeGeometries( l ) ).filter( Boolean ) : [ b.build() ];
 	if ( ! natur ) geos[ 0 ].setAttribute( 'aRnd', new THREE.Float32BufferAttribute( rndA, 1 ) );
 	const fernMat = foliageMaterial( fernTex, [ 0.03, 0.075, 0.015 ], [ 0.16, 0.30, 0.05 ], [ 0.26, 0.29, 0.06 ], 0.02, false, 0.9, 'farn' );
+	forest.fern = fernMat;
 	for ( const geo of geos ) {
 		const ferns = new THREE.Mesh( geo, fernMat );
 		ferns.receiveShadow = true;
@@ -2279,6 +2387,7 @@ const campfire = ( () => {
 // ---------------------------------------------------------------------------
 
 const bergBilder = await bergLader;
+const gipfelBilder = await gipfelLader;
 const distant = ( () => {
 	const M = THREE.MathUtils, S = M.smoothstep, R0 = 170, R1 = 336, NA = LOW ? 1024 : 2048, NR = LOW ? 160 : 320, rp = mulberry32( 4711 );
 	const perm = new Uint8Array( 512 ); { const p = Array.from( { length: 256 }, ( _, i ) => i ); for ( let i = 255; i > 0; i -- ) { const j = Math.floor( rp() * ( i + 1 ) ); [ p[ i ], p[ j ] ] = [ p[ j ], p[ i ] ]; } for ( let i = 0; i < 512; i ++ ) perm[ i ] = p[ i & 255 ]; }
@@ -2315,17 +2424,21 @@ const distant = ( () => {
 	const [ colTex, norTex ] = bergBilder; // Farbe; R,B = Neigung, G = Mulden-Schatten. Vorab gerechnet: werkzeug/gipfel/backen.mjs
 
 	// --- Licht und Luft: Sonne/Mond, Himmel, Dunst; bei Regen verschwinden die Gipfel in den Wolken
+	U.nah = uniform( 0 ); // 0 auf der Lichtung, 1 an der Baumgrenze: dort steht man dicht davor
 	const lit = ( albedo, N, ao, air ) => {
 		const y = positionWorld.y, high = smoothstep( 85, 165, y );
 		const c = albedo.mul( U.farSun.mul( max( dot( N, U.sunDir ), 0 ) ).mul( ao.mul( 0.5 ).add( 0.5 ) ).add( U.farSky.mul( N.y.mul( 0.35 ).add( 0.65 ) ).mul( ao ) ).add( U.alpen.mul( max( dot( N, U.sunTrue ), 0 ) ).mul( high ) ) );
-		const haze = reference( 'density', 'float', scene.fog ).mul( mix( float( 150 ), float( 40 ), smoothstep( 0, 160, y ) ) ).mul( - air ).exp().oneMinus();
+		const haze = reference( 'density', 'float', scene.fog ).mul( mix( float( 150 ), float( 40 ), smoothstep( 0, 160, y ) ) ).mul( - air ).mul( U.nah.mul( 0.72 ).oneMinus() ).exp().oneMinus();
 		const glow = pow( max( dot( normalize( positionWorld.sub( cameraPosition ) ), U.sunDir ), 0 ), 8 ).mul( U.night.oneMinus() ).mul( 0.28 );
 		return mix( c, mix( U.fogColor, U.sunColor.mul( 0.95 ), glow ).mul( U.farAir ).mul( U.gloom.mul( smoothstep( 20, 110, y ) ).mul( 0.17 ).oneMinus() ), max( haze, U.gloom.mul( smoothstep( 40, 150, y ).mul( 0.22 ).add( 0.78 ) ) ) );
 	};
 	const mat = new THREE.MeshBasicNodeMaterial( { fog: false } );
 	{
 		const t = texture( norTex ), nx = t.r.mul( 2 ).sub( 1 ), nz = t.b.mul( 2 ).sub( 1 ), ny = nx.mul( nx ).add( nz.mul( nz ) ).oneMinus().max( 0.001 ).sqrt();
-		mat.colorNode = lit( mix( texture( colTex ).rgb, vec3( 0.66, 0.7, 0.78 ), smoothstep( - 40, 60, positionWorld.y ).mul( smoothstep( 0.35, 0.75, ny.mul( 0.5 ).add( 0.5 ) ) ).mul( U.winter ).mul( 0.8 ) ), vec3( nx, ny, nz ), t.g, 1 );
+		// Fels aus der Nähe (vom Waldpfad): Schichten und Risse in zwei Größen
+		const p = positionWorld, side = p.xz.length().mul( 0.3 ).add( vec2( p.x.sub( p.z ), 0 ).x ), fels = gipfelBilder[ 2 ], f = texture( fels, vec2( side, p.y ).div( 31 ) ).b.mul( 0.6 ).add( texture( fels, vec2( side, p.y.mul( 0.8 ) ).div( 8.3 ) ).b.mul( 0.4 ) );
+		const rough = mix( float( 1 ), smoothstep( 0.15, 0.85, f ).mul( 1.25 ).add( 0.42 ), U.nah.mul( 0.9 ) );
+		mat.colorNode = lit( rough.mul( mix( texture( colTex ).rgb, vec3( 0.66, 0.7, 0.78 ), smoothstep( - 40, 60, positionWorld.y ).mul( smoothstep( 0.35, 0.75, ny.mul( 0.5 ).add( 0.5 ) ) ).mul( U.winter ).mul( 0.8 ) ) ), vec3( nx, ny, nz ), t.g, 1 );
 	}
 	const SECT = 6, SA = LOW ? 60 : MID ? 84 : 120, SR = LOW ? 20 : 34, meshes = [];
 	for ( let s = 0; s < SECT; s ++ ) { // in Stücken, damit nur die Blickrichtung gezeichnet wird
@@ -2382,13 +2495,32 @@ const distant = ( () => {
 	return { meshes, hut, skyline, height: at, sample, noise };
 } )();
 
+// Verwittertes Holz für Gipfelkreuz, Bänke und Wegweiser. aG = entlang der Faser, quer, quer, Helligkeit
+const balken = ( w, h, l ) => { // Balken mit gebrochenen Kanten und leicht unruhiger Fläche
+	const g = new THREE.BoxGeometry( w, h, l, 3, 3, 3 ), p = g.attributes.position, half = [ w / 2, h / 2, l / 2 ], cut = Math.min( w, h, l ) * 0.09;
+	for ( let i = 0; i < p.count; i ++ ) { const c = [ p.getX( i ), p.getY( i ), p.getZ( i ) ], e = c.map( ( v, k ) => Math.abs( Math.abs( v ) - half[ k ] ) < 1e-5 ); c.forEach( ( v, k ) => { if ( ! e[ k ] ) c[ k ] = Math.sign( v ) * ( half[ k ] - cut * 2.2 ); } ); if ( e.filter( Boolean ).length > 1 ) c.forEach( ( v, k ) => { if ( e[ k ] ) c[ k ] -= Math.sign( v ) * cut; } ); p.setXYZ( i, ...c ); }
+	g.computeVertexNormals(); return g;
+};
+const fasern = ( g, along, tone, off ) => {
+	const p = g.attributes.position, A = new Float32Array( p.count * 4 );
+	for ( let i = 0; i < p.count; i ++ ) { const c = [ p.getX( i ), p.getY( i ), p.getZ( i ) ]; A.set( [ c[ along ] + off, c[ ( along + 1 ) % 3 ] + off, c[ ( along + 2 ) % 3 ], tone ], i * 4 ); }
+	return g.setAttribute( 'aG', new THREE.BufferAttribute( A, 4 ) );
+};
+const grauholz = ( () => {
+	const G = attribute( 'aG', 'vec4' ), mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.88 } );
+	const grain = noise3( vec3( G.x.mul( 1.5 ), G.y.mul( 30 ), G.z.mul( 30 ) ) ).mul( 0.5 ).add( 0.5 ), blot = noise3( G.xyz.mul( vec3( 1.1, 5, 5 ) ) ).mul( 0.5 ).add( 0.5 ), split = smoothstep( 0.66, 0.8, noise3( vec3( G.x.mul( 0.9 ).add( 3 ), G.y.mul( 17 ), G.z.mul( 17 ) ) ).mul( 0.5 ).add( 0.5 ) );
+	mat.colorNode = mix( mix( vec3( 0.13, 0.105, 0.085 ), vec3( 0.4, 0.36, 0.31 ), grain.mul( 0.65 ).add( blot.mul( 0.35 ) ) ), vec3( 0.04, 0.032, 0.026 ), split.mul( 0.8 ) ).mul( G.w );
+	mat.colorNode = mix( mat.colorNode, vec3( 0.5, 0.315, 0.155 ).mul( grain.mul( 0.5 ).add( blot.mul( 0.25 ) ).add( 0.42 ) ).mul( G.w.mul( 0.56 ) ), smoothstep( 1.45, 1.6, G.w ) ); // ab 1,5: frisches, helles Holz
+	wetted( mat, 0.45, 0.4 ); snowed( mat, 1, 0.6, 0.85 );
+	return mat;
+} )();
+
 // ---------------------------------------------------------------------------
 // Gipfel: ein zweiter Ort, auf dem Berg, den man von der Lichtung aus sieht. Die Landschaft ist ein einziges rundes Netz um den
 //   Gipfel, innen fein und nach außen immer gröber: unter den Füßen Fels und Bergwiese, im Tal Wald, Lichtung und See, dahinter
 //   Bergketten bis 4 km. Solange man oben ist, wird die Lichtung nicht gezeichnet (siehe goPlace).
 // ---------------------------------------------------------------------------
 
-const gipfelBilder = await gipfelLader;
 const gipfel = ( () => {
 	const M = THREE.MathUtils, S = M.smoothstep, L = M.lerp, { noise } = distant, q0 = mulberry32( 2087 ), q = ( a, b ) => a + ( b - a ) * q0();
 	const C = V3( - 207.1, 149.5, 199.6 ), AZ = 2.45, F = V3( Math.sin( AZ ), 0, Math.cos( AZ ) ), Q = V3( F.z, 0, - F.x ); // Blick ins Tal, quer dazu
@@ -2596,16 +2728,9 @@ const gipfel = ( () => {
 	// --- Gipfelkreuz und Bank: verwittertes Holz. aG = entlang der Faser, quer, quer, Helligkeit
 	const seat = { y: 0 };
 	{
-		const list = [], yawF = Math.atan2( F.x, F.z ), put = ( g, along, tone, u, v, y, place = o => o ) => {
-			const p = g.attributes.position, A = new Float32Array( p.count * 4 ), off = q( 0, 40 );
-			for ( let i = 0; i < p.count; i ++ ) { const c = [ p.getX( i ), p.getY( i ), p.getZ( i ) ]; A.set( [ c[ along ] + off, c[ ( along + 1 ) % 3 ] + off, c[ ( along + 2 ) % 3 ], tone ], i * 4 ); }
-			g.setAttribute( 'aG', new THREE.BufferAttribute( A, 4 ) );
+		const beam = balken, list = [], yawF = Math.atan2( F.x, F.z ), put = ( g, along, tone, u, v, y, place = o => o ) => {
+			fasern( g, along, tone, q( 0, 40 ) );
 			const [ x, z ] = at2( u, v ); list.push( place( g ).rotateY( yawF ).translate( x, y, z ) );
-		};
-		const beam = ( w, h, l ) => { // Balken mit gebrochenen Kanten und leicht unruhiger Fläche
-			const g = new THREE.BoxGeometry( w, h, l, 3, 3, 3 ), p = g.attributes.position, half = [ w / 2, h / 2, l / 2 ], cut = Math.min( w, h, l ) * 0.09;
-			for ( let i = 0; i < p.count; i ++ ) { const c = [ p.getX( i ), p.getY( i ), p.getZ( i ) ], e = c.map( ( v, k ) => Math.abs( Math.abs( v ) - half[ k ] ) < 1e-5 ); c.forEach( ( v, k ) => { if ( ! e[ k ] ) c[ k ] = Math.sign( v ) * ( half[ k ] - cut * 2.2 ); } ); if ( e.filter( Boolean ).length > 1 ) c.forEach( ( v, k ) => { if ( e[ k ] ) c[ k ] -= Math.sign( v ) * cut; } ); p.setXYZ( i, ...c ); }
-			g.computeVertexNormals(); return g;
 		};
 		const [ cx, cz ] = at2( CROSS.u, CROSS.v ), y0 = high( cx, cz );
 		put( beam( 0.21, 4.5, 0.19 ), 1, 1, CROSS.u, CROSS.v, y0 + 1.75 );
@@ -2623,11 +2748,7 @@ const gipfel = ( () => {
 		blocks.push( [ cx, cz, 0.55 ] ); for ( const s of [ - 0.6, 0, 0.6 ] ) blocks.push( [ ...at2( BENCH.u - 0.1, BENCH.v + s ), 0.5 ] );
 		// Stahlseile halten das Kreuz im Sturm
 		[ [ - 7.0, 1.9 ], [ - 6.8, - 2.2 ], [ - 2.3, - 1.5 ] ].forEach( ( [ u, v ] ) => { const [ x, z ] = at2( u, v ), a = V3( cx, y0 + 2.9, cz ), b = V3( x, high( x, z ) + 0.05, z ), d = b.clone().sub( a ); const g = new THREE.CylinderGeometry( 0.006, 0.006, d.length(), 5, 1, true ).applyQuaternion( new THREE.Quaternion().setFromUnitVectors( V3( 0, 1, 0 ), d.clone().normalize() ) ).translate( ( a.x + b.x ) / 2, ( a.y + b.y ) / 2, ( a.z + b.z ) / 2 ); g.setAttribute( 'aG', new THREE.BufferAttribute( new Float32Array( g.attributes.position.count * 4 ).fill( 0.2 ), 4 ) ); list.push( g ); } );
-		const G = attribute( 'aG', 'vec4' ), mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.88 } );
-		const grain = noise3( vec3( G.x.mul( 1.5 ), G.y.mul( 30 ), G.z.mul( 30 ) ) ).mul( 0.5 ).add( 0.5 ), blot = noise3( G.xyz.mul( vec3( 1.1, 5, 5 ) ) ).mul( 0.5 ).add( 0.5 ), split = smoothstep( 0.66, 0.8, noise3( vec3( G.x.mul( 0.9 ).add( 3 ), G.y.mul( 17 ), G.z.mul( 17 ) ) ).mul( 0.5 ).add( 0.5 ) );
-		mat.colorNode = mix( mix( vec3( 0.13, 0.105, 0.085 ), vec3( 0.4, 0.36, 0.31 ), grain.mul( 0.65 ).add( blot.mul( 0.35 ) ) ), vec3( 0.04, 0.032, 0.026 ), split.mul( 0.8 ) ).mul( G.w );
-		wetted( mat, 0.45, 0.4 ); snowed( mat, 1, 0.6, 0.85 );
-		const m = new THREE.Mesh( mergeGeometries( list ), mat ); m.castShadow = m.receiveShadow = true; group.add( m );
+		const m = new THREE.Mesh( mergeGeometries( list ), grauholz ); m.castShadow = m.receiveShadow = true; group.add( m );
 	}
 
 	// --- Kurzes Berggras und Blumen
@@ -2715,7 +2836,407 @@ const gipfel = ( () => {
 	const spot = { name: 'Gipfelbank', place: 'gipfel', aim: point( BENCH.u, BENCH.v, 0.55 ), exit: point( BENCH.u + 0.85, BENCH.v, 0 ), poses: {
 		sitzen: { eye: point( BENCH.u + 0.02, BENCH.v, 0 ).setY( seat.y + 0.76 ), yaw, pitch: - 0.16 },
 		liegen: { eye: point( 3.4, 2.2, 0.38 ), yaw: yaw + 0.1, pitch: 0.55, lie: true } } };
-	return { LAKE, birds, cross: point( CROSS.u, CROSS.v, 1.5 ), group, C, F, high, hold, spot, seat, yaw, start: point( 3.2, 0.9, 0 ), update, blocks };
+	return { LAKE, Q, birds, cross: point( CROSS.u, CROSS.v, 1.5 ), group, C, F, high, hold, spot, seat, yaw, start: point( 3.2, 0.9, 0 ), update, blocks };
+} )();
+
+// ---------------------------------------------------------------------------
+// Waldpfad (Verlauf und Gelände: WEG): Wegweiser am Lichtungsrand, Wegzeichen an den Stämmen, Steinmännchen, Holzstufen und Farne;
+//   oben an der Baumgrenze eine Bank und der zweite Wegweiser. Bewuchs in Abschnitten, gezeichnet wird nur, was nah ist.
+// ---------------------------------------------------------------------------
+const waldpfad = ( () => {
+	const M = THREE.MathUtils, q0 = mulberry32( 6151 ), q = ( a, b ) => a + ( b - a ) * q0(), N = WEG.pts.length - 1;
+	const along = f => { const i = Math.min( N - 1, Math.max( 0, Math.round( f * N ) ) ), a = WEG.pts[ i ], b = WEG.pts[ i + 1 ], l = Math.hypot( b.x - a.x, b.z - a.z ); return { x: a.x, z: a.z, dx: ( b.x - a.x ) / l, dz: ( b.z - a.z ) / l }; };
+	const beside = ( f, o ) => { const p = along( f ); return [ p.x - p.dz * o, p.z + p.dx * o, p ]; }; // o = Meter rechts vom Weg
+	const spread = ( g, color ) => { const n = g.attributes.position.count, a = new Float32Array( n * 3 ); for ( let i = 0; i < n; i ++ ) a.set( color, i * 3 ); return g.setAttribute( 'color', new THREE.BufferAttribute( a, 3 ) ); };
+	const post = ( list, group = scene ) => { const m = new THREE.Mesh( mergeGeometries( list ), grauholz ); m.castShadow = m.receiveShadow = true; group.add( m ); return m; };
+
+	// --- Wegweiser: Pfosten und Bretter mit Spitze; die Schrift ist dunkel eingebrannt
+	const words = [ [ 'Gipfel', '10 Min' ], [ 'Baumgrenze', '3 Min' ], [ 'Gipfel', '7 Min' ], [ 'Lichtung', '3 Min' ], [ 'Baumgrenze', '5 Min' ] ], RH = 144;
+	const c = Object.assign( document.createElement( 'canvas' ), { width: 1024, height: RH * words.length } ), g2 = c.getContext( '2d' ), tex = new THREE.CanvasTexture( c );
+	tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+	words.forEach( ( [ a, b ], i ) => {
+		const y = i * RH + RH / 2 + 4;
+		g2.fillStyle = '#1d130b'; g2.textBaseline = 'middle'; g2.font = ( a.length > 9 ? '700 92px' : '700 104px' ) + ' "Trebuchet MS", "Noto Sans", system-ui, sans-serif'; g2.textAlign = 'left'; g2.fillText( a, 104, y );
+		g2.font = '700 76px "Trebuchet MS", "Noto Sans", system-ui, sans-serif'; g2.textAlign = 'right'; g2.fillText( b, 916, y + 6 );
+		[ '#a3281c', '#e6ddca', '#a3281c' ].forEach( ( f, k ) => { g2.fillStyle = f; g2.fillRect( 30, y - 40 + k * 24, 46, 24 ); } );
+	} );
+	g2.globalCompositeOperation = 'destination-out'; // verwitterte Stellen
+	for ( let i = 0; i < 2600; i ++ ) { g2.globalAlpha = q( 0.1, 0.6 ); g2.fillRect( q( 0, 1024 ), q( 0, c.height ), q( 4, 46 ), q( 0.8, 2.4 ) ); }
+	const ink = new THREE.MeshStandardNodeMaterial( { map: tex, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: - 2, polygonOffsetUnits: - 2 } );
+	const signs = [];
+	function sign( x, z, y, boards, group ) { // boards: [ Zeile, Richtung x, z ], von oben nach unten
+		const wood = [], text = [], turn = q( 0, 6 );
+		wood.push( fasern( balken( 0.13, 2.75, 0.13 ), 1, 0.85, q( 0, 40 ) ).rotateY( turn ).rotateZ( 0.02 ).translate( x, y + 0.95, z ).toNonIndexed() );
+		wood.push( fasern( new THREE.ConeGeometry( 0.115, 0.1, 4 ), 1, 0.7, 3 ).rotateY( turn + Math.PI / 4 ).translate( x - 0.045, y + 2.365, z ).toNonIndexed() );
+		boards.forEach( ( [ row, dx, dz ], i ) => {
+			const L = 1.16, h = 0.2, t = 0.034, sh = new THREE.Shape(); [ [ - 0.12, - h / 2 ], [ L - 0.18, - h / 2 + 0.006 ], [ L - 0.02, 0.004 ], [ L - 0.18, h / 2 ], [ - 0.12, h / 2 - 0.008 ], [ - 0.105, 0.02 ] ].forEach( ( p, k ) => sh[ k ? 'lineTo' : 'moveTo' ]( ...p ) );
+			const a = Math.atan2( - dz, dx ), high = y + 2.12 - i * 0.27, tilt = q( - 0.03, 0.03 ), put = g => g.rotateZ( tilt ).rotateY( a ).translate( x, high, z ), off = 0.09;
+			const b = new THREE.ExtrudeGeometry( sh, { depth: t, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.006, bevelSegments: 1 } ); b.translate( 0, 0, off - t / 2 );
+			wood.push( put( fasern( b, 0, q( 1.15, 1.35 ), q( 0, 40 ) ) ) );
+			for ( const s of [ 1, - 1 ] ) { // beidseitig beschriftet
+				const g = new THREE.PlaneGeometry( 0.82, 0.96 * RH / 1024 * 1.05 ), u = g.attributes.uv; for ( let k = 0; k < 4; k ++ ) u.setY( k, 1 - ( row + 1 - u.getY( k ) ) / words.length );
+				if ( s < 0 ) g.rotateY( Math.PI ); g.translate( 0.53, 0, off + s * ( t / 2 + 0.0085 ) ); text.push( put( g ) );
+			}
+		} );
+		const m = post( wood, group ), t = new THREE.Mesh( mergeGeometries( text ), ink ); t.receiveShadow = true; group.add( t );
+		const o = { m, t, at: V3( x, y + 1.95, z ) }; signs.push( o ); return o;
+	}
+	const ground = ( x, z ) => terrainHeight( x, z ), block = ( x, z, r ) => obstacles.push( { ax: x, az: z, bx: x, bz: z, r } );
+	const [ [ sx, sz ], [ tx, tz ] ] = WEG.signAt;
+	const fore = WEG.at( 0.62, - 0.78 ), fore2 = WEG.at( 0.75, - 0.66 ), up = WEG.at( 0.9, 0.44 ), down = WEG.at( - 0.55, 0.835 );
+	const first = sign( sx, sz, ground( sx, sz ), [ [ 0, ...fore ], [ 1, ...fore2 ] ], scene ), second = sign( tx, tz, ground( tx, tz ), [ [ 2, ...up ], [ 3, ...down ] ], scene );
+	block( sx, sz, 0.45 ); block( tx, tz, 0.45 );
+	const P = gipfel.Q, gx = gipfel.C.x + gipfel.F.x * - 0.4 + P.x * 4.3, gz = gipfel.C.z + gipfel.F.z * - 0.4 + P.z * 4.3, third = sign( gx, gz, gipfel.high( gx, gz ), [ [ 4, 0.45 * gipfel.F.x + 0.89 * P.x, 0.45 * gipfel.F.z + 0.89 * P.z ] ], gipfel.group ); // oben, neben dem Kreuz
+	gipfel.blocks.push( [ gx, gz, 0.45 ] );
+
+	// --- Bank an der Baumgrenze: halber Stamm auf zwei Klötzen, Blick zum Berg
+	const [ bx, bz ] = WEG.at( 102.6, - 3.4 ), by = ground( bx, bz ), look = WEG.at( 0.985, 0.17 ), turn = Math.atan2( look[ 0 ], look[ 1 ] );
+	{
+		const list = [], put = ( g, a, tone, lx, ly, lz ) => list.push( fasern( g, a, tone, q( 0, 40 ) ).translate( lx, ly, lz ).rotateY( turn ).translate( bx, by, bz ) );
+		for ( const s of [ - 0.11, 0.11 ] ) put( balken( 1.7, 0.09, 0.2 ), 0, q( 0.9, 1.1 ), 0, 0.42, s );
+		for ( const s of [ - 0.6, 0.6 ] ) put( balken( 0.24, 0.6, 0.34 ), 1, 0.7, s, 0.1, 0 );
+		post( list );
+		for ( const s of [ - 0.5, 0, 0.5 ] ) block( bx + Math.cos( turn ) * s, bz - Math.sin( turn ) * s, 0.42 );
+		WEG.blob?.( bx, bz, 1.1, 0.4 );
+	}
+	// --- Holzstufen, wo es steiler wird
+	{
+		const list = [];
+		for ( const [ a, b ] of [ [ 0.3, 0.37 ], [ 0.5, 0.57 ], [ 0.7, 0.76 ] ] ) for ( let f = a; f < b; f += 1.15 / WEG.len ) {
+			const p = along( f ), g = new THREE.CylinderGeometry( 0.065, 0.075, q( 1.25, 1.55 ), LOW ? 6 : 9, 1 ).rotateZ( Math.PI / 2 ), w = q( - 0.12, 0.12 );
+			const cant = Math.atan2( ground( p.x + p.dz * 0.6, p.z - p.dx * 0.6 ) - ground( p.x - p.dz * 0.6, p.z + p.dx * 0.6 ), 1.2 ); // liegt quer im Hang
+			list.push( fasern( g, 0, q( 0.45, 0.65 ), q( 0, 40 ) ).rotateZ( cant ).rotateY( Math.atan2( p.dx, p.dz ) + w ).translate( p.x, ground( p.x, p.z ) + 0.005, p.z ) );
+		}
+		post( list ).castShadow = false;
+	}
+	// --- Wegzeichen: rot-weiß-rot, auf die Rinde gemalt
+	{
+		const list = [];
+		for ( const m of WEG.marks ) [ [ 0.1, 0.42, 0.035, 0.025 ], [ 0, 0.74, 0.7, 0.62 ], [ - 0.1, 0.42, 0.035, 0.025 ] ].forEach( ( [ dy, ...col ] ) => list.push( spread( new THREE.CylinderGeometry( m.r * 1.02 + 0.004, m.r * 1.04 + 0.004, 0.1, 9, 1, true, m.turn - 0.62, 1.24 ).translate( m.x, m.y + dy, m.z ), col ) ) );
+		const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.85 } ), p = positionWorld, rough = noise3( p.mul( vec3( 42, 13, 42 ) ) ).mul( 0.5 ).add( 0.5 );
+		mat.colorNode = attribute( 'color', 'vec3' ).mul( rough.mul( 0.45 ).add( 0.62 ) ); mat.alphaTest = 0.5; mat.opacityNode = smoothstep( 0.24, 0.27, rough.add( noise3( p.mul( 9 ) ).mul( 0.12 ) ) ); wetted( mat, 0.3, 0.45 );
+		const m = new THREE.Mesh( mergeGeometries( list ), mat ); m.receiveShadow = true; scene.add( m );
+	}
+	// --- Steine: Steinmännchen an den Kehren, bemooste Felsen am Rand, oben kahle Blöcke
+	const men = [], stones = [], rock = ( x, z, w, sink, moss, high = terrainHeight, flat = 1 ) => {
+		let g;
+		if ( natur ) { const names = [ '01_rock01', '02_rock10', '01_rock05', '02_rock11', '01_rock04', '02_rock08' ], src = natur.steine[ 'rock_moss_set_' + names[ Math.floor( q0() * 6 ) ] ]; g = natur.scan( null, x, z, w, sink, q( 0, 6.28 ), moss, flat === 1 ? src : src.clone().scale( 1, flat, 1 ), high ); }
+		else g = rockGeo( Math.floor( q( 3, 90 ) ), LOW ? 2 : 4 ).scale( w * 0.5, w * 0.3 * flat, w * 0.42 ).rotateY( q( 0, 6 ) ).translate( x, high( x, z ) + w * 0.12 * flat, z );
+		stones.push( g ); g.computeBoundingBox(); return g.boundingBox.max.y;
+	};
+	for ( const [ f, o, n ] of [ [ 0.17, 1.35, 5 ], [ 0.4, - 1.4, 6 ], [ 0.63, 1.4, 5 ], [ 0.82, - 1.35, 7 ], [ 0.985, 2.6, 8 ] ] ) {
+		const [ x, z ] = beside( f, o ); let y = ground( x, z ), w = 0.5 + 0.03 * n; men.push( V3( x, y + 0.4, z ) ); block( x, z, 0.5 );
+		for ( let i = 0; i < n; i ++, w *= 0.8 ) { const top = y - ( i ? 0.022 : 0.06 ); y = rock( x + q( - 0.03, 0.03 ), z + q( - 0.03, 0.03 ), w, 0, 0.15, () => top, 0.62 ); }
+	}
+	for ( let i = 0; i < ( LOW ? 12 : 22 ); i ++ ) { const f = q( 0.1, 0.9 ), side = q0() < 0.5 ? - 1 : 1, w = q( 0.35, 1.5 ), [ x, z ] = beside( f, side * ( 1.15 + w * 0.6 + q( 0, 2.5 ) ) ); if ( WEG.dist( x, z ) < 0.8 + w * 0.5 || WEG.taken( x, z, 0.75 ) || treeSpots.some( t => Math.hypot( t.x - x, t.z - z ) < 0.4 + w * 0.5 ) ) continue; rock( x, z, w, 0.22, 1 ); if ( w > 0.6 ) block( x, z, w * 0.5 + 0.25 ); }
+	for ( const [ a, c, w ] of [ [ 110.5, 4.6, 2.4 ], [ 111.5, - 5.4, 2.9 ], [ 97.5, - 5.6, 1.6 ], [ 107.5, 7.4, 1.5 ], [ 113.5, 0.6, 1.3 ], [ 106.6, - 6.8, 1 ], [ 101, 8.2, 0.9 ], [ 108.8, 2.4, 0.5 ], [ 109, - 2.2, 0.45 ] ] ) { const [ x, z ] = WEG.at( a, c ); rock( x, z, w, 0.2, 0.35 ); if ( w > 0.8 ) block( x, z, w * 0.5 + 0.3 ); }
+	if ( natur ) for ( const [ f, o ] of [ [ 0.27, 3.1 ], [ 0.68, - 3 ] ] ) { const [ x, z ] = beside( f, o ); if ( treeSpots.every( t => Math.hypot( t.x - x, t.z - z ) > 1 ) ) { stones.push( natur.scan( 'tree_stump_01', x, z, 1.5, 0.34, f * 9, 0.6 ) ); block( x, z, 0.6 ); } }
+
+	// --- Bewuchs in Abschnitten: Farne im Wald, Gras am Wegrand und oben
+	const PART = 8, ferns = Array.from( { length: PART }, () => [] ), blades = Array.from( { length: PART }, () => ( { P: [], U: [], W: [], I: [] } ) ), parts = [], part = f => Math.min( PART - 1, Math.floor( f * PART ) );
+	if ( natur ) for ( let i = 0; i < ( LOW ? 90 : LITE ? 170 : 260 ); i ++ ) {
+		const f = q( 0.1, 0.93 ), o = ( q0() < 0.5 ? - 1 : 1 ) * ( 1.15 + 5 * q0() ** 2 ), [ x, z ] = beside( f, o ), size = q( 0.5, 1 ) * ( 1 - 0.4 * M.smoothstep( f, 0.6, 1 ) ), rnd = q0();
+		if ( WEG.dist( x, z ) < 0.75 + 0.35 * size || WEG.taken( x, z, 0.45 ) || treeSpots.some( t => Math.hypot( t.x - x, t.z - z ) < 0.5 ) ) continue;
+		const y0 = ground( x, z ) - 0.03, g = Object.values( natur.farne )[ LOW ? ( i % 2 ) * 3 : i % 4 ].clone().rotateY( rnd * 40 ).scale( size * 2.2, size * 2.3, size * 2.2 ).translate( x, y0, z ), n = g.attributes.position.count, sh = new Float32Array( n );
+		for ( let k = 0; k < n; k ++ ) sh[ k ] = Math.min( 1, 0.45 + 1.1 * ( g.attributes.position.getY( k ) - y0 ) );
+		for ( const a of Object.keys( g.attributes ) ) if ( ! [ 'position', 'normal', 'uv' ].includes( a ) ) g.deleteAttribute( a );
+		g.setAttribute( 'aShade', new THREE.Float32BufferAttribute( sh, 1 ) ); g.setAttribute( 'aRnd', new THREE.Float32BufferAttribute( new Float32Array( n ).fill( rnd ), 1 ) ); ferns[ part( f ) ].push( g );
+	}
+	const SEG = LOW ? 2 : 3;
+	for ( let i = 0, n = LOW ? 9000 : LITE ? 20000 : 42000; i < n; i ++ ) {
+		const peak = i < n * 0.5; let x, z, f = 0.999;
+		if ( peak ) { const a = q( 0, 6.283 ), r = 10.5 * Math.sqrt( q0() ); [ x, z ] = WEG.at( 104 + Math.cos( a ) * r, Math.sin( a ) * r ); }
+		else { f = q( 0.1, 0.97 ); [ x, z ] = beside( f, ( q0() < 0.5 ? - 1 : 1 ) * ( 0.45 + 2.3 * q0() ** 1.6 ) ); }
+		const tuft = Math.sin( x * 1.7 + 2 * Math.sin( z * 0.9 ) ) * Math.sin( z * 2.1 + 1.5 * Math.sin( x * 1.3 ) ), d = WEG.dist( x, z );
+		if ( q0() > 0.45 + 0.75 * tuft || d < 0.42 + 0.25 * q0() ) continue;
+		const o = blades[ part( f ) ], y = ground( x, z ) - 0.02, h = q( 0.1, 0.34 ) * ( 0.8 + 0.4 * tuft ) * ( peak ? 0.8 : 1 ) * M.smoothstep( d, 0.3, 1.1 ), w = LITE ? q( 0.0095, 0.018 ) : q( 0.007, 0.014 ), rot = q( 0, 6.283 ), lean = q( 0.1, 0.6 ), cx = Math.cos( rot ), sn = Math.sin( rot ), rnd = q0(), base = o.P.length / 3;
+		for ( let k = 0; k <= SEG; k ++ ) { const t = k / SEG, ww = w * ( 1 - t * t * 0.7 ), off = lean * t * t * h; for ( const side of k === SEG ? [ 0.5 ] : [ 0, 1 ] ) { const lx = ( side - 0.5 ) * 2 * ww; o.P.push( x + lx * cx - off * sn, y + t * h * ( 1 - lean * 0.25 * t ), z + lx * sn + off * cx ); o.U.push( side, t ); o.W.push( x, z, rnd ); } }
+		for ( let k = 0; k < SEG; k ++ ) { const a = base + k * 2; o.I.push( a, a + 1, a + 2 ); if ( k < SEG - 1 ) o.I.push( a + 1, a + 3, a + 2 ); }
+	}
+	const keep = ( g, mat ) => { const m = new THREE.Mesh( g, mat ); m.receiveShadow = true; g.computeBoundingSphere(); g.boundingSphere.radius += 0.5; scene.add( m ); parts.push( m ); return m; };
+	for ( const l of ferns ) if ( l.length ) keep( mergeGeometries( l ), forest.fern ).castShadow = ! LITE;
+	for ( const o of blades ) if ( o.P.length ) {
+		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( o.P, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( o.U, 2 ) ); g.setAttribute( 'aWind', new THREE.Float32BufferAttribute( o.W, 3 ) );
+		const n = o.P.length / 3, nor = new Float32Array( n * 3 ); for ( let i = 0; i < n; i ++ ) nor[ i * 3 + 1 ] = 1; g.setAttribute( 'normal', new THREE.BufferAttribute( nor, 3 ) ); g.setIndex( o.I ); keep( g, grass.mat );
+	}
+	for ( const half of [ 0, 1 ] ) { const l = stones.filter( g => ( WEG.of( g.boundingBox.min.x, g.boundingBox.min.z )[ 0 ] > 58 ) === !! half ); const m = new THREE.Mesh( mergeGeometries( l ), natur ? natur.steinMat : rockMat ); m.castShadow = m.receiveShadow = true; scene.add( m ); solids.push( m ); }
+	natur?.bake(); WEG.bake();
+
+	const eyeAt = ( a, c, h ) => { const [ x, z ] = WEG.at( a, c ); return V3( x, ground( x, z ) + h, z ); }, yaw = Math.atan2( - look[ 0 ], - look[ 1 ] );
+	const near = new THREE.Vector3( 1e9, 0, 0 );
+	return { first, second, third, men, signs, top: V3( WEG.top.x, ground( WEG.top.x, WEG.top.z ), WEG.top.z ), arrive: eyeAt( 101.5, 0.6, 0 ), yaw, parts,
+		bank: { name: 'Bank an der Baumgrenze', aim: V3( bx, by + 0.55, bz ), exit: V3( bx + look[ 0 ] * 0.8, ground( bx + look[ 0 ] * 0.8, bz + look[ 1 ] * 0.8 ), bz + look[ 1 ] * 0.8 ), poses: { sitzen: { eye: V3( bx + look[ 0 ] * 0.04, by + 1.22, bz + look[ 1 ] * 0.04 ), yaw, pitch: 0.14 } } },
+		update() { // was weiter als etwa 45 m weg ist, verdeckt ohnehin der Wald
+			const e = U.eye.value; if ( e.distanceToSquared( near ) < 1 ) return; near.copy( e );
+			for ( const m of parts ) { const b = m.geometry.boundingSphere; m.visible = Math.hypot( b.center.x - e.x, b.center.z - e.z ) < b.radius + ( LITE ? 26 : 38 ); }
+		} };
+} )();
+
+// ---------------------------------------------------------------------------
+// Zum Entdecken am Waldpfad: Holzkugelbahn mit Glöckchen, Windspiel, Klanghölzer, Windharfe, Weidenring und Steinspirale
+//   Die Kugel folgt einer vorberechneten Linie; gerechnet wird nur ihr Tempo. Alles Feste steckt in wenigen Netzen, und was
+//   weiter als etwa 25 m weg ist, wird weder gezeichnet noch bewegt.
+// ---------------------------------------------------------------------------
+
+const klang = ( () => {
+	const UP = V3( 0, 1, 0 ), M = THREE.MathUtils, q0 = mulberry32( 4417 ), q = ( a, b ) => a + ( b - a ) * q0(), rnd = ( a, b ) => a + Math.random() * ( b - a ), BR = 0.045, FAR = LITE ? 23 : 28;
+	const audio = {}, sites = [], eye = U.eye.value, _a = V3( 0, 0, 0 ), _b = V3( 0, 0, 0 ), _c = V3( 0, 0, 0 ), _q = new THREE.Quaternion();
+	const clean = g => { const o = g.index ? g.toNonIndexed() : g; for ( const k of Object.keys( o.attributes ) ) if ( ! [ 'position', 'normal', 'aG', 'aC', 'aS' ].includes( k ) ) o.deleteAttribute( k ); return o; };
+	const wood = ( g, along, tone ) => clean( fasern( g, along, tone, q( 0, 40 ) ) ); // tone über 1,5 = helles, frisches Holz
+	const block = ( x, z, r, x2 = x, z2 = z ) => obstacles.push( { ax: x, az: z, bx: x2, bz: z2, r } );
+	const site = ( x, z, reach = FAR ) => { const s = { group: new THREE.Group(), x, z, reach, near: false, d: 99 }; scene.add( s.group ); sites.push( s ); return s; };
+	const put = ( list, mat, parent, shadow = true ) => { const m = new THREE.Mesh( mergeGeometries( list ), mat ); m.castShadow = shadow; m.receiveShadow = true; parent.add( m ); return m; };
+	// Rundholz von a nach b, am Ende etwas dünner
+	const stick = ( a, b, r, tone = 0.9, thin = 0.85, sides = LOW ? 6 : 8 ) => { const d = _a.subVectors( b, a ), l = d.length(); return wood( new THREE.CylinderGeometry( r * thin, r, l, sides, 3 ), 1, tone ).applyQuaternion( _q.setFromUnitVectors( UP, d.normalize() ) ).translate( ( a.x + b.x ) / 2, ( a.y + b.y ) / 2, ( a.z + b.z ) / 2 ); };
+
+	// Metall, Saiten und Kiesel teilen sich ein Material: aC = Farbe und Metallglanz, aS = Ausschlag und Phase einer Saite
+	const strum = uniform( 0 ), strumDir = uniform( new THREE.Vector3() ), stoff = new THREE.MeshStandardNodeMaterial();
+	{
+		const c = attribute( 'aC', 'vec4' ), s = attribute( 'aS', 'vec2' );
+		stoff.colorNode = c.rgb.mul( noise3( positionLocal.mul( 31 ) ).mul( 0.16 ).add( 0.94 ) ); stoff.roughnessNode = mix( float( 0.88 ), float( 0.34 ), c.w ); stoff.metalnessNode = c.w.mul( 0.55 );
+		stoff.positionNode = positionLocal.add( strumDir.mul( s.x.mul( strum ).mul( sin( time.mul( 47 ).add( s.y ) ) ) ) );
+		wetted( stoff, 0.35, 0.3 ); snowed( stoff, 0.9, 0.55, 0.85 );
+	}
+	const paint = ( g, r, gr, b, metal = 0, swing = null ) => { const n = g.attributes.position.count, C = new Float32Array( n * 4 ), A = new Float32Array( n * 2 ); for ( let i = 0; i < n; i ++ ) { C.set( [ r, gr, b, metal ], i * 4 ); if ( swing ) A.set( swing( g.attributes.position, i ), i * 2 ); } g.setAttribute( 'aC', new THREE.BufferAttribute( C, 4 ) ); g.setAttribute( 'aS', new THREE.BufferAttribute( A, 2 ) ); return clean( g ); };
+	const BRONZE = [ 0.62, 0.42, 0.19, 1 ], bell = r => paint( new THREE.LatheGeometry( [ [ 0.02, 0 ], [ 0.3, - 0.04 ], [ 0.5, - 0.3 ], [ 0.58, - 0.8 ], [ 0.78, - 1.25 ], [ 1, - 1.5 ], [ 0.93, - 1.5 ], [ 0.7, - 1.2 ], [ 0.5, - 0.75 ], [ 0.4, - 0.3 ], [ 0.02, - 0.14 ] ].map( ( [ x, y ] ) => new THREE.Vector2( x * r, y * r ) ), LOW ? 10 : 18 ), ...BRONZE );
+	const swing = ( o, axis, stiff = 42, damp = 1.1 ) => ( { o, axis, a: 0, v: 0, stiff, damp } ), swings = [];
+	const sway = ( s, dt ) => { const h = Math.min( dt, 0.033 ); s.v += ( - s.stiff * s.a - s.damp * s.v ) * h; s.a = M.clamp( s.a + s.v * h, - 0.7, 0.7 ); s.o.quaternion.setFromAxisAngle( s.axis, s.a ); };
+
+	// ======================= Kugelbahn =======================
+	const bahn = ( () => {
+		// Grundlinie neben dem Weg, von oben nach unten: Punkt, Richtung und die Seite weg vom Weg
+		const line = []; for ( let i = WEG.RUN[ 0 ]; i >= WEG.RUN[ 1 ]; i -- ) { const [ x, z ] = WEG.side( i, - 1.5 ), p = WEG.pts[ i ], l = Math.hypot( x - p.x, z - p.z ), o = line.at( - 1 ); line.push( { x, z, nx: ( x - p.x ) / l, nz: ( z - p.z ) / l, s: o ? o.s + Math.hypot( x - o.x, z - o.z ) : 0 } ); }
+		const L = line.at( - 1 ).s;
+		const base = s => { let i = 1; while ( i < line.length - 1 && line[ i ].s < s ) i ++; const a = line[ i - 1 ], b = line[ i ], k = ( s - a.s ) / ( b.s - a.s ), l = b.s - a.s; return { x: M.lerp( a.x, b.x, k ), z: M.lerp( a.z, b.z, k ), nx: M.lerp( a.nx, b.nx, k ), nz: M.lerp( a.nz, b.nz, k ), dx: ( b.x - a.x ) / l, dz: ( b.z - a.z ) / l }; };
+		const P = ( s, y, o = 0 ) => { const b = base( s ); return V3( b.x + b.nx * o, y, b.z + b.nz * o ); }, soil = ( s, o = 0 ) => { const p = P( s, 0, o ); return terrainHeight( p.x, p.z ); };
+		const mid = P( L / 2, 0 ), here = site( mid.x, mid.z, FAR + 6 ), G = here.group, fixed = [], metal = [];
+		// Rinne aus halbem Stamm
+		const gutter = ( pts, tone = q( 1.62, 1.8 ), thick = 0.021 ) => {
+			const K = LOW ? 5 : 7, pos = [], aG = [], idx = [], off = q( 0, 40 ), t = V3( 0, 0, 0 ), b = V3( 0, 0, 0 ), u = V3( 0, 0, 0 ), N = K * 2, ri = 0.062, ro = ri + thick; let run = 0;
+			pts.forEach( ( p, i ) => {
+				t.subVectors( pts[ Math.min( pts.length - 1, i + 1 ) ], pts[ Math.max( 0, i - 1 ) ] ).normalize(); b.crossVectors( t, UP ).normalize(); u.crossVectors( b, t ); if ( i ) run += p.distanceTo( pts[ i - 1 ] );
+				for ( let j = 0; j < N; j ++ ) { const inner = j >= K, a = Math.PI * ( 1 + ( inner ? N - 1 - j : j ) / ( K - 1 ) ), r = inner ? ri : ro, x = Math.cos( a ) * r, y = Math.sin( a ) * r + ri; pos.push( p.x + b.x * x + u.x * y, p.y + b.y * x + u.y * y, p.z + b.z * x + u.z * y ); aG.push( run + off, x + off, y, inner ? tone * 1.1 : tone * 0.94 ); }
+				if ( i ) for ( let j = 0; j < N; j ++ ) { const a = ( i - 1 ) * N + j, c = ( i - 1 ) * N + ( j + 1 ) % N; idx.push( a, c, a + N, c, c + N, a + N ); }
+			} );
+			for ( const [ e, flip ] of [ [ 0, false ], [ ( pts.length - 1 ) * N, true ] ] ) for ( let j = 0; j < K - 1; j ++ ) { const a = e + j, c = e + j + 1, d = e + N - 1 - j, f = e + N - 2 - j; idx.push( ...( flip ? [ a, c, d, c, f, d ] : [ a, d, c, c, d, f ] ) ); }
+			const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( pos, 3 ) ); g.setAttribute( 'aG', new THREE.Float32BufferAttribute( aG, 4 ) ); g.setIndex( idx );
+			const o = g.toNonIndexed(); g.computeVertexNormals(); o.setAttribute( 'normal', g.toNonIndexed().attributes.normal ); fixed.push( o );
+		};
+		const post = ( s, y, o = 0, r = 0.045 ) => { const a = P( s, soil( s, o ) - 0.25, o ), b = P( s, y, o ); b.x += q( - 0.02, 0.02 ); b.z += q( - 0.02, 0.02 ); fixed.push( stick( a, b, r, q( 1.5, 1.54 ), 0.9 ) ); return b; };
+
+		// Strecke abschnittweise: route = Linie der Kugel, events = was unterwegs geschieht, zones = vorgegebenes Tempo
+		const route = [], events = [], zones = [], top = Math.min( soil( 0 ) + 1.42, soil( 0, - 1.5 ) + 1.1 ), end = soil( L ) + 0.66, CAS = { n: 3, drop: 0.13, gap: 0.15, len: 1.6 }, STEP = 0.078, TURNS = 2, HEL = 0.42;
+		const A = { bells: 0.9, cas: 2.5, tunnel: 4.75, wheel: 6.2, stairs: 7.1, helix: 10.1, tray: L - 0.9 }, BARS = 9, GAP = 0.19;
+		const fixedDrop = CAS.n * CAS.drop + ( CAS.n - 1 ) * CAS.gap + ( BARS - 1 ) * STEP + HEL + 0.1, free = L - CAS.len - ( BARS - 1 ) * GAP, slope = Math.max( 0.04, ( top - end - fixedDrop ) / free );
+		let y = top; const here2 = () => route.length - 1, mark = ( type, data = {} ) => events.push( { i: here2(), type, ...data } );
+		const roll = ( s0, s1, k = slope, posts = true ) => { const pts = [], n = Math.max( 2, Math.ceil( ( s1 - s0 ) / 0.12 ) ), y0 = y; for ( let i = 0; i <= n; i ++ ) { const s = M.lerp( s0, s1, i / n ); y = y0 - ( s - s0 ) * k; const p = P( s, y ); pts.push( p ); route.push( p ); for ( const e of wait ) if ( ! e.done && s >= e.s ) { e.done = true; mark( e.type, e.data?.( p, s ) ); } } gutter( pts ); if ( posts ) for ( let s = s0 + 0.25; s < s1; s += 1.35 ) post( s, y0 - ( s - s0 ) * k - 0.015 ); };
+		const wait = []; // Ereignisse auf den geraden Stücken
+		const arm = ( s, high ) => { const a = post( s, high + 0.09, 0.2, 0.026 ); fixed.push( stick( a.clone().setY( high + 0.04 ), P( s, high + 0.06, - 0.05 ), 0.015, 0.9 ) ); return P( s, high + 0.03 ); };
+		const bells = [], ring = ( s, r, note, lift = 0.1 ) => wait.push( { s, type: 'bell', data: p => { const at = arm( s, p.y + lift + r * 1.5 ), m = new THREE.Mesh( bell( r ), stoff ), b = base( s ), sw = swing( m, V3( b.dz, 0, - b.dx ), 60, 0.9 ); m.position.copy( at ); m.castShadow = true; G.add( m ); swings.push( sw ); sw.site = here; const o = { sw, note, at }; bells.push( o ); return { bell: o }; } } );
+		[ [ 0, 0.05, 91 ], [ 0.5, 0.056, 88 ], [ 1, 0.063, 84 ] ].forEach( ( [ d, r, n ] ) => ring( A.bells + d, r, n ) );
+		ring( L - 1.25, 0.095, 79 );
+		const wheel = { o: new THREE.Group(), w: 0, a: 0 };
+		wait.push( { s: A.wheel, type: 'wheel', data: p => { // Schaufelrad, das die Kugel im Vorbeirollen dreht
+			const R = 0.21, list = [], b = base( A.wheel ); for ( let k = 0; k < 8; k ++ ) { const g = [ wood( balken( 0.012, R * 0.72, 0.075 ), 1, k % 2 ? 1.75 : 1.2 ).translate( 0, R * 0.62, 0 ) ]; for ( const x of g ) list.push( x.rotateZ( k / 8 * 6.2832 ) ); } list.push( wood( new THREE.CylinderGeometry( 0.045, 0.045, 0.1, 10 ), 1, 1 ).rotateX( Math.PI / 2 ), wood( new THREE.CylinderGeometry( 0.013, 0.013, 0.36, 6 ), 1, 0.7 ).rotateX( Math.PI / 2 ) );
+			const at = P( A.wheel, p.y + 0.05 + R ); put( list, grauholz, wheel.o ); const yaw = wheel.yaw = Math.atan2( - b.dz, b.dx ); wheel.o.position.copy( at ); wheel.o.rotation.set( 0, yaw, 0 ); G.add( wheel.o );
+			for ( const o of [ - 0.16, 0.16 ] ) post( A.wheel, at.y + 0.05, o, 0.022 ); return {};
+		} } );
+
+		roll( 0, A.cas );
+		{ // Zickzack: drei Rinnen übereinander, an jedem Ende fällt die Kugel eine Etage tiefer und rollt zurück
+			const s0 = A.cas + 0.04, s1 = A.cas + CAS.len - 0.04; y -= 0.03; const first = y;
+			for ( let k = 0; k < CAS.n; k ++ ) {
+				const back = k % 2, pts = [], a = back ? s1 : s0, b = back ? s0 : s1, y0 = y; for ( let i = 0; i <= 12; i ++ ) { const s = M.lerp( a, b, i / 12 ); y = y0 - CAS.drop * i / 12; const p = P( s, y ); pts.push( p ); route.push( p ); }
+				gutter( pts, k % 2 ? 1.64 : 1.9 );
+				if ( k < CAS.n - 1 ) { mark( 'turn' ); const stop = P( b + ( back ? - 0.075 : 0.075 ), y + 0.02 ), bb = base( b ); fixed.push( wood( balken( 0.025, 0.2, 0.15 ), 1, 0.9 ).rotateY( Math.atan2( - bb.dz, bb.dx ) ).translate( stop.x, stop.y, stop.z ) ); for ( const f of [ 0.35, 0.7, 1 ] ) route.push( P( b + ( back ? - 0.012 : 0.012 ), y - CAS.gap * f ) ); y -= CAS.gap; }
+			}
+			for ( const s of [ s0 + 0.12, s1 - 0.12 ] ) for ( const o of [ 0.105 ] ) post( s, first + 0.12, o, 0.034 );
+			fixed.push( stick( P( s0 + 0.05, first + 0.08, 0.105 ), P( s1 - 0.05, first + 0.08, 0.105 ), 0.022, 0.85 ) );
+		}
+		y -= 0.02; roll( A.cas + CAS.len, A.stairs - 0.12 );
+		{ // hohler Stamm als Tunnel
+			const pts = [], b = base( A.tunnel + 0.35 ), p = P( A.tunnel + 0.35, 0 ), i = route.findIndex( r => Math.hypot( r.x - p.x, r.z - p.z ) < 0.09 ), at = route[ i ], g = new THREE.CylinderGeometry( 0.17, 0.185, 0.72, LOW ? 9 : 14, 4, true ), h = new THREE.CylinderGeometry( 0.118, 0.118, 0.72, LOW ? 8 : 12, 1, true ); h.scale( - 1, 1, 1 ); const r = new THREE.RingGeometry( 0.118, 0.178, LOW ? 9 : 14, 1 );
+			for ( const [ gg, tone ] of [ [ g, 1.53 ], [ h, 0.3 ], [ r.clone().rotateX( - Math.PI / 2 ).translate( 0, 0.36, 0 ), 1.7 ], [ r.clone().rotateX( Math.PI / 2 ).translate( 0, - 0.36, 0 ), 1.7 ] ] ) fixed.push( wood( gg, 1, tone ).rotateZ( Math.PI / 2 ).rotateY( Math.atan2( - b.dz, b.dx ) ).translate( at.x, at.y + 0.055, at.z ) );
+		}
+		{ // Klangtreppe: neun Klanghölzer, die Kugel hüpft eine kleine Melodie hinunter
+			const NOTES = [ 81, 79, 76, 79, 74, 76, 72, 69, 72 ], i0 = here2(), s0 = A.stairs; y -= 0.05; const y0 = y;
+			NOTES.forEach( ( n, k ) => {
+				const s = s0 + k * GAP, p = P( s, y0 - k * STEP ), b = base( s ); route.push( p ); mark( 'bar', { note: n, k } );
+				fixed.push( wood( balken( 0.13, 0.03, 0.24 + ( 81 - n ) * 0.012 ), 2, 1.62 + 0.3 * ( k % 2 ) ).rotateY( Math.atan2( - b.dz, b.dx ) ).translate( p.x, p.y - 0.015, p.z ) );
+				if ( k < NOTES.length - 1 ) for ( const f of [ 0.2, 0.4, 0.6, 0.8 ] ) route.push( P( s + f * GAP, y0 - ( k + f * f ) * STEP + 0.2 * f * ( 1 - f ) ) );
+			} );
+			y = y0 - ( BARS - 1 ) * STEP; zones.push( [ i0, here2(), 0.78 ] );
+			for ( const o of [ - 0.075, 0.075 ] ) fixed.push( stick( P( s0 - 0.1, y0 + 0.039 - 0.06, o ), P( s0 + ( BARS - 1 ) * GAP + 0.1, y - 0.039 - 0.06, o ), 0.022, 0.75, 1 ) );
+			post( s0 + 0.05, y0 - 0.06 ); post( s0 + ( BARS - 1 ) * GAP - 0.05, y - 0.05 );
+		}
+		y -= 0.03; roll( A.stairs + ( BARS - 1 ) * GAP + 0.1, A.helix );
+		{ // Schnecke: zwei Windungen um einen Pfahl
+			const R = 0.34, b = base( A.helix ), c = P( A.helix, 0, R ), pts = [], y0 = y, i0 = here2(), n = TURNS * ( LOW ? 20 : 30 );
+			for ( let i = 0; i <= n; i ++ ) { const a = i / n * TURNS * 6.28318; y = y0 - HEL * i / n; const p = V3( c.x - b.nx * R * Math.cos( a ) + b.dx * R * Math.sin( a ), y, c.z - b.nz * R * Math.cos( a ) + b.dz * R * Math.sin( a ) ); pts.push( p ); route.push( p ); }
+			gutter( pts, 1.75 ); zones.push( [ i0, here2(), 1.25 ] ); const g = terrainHeight( c.x, c.z ), high = V3( c.x, y0 + 0.3, c.z ); fixed.push( stick( V3( c.x, g - 0.25, c.z ), high, 0.06, 0.8, 0.9 ) );
+			for ( let k = 1; k < TURNS * 4; k ++ ) { const p = pts[ Math.round( k / ( TURNS * 4 ) * n ) ]; fixed.push( stick( V3( c.x, p.y - 0.05, c.z ), V3( p.x, p.y - 0.028, p.z ), 0.014, 0.8, 0.9, 5 ) ); }
+			fixed.push( wood( new THREE.SphereGeometry( 0.085, 12, 8 ), 1, 1.8 ).translate( high.x, high.y + 0.03, high.z ) );
+		}
+		y -= 0.012; roll( A.helix + 0.02, L ); const last = y;
+
+		// Länge der Linie, Ort und Steigung an jeder Stelle
+		const D = [ 0 ]; for ( let i = 1; i < route.length; i ++ ) D.push( D[ i - 1 ] + route[ i ].distanceTo( route[ i - 1 ] ) );
+		const total = D.at( - 1 ); for ( const e of events ) e.d = D[ e.i ]; for ( const z of zones ) { z[ 0 ] = D[ z[ 0 ] ]; z[ 1 ] = D[ z[ 1 ] ]; }
+		const spot = ( d, out, b ) => { let i = b?.i ?? 1; while ( i < D.length - 1 && D[ i ] < d ) i ++; while ( i > 1 && D[ i - 1 ] > d ) i --; if ( b ) b.i = i; const k = M.clamp( ( d - D[ i - 1 ] ) / Math.max( 1e-5, D[ i ] - D[ i - 1 ] ), 0, 1 ); out.lerpVectors( route[ i - 1 ], route[ i ], k ); out.y += BR; return Math.max( 0, ( route[ i - 1 ].y - route[ i ].y ) / Math.max( 0.02, D[ i ] - D[ i - 1 ] ) ); };
+		// Prellklötze oben und unten, Seilzug mit Eimer daneben
+		for ( const [ s, yy ] of [ [ - 0.01, top ], [ L + 0.01, last ] ] ) { const p = P( s, yy + 0.05 ), b = base( s ); fixed.push( wood( balken( 0.035, 0.18, 0.18 ), 1, 0.95 ).rotateY( Math.atan2( - b.dz, b.dx ) ).translate( p.x, p.y, p.z ) ); }
+		const SIDE = 0.86, masts = [ 0.1, 0.27, 0.52, 0.76, 0.985 ].map( f => post( f * L, soil( f * L, SIDE ) + 1.75, SIDE, 0.05 ).clone() ), rope = new THREE.CatmullRomCurve3( masts.map( p => p.clone().setY( p.y - 0.08 ) ), false, 'catmullrom', 0.2 );
+		metal.push( paint( new THREE.TubeGeometry( rope, LOW ? 24 : 48, 0.008, 4 ), 0.3, 0.24, 0.16 ) );
+		for ( const p of masts ) fixed.push( wood( new THREE.CylinderGeometry( 0.06, 0.06, 0.03, 10 ), 1, 1.5 ).rotateX( Math.PI / 2 ).rotateY( Math.atan2( - base( L / 2 ).dz, base( L / 2 ).dx ) ).translate( p.x, p.y - 0.06, p.z ) );
+		const bucket = new THREE.Group(); { const g = new THREE.CylinderGeometry( 0.125, 0.1, 0.2, LOW ? 9 : 14, 1, true ), i = g.clone().scale( - 0.9, 1, 0.9 ), f = new THREE.CircleGeometry( 0.1, 12 ).rotateX( - Math.PI / 2 ).translate( 0, - 0.09, 0 ); put( [ wood( g, 1, 1.6 ), wood( i, 1, 1.52 ), wood( f, 0, 1.52 ) ].map( g => g.translate( 0, - 0.42, 0 ) ), grauholz, bucket ); put( [ paint( new THREE.TorusGeometry( 0.13, 0.006, 4, 14, Math.PI ).scale( 1, 2.4, 1 ).translate( 0, - 0.33, 0 ), 0.3, 0.24, 0.16 ), paint( new THREE.CylinderGeometry( 0.122, 0.118, 0.016, 14, 1, true ).translate( 0, - 0.38, 0 ), 0.2, 0.19, 0.18, 1 ) ], stoff, bucket, false ); G.add( bucket ); }
+		put( fixed, grauholz, G ); put( metal, stoff, G, false );
+		for ( let s = 0.2; s < L; s += 1.6 ) { const a = P( s, 0 ), b = P( Math.min( L, s + 1.6 ), 0 ); block( a.x, a.z, 0.42, b.x, b.z ); }
+		for ( const p of masts ) block( p.x, p.z, 0.35 );
+
+		// Kugeln: liegen oben bereit, rollen, sammeln sich unten; der Eimer bringt sie wieder hinauf
+		const N = LOW ? 3 : 5, FRONT = 0.1 + 0.096 * N, STOP = total - 0.05, mesh = clean( new THREE.SphereGeometry( BR, LOW ? 12 : 20, LOW ? 8 : 14 ).toNonIndexed() ), n = mesh.attributes.position.count, aG = new Float32Array( n * 4 );
+		for ( let i = 0; i < n; i += 3 ) { let m = 0; for ( let k = 0; k < 3; k ++ ) m += Math.abs( mesh.attributes.position.getY( i + k ) ) / 3; for ( let k = 0; k < 3; k ++ ) aG.set( [ mesh.attributes.position.getY( i + k ), mesh.attributes.position.getX( i + k ), mesh.attributes.position.getZ( i + k ), m < 0.011 ? 0.4 : 2.7 ], ( i + k ) * 4 ); } mesh.setAttribute( 'aG', new THREE.BufferAttribute( aG, 4 ) );
+		const balls = Array.from( { length: N }, ( _, k ) => { const m = new THREE.Mesh( mesh, grauholz ); m.castShadow = true; G.add( m ); return { m, mode: 'top', d: FRONT - 0.096 * k, v: 0, i: 1, was: V3( 0, 0, 0 ), from: V3( 0, 0, 0 ) }; } );
+		const lift = { on: false, t: 0, phase: 0, u: 1, seat: [] }, at = V3( 0, 0, 0 ), seatOf = ( k, out ) => out.copy( bucket.position ).add( _c.set( Math.cos( k * 2.4 ) * 0.045 * Math.min( 1, k ), - 0.45 + 0.035 * k, Math.sin( k * 2.4 ) * 0.045 * Math.min( 1, k ) ) );
+		rope.getPointAt( 1, bucket.position );
+		const of = m => balls.filter( b => b.mode === m ), full = () => of( 'top' ).length > 0;
+		function release() {
+			const b = of( 'top' ).sort( ( a, b ) => b.d - a.d )[ 0 ]; if ( ! b || b.d < FRONT - 0.03 ) return false;
+			b.mode = 'run'; b.v = 0.25; audio.ding?.( 'klack', 0, b.m.position, 0.35 ); return true;
+		}
+		function haul() { if ( lift.on || ! of( 'end' ).length ) return; lift.on = true; lift.t = 0; lift.phase = 0; lift.seat = of( 'end' ); lift.seat.forEach( b => { b.mode = 'lift'; b.from.copy( b.m.position ); } ); }
+		const go = () => full() ? release() : haul();
+		function fire( b, e ) {
+			const p = b.m.position, k = Math.min( 1, 0.35 + b.v * 0.45 );
+			if ( e.type === 'bell' ) { e.bell.sw.v += 3.2 * k; audio.ding?.( 'glocke', e.bell.note, e.bell.at, 0.5 * k ); }
+			else if ( e.type === 'turn' ) { b.v *= 0.2; audio.ding?.( 'klack', 1, p, 0.5 * k ); }
+			else if ( e.type === 'bar' ) audio.ding?.( 'holz', e.note, p, 0.6 );
+			else if ( e.type === 'wheel' ) { wheel.w = Math.max( wheel.w, b.v / 0.2 ); audio.ding?.( 'klack', 2, p, 0.25 ); }
+		}
+		function update( dt ) {
+			const h = Math.min( dt, 0.05 ); let loud = 0, near = 1e9, src = null;
+			of( 'top' ).sort( ( a, b ) => b.d - a.d ).forEach( ( b, k ) => { const goal = FRONT - 0.096 * k; b.d += M.clamp( goal - b.d, - 0.4 * h, 0.4 * h ); } );
+			const run = of( 'run' ).sort( ( a, b ) => b.d - a.d ), done = of( 'end' ).length; let ahead = STOP - done * 0.096 + 0.096;
+			for ( const b of run ) {
+				const zone = zones.find( z => b.d >= z[ 0 ] && b.d < z[ 1 ] ), s = spot( b.d, at, b ), want = zone ? zone[ 2 ] : 0.5 + 5.2 * Math.min( 0.2, s ), before = b.d;
+				b.v += ( want - b.v ) * Math.min( 1, h * 2.4 ); b.d = Math.min( b.d + b.v * h, ahead - 0.096 );
+				for ( const e of events ) if ( before < e.d && b.d >= e.d ) fire( b, e );
+				if ( b.d >= STOP - done * 0.096 - 1e-3 && b === run[ 0 ] ) { b.mode = 'end'; audio.ding?.( 'klack', 1, b.m.position, 0.55 ); if ( here.d < 24 ) quests.hit( 'kugel' ); }
+				ahead = b.d; const d = b.m.position.distanceToSquared( eye ); if ( d < near ) { near = d; src = b; } loud = Math.max( loud, zone === zones[ 0 ] ? 0.1 : b.v );
+			}
+			if ( lift.on ) {
+				lift.t += h;
+				if ( lift.phase === 0 && lift.t > 0.9 ) { lift.phase = 1; lift.t = 0; }
+				else if ( lift.phase === 1 ) { const u = lift.u; lift.u = Math.max( 0, lift.u - h * 0.125 * Math.min( 1, lift.t * 2 ) ); if ( Math.floor( u * 9 ) !== Math.floor( lift.u * 9 ) ) audio.ding?.( 'steg', 0, bucket.position, 0.14 ); if ( ! lift.u ) { lift.phase = 2; lift.t = 0; lift.seat.forEach( b => b.from.copy( b.m.position ) ); } }
+				else if ( lift.phase === 2 && lift.t > 0.9 ) { lift.seat.forEach( ( b, k ) => { b.mode = 'top'; b.d = FRONT - 0.096 * k; b.v = 0; b.i = 1; } ); lift.seat = []; lift.phase = 3; lift.t = 0; audio.ding?.( 'klack', 0, bucket.position, 0.5 ); }
+				else if ( lift.phase === 3 ) { lift.u = Math.min( 1, lift.u + h * 0.17 * Math.min( 1, lift.t * 2 ) ); if ( lift.u === 1 ) lift.on = false; }
+				rope.getPointAt( lift.u, bucket.position );
+			}
+			for ( const b of balls ) {
+				const k = lift.seat.indexOf( b );
+				if ( k < 0 ) spot( b.d, at, b );
+				else if ( lift.phase === 1 ) seatOf( k, at );
+				else { const t = M.clamp( lift.t / 0.9 * 1.3 - k * 0.06, 0, 1 ); if ( lift.phase ) spot( FRONT - 0.096 * k, _b, b ); else seatOf( k, _b ); at.lerpVectors( b.from, _b, t ); at.y += 1.1 * t * ( 1 - t ); }
+				const way = at.distanceTo( b.was ); if ( way > 1e-4 && way < 0.3 && k < 0 ) b.m.quaternion.premultiply( _q.setFromAxisAngle( _a.subVectors( at, b.was ).cross( UP ).negate().normalize(), way / BR ) );
+				b.was.copy( at ); b.m.position.copy( at );
+			}
+			wheel.w *= Math.exp( - h * 0.7 ); wheel.a -= wheel.w * h; wheel.o.rotation.set( 0, wheel.yaw, wheel.a );
+			audio.roll?.( src?.m.position ?? null, loud );
+		}
+		const start = V3( 0, 0, 0 ), finish = V3( 0, 0, 0 ); spot( FRONT, start ); spot( STOP - 0.2, finish );
+		let low = 9; for ( const p of route ) low = Math.min( low, p.y - terrainHeight( p.x, p.z ) );
+		return { update, go, release, haul, full, balls, lift, route, events, start, finish, busy: () => lift.on || of( 'run' ).length > 0, info: { L, slope, total, low, drop: top - last } };
+	} )();
+
+	// ======================= Klangstationen =======================
+	// Gerüst quer zum Blick: e = entlang des Wegs, f = zum Weg hin
+	const stand = ( i, o ) => { const [ x, z ] = WEG.side( i, o ), p = WEG.pts[ i ], l = Math.hypot( p.x - x, p.z - z ), fx = ( p.x - x ) / l, fz = ( p.z - z ) / l; return { x, z, y: terrainHeight( x, z ), fx, fz, at: ( u, y, f = 0 ) => V3( x + fz * u + fx * f, terrainHeight( x, z ) + y, z - fx * u + fz * f ), yaw: Math.atan2( - fx, - fz ) + Math.PI, face: V3( fx, 0, fz ), side: V3( fz, 0, - fx ) }; };
+	const foot = ( s, u, f = 0 ) => { const p = s.at( u, 0, f ); p.y = terrainHeight( p.x, p.z ) - 0.25; return p; };
+	const chimes = []; // alles, was einzeln klingt: Röhren und Hölzer
+	const chime = ( s, here, mesh, pos, len, axis, kind, note, r ) => { mesh.position.copy( pos ); mesh.castShadow = true; here.group.add( mesh ); const o = { sw: swing( mesh, axis, kind === 'rohr' ? 9 : 26, 0.9 ), pos, len, kind, note, r, here, in: [ false, false ], rest: 0 }; o.sw.site = here; swings.push( o.sw ); chimes.push( o ); return o; };
+	const hit = ( c, k, way = 1 ) => { c.sw.v += way * ( c.kind === 'rohr' ? 1.5 : 2.4 ) * k; c.rest = 0.12; audio.ding?.( c.kind, c.note, _c.copy( c.pos ).setY( c.pos.y - c.len * 0.5 ), ( c.kind === 'rohr' ? 0.34 : 0.62 ) * k, true ); };
+
+	const spiel = ( () => { // Windspiel: sechs Bronzeröhren an einem krummen Ast
+		const s = stand( WEG.SPIEL[ 0 ], WEG.SPIEL[ 1 ] ), here = site( s.x, s.z ), list = [], cu = new THREE.CatmullRomCurve3( [ foot( s, - 0.55 ), s.at( - 0.5, 0.9 ), s.at( - 0.56, 1.7 ), s.at( - 0.36, 2.3 ), s.at( 0.06, 2.48 ), s.at( 0.42, 2.38 ) ] );
+		const tube = new THREE.TubeGeometry( cu, LOW ? 14 : 26, 0.055, LOW ? 6 : 9 ), p = tube.attributes.position; for ( let i = 0; i < p.count; i ++ ) { const k = Math.floor( i / ( ( LOW ? 6 : 9 ) + 1 ) ) / ( LOW ? 14 : 26 ), c = cu.getPointAt( k ), f = 1.25 - 0.85 * k; p.setXYZ( i, c.x + ( p.getX( i ) - c.x ) * f, c.y + ( p.getY( i ) - c.y ) * f, c.z + ( p.getZ( i ) - c.z ) * f ); }
+		list.push( wood( tube, 1, 0.85 ), stick( s.at( - 0.53, 1.75 ), s.at( - 0.86, 2.15, 0.1 ), 0.02, 0.8, 0.4 ), wood( new THREE.CylinderGeometry( 0.2, 0.2, 0.025, 16 ), 0, 1.7 ).translate( ...s.at( 0.06, 2.06 ).toArray() ) ); put( list, grauholz, here.group );
+		const strings = [ 0, 1, 2 ].map( k => { const a = k * 2.094, c = s.at( 0.06, 2.46 ), e = s.at( 0.06 + Math.cos( a ) * 0.16, 2.06, Math.sin( a ) * 0.16 ), d = e.clone().sub( c ); return paint( new THREE.CylinderGeometry( 0.003, 0.003, d.length(), 4 ), 0.25, 0.2, 0.14 ).applyQuaternion( _q.setFromUnitVectors( UP, d.normalize() ) ).translate( ( c.x + e.x ) / 2, ( c.y + e.y ) / 2, ( c.z + e.z ) / 2 ); } ); put( strings, stoff, here.group, false );
+		[ 72, 74, 76, 79, 81, 84 ].forEach( ( n, k ) => { const a = k / 6 * 6.2832, len = 0.78 * Math.pow( 2, - ( n - 72 ) / 24 ), g = [ paint( new THREE.CylinderGeometry( 0.018, 0.018, len, LOW ? 7 : 11 ).translate( 0, - 0.14 - len / 2, 0 ), ...BRONZE ), paint( new THREE.CylinderGeometry( 0.0025, 0.0025, 0.15, 4 ).translate( 0, - 0.07, 0 ), 0.25, 0.2, 0.14 ) ]; chime( s, here, new THREE.Mesh( mergeGeometries( g ), stoff ), s.at( 0.06 + Math.cos( a ) * 0.15, 2.05, Math.sin( a ) * 0.15 ), len + 0.14, V3( - Math.sin( a ), 0, Math.cos( a ) ).applyAxisAngle( UP, s.yaw ), 'rohr', n, 0.05 ); } );
+		const klop = new THREE.Mesh( mergeGeometries( [ wood( new THREE.CylinderGeometry( 0.065, 0.065, 0.03, 12 ), 0, 1.6 ).translate( 0, - 0.5, 0 ), wood( balken( 0.1, 0.15, 0.012 ), 1, 1.8 ).translate( 0, - 1.12, 0 ), wood( new THREE.CylinderGeometry( 0.003, 0.003, 1.05, 4 ), 1, 0.5 ).translate( 0, - 0.53, 0 ) ] ), grauholz ); klop.position.copy( s.at( 0.06, 2.05 ) ); here.group.add( klop ); const sail = swing( klop, s.side.clone(), 8, 0.5 ); sail.site = here; swings.push( sail );
+		block( s.at( - 0.53, 0 ).x, s.at( - 0.53, 0 ).z, 0.3 ); block( s.x, s.z, 0.3 );
+		return { here, s, sail, e: 0, next: 0, aim: s.at( 0.06, 1.6 ), mine: chimes.filter( c => c.here === here ), go() { this.e = 1; this.next = 0; sail.v += 2.4; quests.hit( 'klang', 'spiel' ); } };
+	} )();
+
+	const holz = ( () => { // Klanghölzer: acht hängende Scheite, gestimmt wie ein Xylophon
+		const s = stand( WEG.HOLZ[ 0 ], WEG.HOLZ[ 1 ] ), here = site( s.x, s.z ), list = [], H = 1.86, W = 1.06;
+		for ( const u of [ - W, W ] ) for ( const f of [ - 0.3, 0.3 ] ) list.push( stick( foot( s, u * 1.06, f ), s.at( u, H + 0.14, - f * 0.16 ), 0.042, q( 0.75, 1 ) ) );
+		list.push( stick( s.at( - W - 0.2, H + 0.02 ), s.at( W + 0.2, H + 0.05 ), 0.05, 0.95, 0.9 ) ); put( list, grauholz, here.group );
+		[ 60, 62, 64, 67, 69, 72, 74, 76 ].forEach( ( n, k ) => { const len = 0.98 - 0.066 * k, r = 0.046 - 0.0012 * k, u = - 0.86 + k * 0.246, g = new THREE.CylinderGeometry( r, r, len, LOW ? 8 : 12, 2 ), list = [ wood( g, 1, k % 2 ? 1.66 : 2 ).translate( 0, - 0.2 - len / 2, 0 ) ]; for ( const e of [ - 1, 1 ] ) list.push( wood( new THREE.CylinderGeometry( 0.003, 0.003, 0.23, 4 ), 1, 0.45 ).translate( e * r * 0.6, - 0.1, 0 ) ); chime( s, here, new THREE.Mesh( mergeGeometries( list ), grauholz ), s.at( u, H ), len + 0.2, s.side.clone(), 'holz', n, r + 0.03 ); } );
+		const a = s.at( - W, 0 ), b = s.at( W, 0 ); block( a.x, a.z, 0.34, b.x, b.z );
+		const mine = chimes.filter( c => c.here === here ), o = V3( 0, 0, 0 ), d = V3( 0, 0, 0 );
+		return { here, s, mine, aim: s.at( 0, 1.3 ), go() { // das Holz, auf das man zeigt
+			let best = mine[ 3 ], least = 9; if ( api.ray?.( o, d ) ) { const k = _a.copy( s.at( 0, 1.2 ) ).sub( o ).dot( s.face ) / ( d.dot( s.face ) || 1e-6 ); _b.copy( o ).addScaledVector( d, k ); for ( const c of mine ) { const e = Math.hypot( _b.x - c.pos.x, _b.z - c.pos.z ); if ( e < least ) { least = e; best = c; } } }
+			hit( best, 1, - 1 ); quests.hit( 'klang', 'holz' );
+		} };
+	} )();
+
+	const harfe = ( () => { // Windharfe: Bogen aus Schwemmholz mit neun Saiten, summt im Wind
+		const s = stand( WEG.HARFE[ 0 ], WEG.HARFE[ 1 ] ), here = site( s.x, s.z ), list = [], arch = new THREE.CatmullRomCurve3( [ foot( s, - 0.78 ), s.at( - 0.86, 0.8 ), s.at( - 0.84, 1.7 ), s.at( - 0.56, 2.42 ), s.at( - 0.1, 2.3 ), s.at( 0.34, 1.62 ), s.at( 0.7, 0.9 ), foot( s, 0.9 ) ] ), SEG = LOW ? 22 : 44;
+		for ( const [ r, tw, off, tone ] of [ [ 0.06, 0, 0, 0.95 ], [ 0.026, 9, 0.062, 1.15 ], [ 0.02, - 7, 0.058, 0.7 ] ] ) { const pts = []; for ( let i = 0; i <= SEG; i ++ ) { const t = i / SEG, p = arch.getPointAt( t ), g = arch.getTangentAt( t ), b = s.face, c = _a.crossVectors( g, b ).normalize(); pts.push( p.clone().addScaledVector( b, Math.sin( t * tw + off * 40 ) * off ).addScaledVector( c, Math.cos( t * tw + off * 40 ) * off ) ); } list.push( wood( new THREE.TubeGeometry( new THREE.CatmullRomCurve3( pts ), SEG, r, LOW ? 5 : 8 ), 1, tone ) ); }
+		const low = [ s.at( - 0.84, 0.42 ), s.at( 0.84, 0.5 ) ]; list.push( stick( low[ 0 ], low[ 1 ], 0.055, 1.1, 1 ) ); put( list, grauholz, here.group );
+		const top = u => { let best = null, e = 9; for ( let i = 20; i < 180; i ++ ) { const p = arch.getPointAt( i / 200 ), d = Math.abs( ( p.x - s.x ) * s.side.x + ( p.z - s.z ) * s.side.z - u ); if ( d < e && p.y > s.y + 0.9 ) { e = d; best = p; } } return best; }, wires = [];
+		for ( let k = 0; k < 9; k ++ ) { const u = - 0.66 + k * 0.145, a = s.at( u, 0.46 ), b = top( u ), l = b.y - a.y, c = V3( a.x, 0, a.z ); wires.push( paint( new THREE.CylinderGeometry( LITE ? 0.0045 : 0.0034, LITE ? 0.0045 : 0.0034, l, 4, LOW ? 5 : 9 ), 0.72, 0.58, 0.34, 1, ( p, i ) => [ Math.cos( p.getY( i ) / l * Math.PI ) * 0.022, k * 2.1 ] ).translate( c.x, a.y + l / 2, c.z ) ); }
+		strumDir.value.copy( s.face ); put( wires, stoff, here.group, false );
+		const a = s.at( - 0.84, 0 ), b = s.at( 0.88, 0 ); block( a.x, a.z, 0.3, b.x, b.z );
+		const NOTES = [ 45, 52, 57, 60, 64, 67, 69, 72, 76 ]; let next = 0;
+		return { here, s, aim: s.at( - 0.15, 1.25 ), go() { NOTES.forEach( ( n, k ) => audio.ding?.( 'saite', n, this.aim, 0.3, true, k * 0.085 ) ); strum.value = 1; quests.hit( 'klang', 'harfe' ); },
+			update( dt ) { strum.value = Math.max( 0.06, strum.value * Math.exp( - dt * 1.1 ) ); if ( ( next -= dt ) < 0 ) { next = rnd( 1.6, 4.2 ); const k = Math.floor( rnd( 0, 7 ) ); if ( here.d < 13 ) { audio.ding?.( 'wehen', NOTES[ k ] + ( k < 2 ? 12 : 0 ), this.aim, rnd( 0.1, 0.24 ), true ); strum.value = Math.max( strum.value, 0.25 ); } } } };
+	} )();
+
+	// ======================= Kunst an der Baumgrenze =======================
+	const kunst = ( () => {
+		const [ x, z ] = WEG.at( 105.2, 3.1 ), y = terrainHeight( x, z ), here = site( x, z ), n = WEG.at( 0.996, 0.087 ), N = V3( n[ 0 ], 0, n[ 1 ] ), E = V3( N.z, 0, - N.x ), R = 1.12, C = V3( x, y + 1.96, z ), list = [], SEG = LOW ? 36 : 72, twigs = LOW ? 5 : 9;
+		for ( let k = 0; k < twigs; k ++ ) { // Ring aus geflochtenen Weidenruten
+			const pts = [], ph = k / twigs * 6.2832, w = 3 + k % 3, off = 0.035 + 0.035 * ( k % 3 ); for ( let i = 0; i < SEG; i ++ ) { const a = i / SEG * 6.28318, tw = a * w * ( k % 2 ? 1 : - 1 ) + ph, r = R + Math.cos( tw ) * off + 0.015 * Math.sin( a * 5 + k ); pts.push( V3( 0, C.y + Math.sin( a ) * r, 0 ).add( _a.copy( C ).setY( 0 ) ).addScaledVector( E, Math.cos( a ) * r ).addScaledVector( N, Math.sin( tw ) * off ) ); }
+			list.push( wood( new THREE.TubeGeometry( new THREE.CatmullRomCurve3( pts, true ), SEG, 0.013 + 0.006 * ( k % 2 ), LOW ? 4 : 5, true ), 1, q( 0.75, 1.35 ) ) );
+		}
+		for ( const e of [ - 1, 1 ] ) { const a = V3( x, 0, z ).addScaledVector( E, e * 0.95 ); a.y = terrainHeight( a.x, a.z ); list.push( stick( a.clone().setY( a.y - 0.2 ), a.clone().addScaledVector( E, - e * 0.1 ).setY( C.y - 0.55 ), 0.045, 0.8 ) ); block( a.x, a.z, 0.28 ); }
+		put( list, grauholz, here.group );
+		// Steinspirale: Kiesel von dunkel nach hell, in der Mitte ein weißer
+		const [ px, pz ] = WEG.at( 106.1, - 1.6 ), stones = [], count = LOW ? 60 : 110; let a = 0.9;
+		for ( let i = 0; i < count; i ++ ) {
+			const r = 0.14 + a * 0.083, k = 1 - i / count, size = 0.05 + 0.028 * ( 1 - k ) + q( - 0.008, 0.008 ), sx = px + Math.cos( a ) * r, sz = pz + Math.sin( a ) * r, g = new THREE.IcosahedronGeometry( size, LOW ? 1 : 2 ), p = g.attributes.position, f = q( 0, 9 );
+			for ( let j = 0; j < p.count; j ++ ) { const v = 1 + 0.13 * Math.sin( p.getX( j ) / size * 2.3 + f ) + 0.1 * Math.cos( p.getZ( j ) / size * 2.9 + f * 2 ); p.setXYZ( j, p.getX( j ) * v * 1.15, p.getY( j ) * 0.62, p.getZ( j ) * v ); } g.computeVertexNormals();
+			const t = 0.07 + 0.52 * k ** 1.3 + q( - 0.025, 0.025 ); stones.push( paint( g, t * 1.03, t, t * 0.94 ).rotateY( f ).translate( sx, terrainHeight( sx, sz ) + size * 0.3, sz ) ); a += ( size * 2.25 ) / r;
+		}
+		stones.push( paint( new THREE.IcosahedronGeometry( 0.1, LOW ? 1 : 3 ).scale( 1.1, 0.68, 1 ), 0.78, 0.76, 0.71 ).translate( px, terrainHeight( px, pz ) + 0.035, pz ) ); put( stones, stoff, here.group );
+		return { here, ring: C, normal: N, spirale: V3( px, terrainHeight( px, pz ), pz ) };
+	} )();
+
+	let warmed = false;
+	function update( dt ) {
+		let any = false;
+		for ( const s of sites ) { s.d = Math.hypot( s.x - eye.x, s.z - eye.z ); s.near = place.now === 'lichtung' && s.d < s.reach; s.group.visible = s.near; any ||= s.near; }
+		if ( ! any ) { audio.roll?.( null, 0 ); return; }
+		if ( ! warmed ) warmed = audio.warm?.() ?? false;
+		if ( sites[ 0 ].near ) bahn.update( dt ); else audio.roll?.( null, 0 );
+		for ( const s of swings ) if ( s.site.near ) sway( s, dt );
+		if ( harfe.here.near ) harfe.update( dt );
+		if ( spiel.here.near ) { // der Wind schaukelt die Röhren, ab und zu klingt eine
+			const g = U.windSpeed.value; spiel.e *= Math.exp( - dt * 0.55 ); if ( spiel.e < 0.03 ) spiel.e = 0; spiel.sail.v += rnd( - 1, 1 ) * dt * 2.2 * g;
+			if ( ( spiel.next -= dt ) < 0 ) { const k = spiel.e; spiel.next = k ? rnd( 0.09, 0.3 ) / ( 0.25 + k ) : rnd( 1.2, 6 ) / Math.max( 0.3, g ); if ( spiel.here.d < 16 ) hit( spiel.mine[ Math.floor( Math.random() * 6 ) ], k ? 0.35 + 0.65 * k : rnd( 0.12, 0.32 ) ); }
+		}
+		if ( inVR && ( holz.here.d < 4 || spiel.here.d < 4 || sites[ 0 ].d < 14 ) ) for ( let i = 0; i < 2; i ++ ) { // mit den Händen anschlagen
+			const h = inputs[ i ] && hands[ inputs[ i ].handedness ]; if ( ! h?.seen ) continue;
+			for ( const c of chimes ) if ( c.here.d < 4 ) { const t = h.tip, in_ = Math.hypot( t.x - c.pos.x, t.z - c.pos.z ) < c.r + 0.02 && t.y < c.pos.y - 0.1 && t.y > c.pos.y - c.len - 0.02; if ( in_ && ! c.in[ i ] ) { hit( c, 0.8, - 1 ); touch.buzz?.( i, 0.3, 30 ); quests.hit( 'klang', c.here === holz.here ? 'holz' : 'spiel' ); } c.in[ i ] = in_; }
+			const b = bahn.balls.find( b => b.mode === 'top' && b.m.position.distanceTo( h.tip ) < 0.075 ); if ( b ) bahn.release();
+		}
+	}
+	const name = () => bahn.full() ? 'Kugel rollen lassen' : bahn.lift.on ? 'Die Kugeln kommen gleich' : 'Kugeln hochziehen', verb = () => bahn.full() ? 'loslassen' : 'am Seil ziehen';
+	const api = { update, audio, sites, bahn, spiel, holz, harfe, kunst, chimes, ray: null, spots: {
+		kugelOben: { get name() { return name(); }, get verb() { return verb(); }, aim: bahn.start, go: bahn.go }, kugelUnten: { get name() { return name(); }, get verb() { return verb(); }, aim: bahn.finish, go: bahn.go },
+		windspiel: { name: 'Windspiel anstupsen', verb: 'anstupsen', wide: 0.5, aim: spiel.aim, go: () => spiel.go() }, klangholz: { name: 'Klangholz anschlagen', verb: 'anschlagen', wide: 1.05, aim: holz.aim, go: () => holz.go() }, windharfe: { name: 'Über die Saiten streichen', verb: 'streichen', wide: 0.8, aim: harfe.aim, go: () => harfe.go() } } };
+	return api;
 } )();
 
 // ---------------------------------------------------------------------------
@@ -3612,7 +4133,7 @@ const settings = {
 	grassShadows: false,
 	showShadowCam: false
 };
-const sound = { on: ! query.has( 'stumm' ), master: 0.8, wind: 0.5, birds: 0.8, crickets: 0.7, steps: 0.5, fire: 0.8, water: 0.7, rain: 0.7, frogs: 0.7, musicOn: ! query.has( 'ohnemusik' ), music: 0.5 };
+const sound = { on: ! query.has( 'stumm' ), master: 0.8, wind: 0.5, birds: 0.8, crickets: 0.7, steps: 0.5, fire: 0.8, water: 0.7, rain: 0.7, frogs: 0.7, klang: 0.7, musicOn: ! query.has( 'ohnemusik' ), music: 0.5 };
 
 let pipeline, bloomPass;
 
@@ -4284,7 +4805,8 @@ function pushOut( pos, cx, cz, rad ) {
 }
 function pushOutOfTrees( pos ) {
 	if ( place.now === 'gipfel' ) return gipfel.hold( pos );
-	for ( const t of treeSpots ) pushOut( pos, t.x, t.z, 0.7 );
+	for ( const t of treeSpots ) pushOut( pos, t.x, t.z, t.s < 0.7 ? 0.55 : 0.7 );
+	{ const r = Math.hypot( pos.x, pos.z ); if ( r > 122 ) { pos.x *= 122 / r; pos.z *= 122 / r; } } // dahinter beginnt die Felswand
 	for ( const o of obstacles ) {
 		// nächster Punkt auf der Strecke a–b
 		const ex = o.bx - o.ax, ez = o.bz - o.az, len2 = ex * ex + ez * ez;
@@ -4631,11 +5153,16 @@ const SPOTS = ( () => {
 				liegen: { eye: p( - 1.08, - 0.8, 0.83 ), yaw: yawOf( 0.72, 0.7 ), body: yawOf( 1, 0 ), pitch: 0.12, lie: true } } };
 		} )(),
 		gipfel: gipfel.spot,
+		grenze: waldpfad.bank,
+		...klang.spots,
+		hinauf: { name: 'Weiter zum Gipfel', verb: 'hinaufgehen', aim: waldpfad.second.at, go: () => { quests.hit( 'aufstieg' ); travel( 'gipfel' ); } },
+		hinab: { name: 'Zurück zur Baumgrenze', verb: 'hinuntergehen', place: 'gipfel', aim: waldpfad.third.at, go: () => travel( 'lichtung', waldpfad.arrive, waldpfad.yaw + Math.PI ) },
 		matte: { name: 'Hängematte', aim: at( HAMMOCK.x, HAMMOCK.z, 0.8 ), exit: at( HAMMOCK.x - 1.1 * hc, HAMMOCK.z + 1.1 * hs, 0 ), poses: {
 			liegen: { eye: at( HAMMOCK.x + 0.75 * hs, HAMMOCK.z + 0.75 * hc, 1.04 ), yaw: HAMMOCK.yaw + 0.35, pitch: 0.5, lie: true } } }
 	};
 } )();
-let aimed = null, alignIn = - 1;
+let aimed = null, aimedName = null, alignIn = - 1;
+klang.ray = ( o, d ) => { if ( inVR ) return pointer( pointHand, o, d ) || pointer( 1 - pointHand, o, d ); o.copy( camera.position ); d.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ); return true; };
 
 // Schwarzblende und Einschlaf-Dunkel: Fläche vor dem ganzen Bild, am Bildschirm und in VR
 const veil = new THREE.Mesh( new THREE.PlaneGeometry( 2, 2 ), new THREE.MeshBasicNodeMaterial( { color: 0x000000, side: THREE.DoubleSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false } ) );
@@ -4756,6 +5283,7 @@ function goTo( to, speed = 3.4 ) {
 }
 
 function sitDown( key, poseName ) {
+	if ( SPOTS[ key ].go ) { if ( transition.t < 0 ) SPOTS[ key ].go(); return; }
 	const spot = SPOTS[ key ], pose = spot.poses[ poseName ] || Object.values( spot.poses )[ 0 ], { exit } = spot;
 	if ( glide.on || rest?.pose === pose ) return;
 	const lower = from => {
@@ -4825,9 +5353,10 @@ const _d = new THREE.Vector3();
 function spotOnRay( origin, dir, reach, wide = 0.9 ) {
 	let best = null, bestT = reach;
 	for ( const [ key, s ] of Object.entries( SPOTS ) ) {
+		if ( ( s.place ?? 'lichtung' ) !== place.now ) continue;
 		_d.copy( s.aim ).sub( origin );
 		const t = _d.dot( dir );
-		if ( t > 0 && t < bestT && _d.addScaledVector( dir, - t ).length() < wide ) { best = key; bestT = t; }
+		if ( t > 0 && t < bestT && _d.addScaledVector( dir, - t ).length() < ( s.wide ?? wide ) ) { best = key; bestT = t; }
 	}
 	return best;
 }
@@ -4863,10 +5392,11 @@ function updateRestUI() {
 	if ( text !== offered ) { offered = text; if ( text ) actBtn.textContent = text; refreshBar(); }
 	if ( rest ) return;
 	const key = transition.t >= 0 ? null : spotOnRay( camera.position, _d2.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ), 8 );
-	if ( key === aimed ) return;
-	aimed = key;
+	const label = key && SPOTS[ key ].name;
+	if ( key === aimed && label === aimedName ) return;
+	aimed = key; aimedName = label;
 	refreshBar();
-	if ( key ) restBtn.textContent = `${ SPOTS[ key ].name }: ${ key === 'matte' ? 'hinlegen' : 'hinsetzen' }${ MOBILE ? '' : ' (E)' }`;
+	if ( key ) restBtn.textContent = `${ SPOTS[ key ].name }${ SPOTS[ key ].go ? '' : `: ${ key === 'matte' ? 'hinlegen' : 'hinsetzen' }` }${ MOBILE ? '' : ' (E)' }`;
 }
 const _d2 = new THREE.Vector3();
 
@@ -4997,7 +5527,7 @@ function updateVRRest( dt ) {
 	if ( seatFor < 0.3 || knobs.some( n => n.on && n.age > 0.6 ) ) key = null;
 	vrAim = key;
 	if ( key ) {
-		const verb = key === 'matte' ? 'hinlegen' : 'hinsetzen';
+		const verb = SPOTS[ key ].verb ?? ( key === 'matte' ? 'hinlegen' : 'hinsetzen' );
 		showVRLabel( `${ SPOTS[ key ].name }\n${ usingHands() ? 'Finger kurz zusammentippen' : 'Trigger' }: ${ verb }`, 0.05 );
 		labelHint = false;
 		vrLabel.position.copy( SPOTS[ key ].aim ); vrLabel.position.y += 0.75;
@@ -7906,6 +8436,7 @@ fSo.add( sound, 'fire', 0, 1.5, 0.05 ).name( 'Lagerfeuer-Knistern' );
 fSo.add( sound, 'rain', 0, 1.5, 0.05 ).name( 'Regen' );
 fSo.add( sound, 'water', 0, 1.5, 0.05 ).name( 'Bach' );
 fSo.add( sound, 'frogs', 0, 1.5, 0.05 ).name( 'Frösche' );
+fSo.add( sound, 'klang', 0, 1.5, 0.05 ).name( 'Klangstationen' );
 fSo.add( sound, 'musicOn' ).name( 'Musik' );
 fSo.add( sound, 'music', 0, 1, 0.05 ).name( 'Musik-Lautstärke' );
 
@@ -8003,6 +8534,7 @@ vSo.add( sound, 'wind', 0, 1.5, 0.05 ).name( 'Wind & Blätter' );
 vSo.add( sound, 'rain', 0, 1.5, 0.05 ).name( 'Regen' );
 vSo.add( sound, 'water', 0, 1.5, 0.05 ).name( 'Bach' );
 vSo.add( sound, 'frogs', 0, 1.5, 0.05 ).name( 'Frösche' );
+vSo.add( sound, 'klang', 0, 1.5, 0.05 ).name( 'Klangstationen' );
 vSo.add( sound, 'musicOn' ).name( 'Musik' );
 vSo.add( sound, 'music', 0, 1, 0.05 ).name( 'Musik-Lautstärke' );
 
@@ -8264,7 +8796,7 @@ const questPage = ( () => {
 		const mk = ( tag, cls, text ) => { const e = document.createElement( tag ); if ( cls ) e.className = cls; if ( text ) e.textContent = text; return e; }, card = mk( 'div', 'card' ), head = mk( 'header' );
 		head.append( mk( 'h2', '', 'Freiwillige Quests' ), mk( 'span', '', `${ quests.total() } von ${ quests.LIST.length }` ) );
 		card.append( head, mk( 'p', '', 'Kleine Ideen, was du hier alles machen kannst. Sie haken sich von selbst ab.' ) );
-		for ( const a of [ ...areas ].sort( ( x, y ) => ( y === place.now ) - ( x === place.now ) ) ) { // der Ort, an dem man ist, zuerst
+		for ( const a of [ ...areas ].sort( ( x, y ) => ( y === quests.here ) - ( x === quests.here ) ) ) { // der Ort, an dem man ist, zuerst
 			const ul = mk( 'ul' );
 			for ( const q of quests.LIST ) if ( q.area === a ) {
 				const li = mk( 'li', quests.done( q ) ? 'ok' : '' ), box = mk( 'div' );
@@ -8285,7 +8817,7 @@ const questPage = ( () => {
 	addEventListener( 'keydown', e => { if ( e.code === 'Escape' || e.code === 'KeyM' ) hide(); } );
 	quests.changed = () => { refreshTiles(); if ( group.parent ) draw(); if ( el.classList.contains( 'open' ) ) html(); };
 	return { group, tiles, draw, hide, show() {
-		if ( inVR ) { area = place.now; draw(); showVRPage( group ); return; }
+		if ( inVR ) { area = quests.here; draw(); showVRPage( group ); return; }
 		closeScreenMenu(); html(); el.scrollTop = 0; el.classList.add( 'open' );
 	} };
 } )();
@@ -8342,6 +8874,17 @@ const watchQuests = ( () => {
 			stay( 'regen', at( 'huette' ) && params.rain > 0.2 && season.now !== 'winter', 12 );
 			stay( 'frosch', at( 'steg' ) && U.night.value > 0.5 && ! season.cold, 15 );
 			stay( 'atem', pastime.breath.on && pastime.breath.t > 60, 0 );
+			if ( Math.hypot( eye.x, eye.z ) > 9 ) {
+				stay( 'weiser', sees( waldpfad.first.at, 22 ) && eye.distanceTo( waldpfad.first.at ) < 5, 1 );
+				WEG.marks.forEach( ( p, i ) => { if ( Math.hypot( p.x - eye.x, p.z - eye.z ) < 10 && sees( to.set( p.x, p.y, p.z ), 24 ) ) quests.hit( 'zeichen', i ); } );
+				waldpfad.men.forEach( ( p, i ) => { if ( p.distanceTo( eye ) < 6 && sees( p, 28 ) ) quests.hit( 'mann', i ); } );
+				stay( 'grenze', Math.hypot( eye.x - WEG.top.x, eye.z - WEG.top.z ) < 6, 1 );
+				stay( 'rast', at( 'grenze' ), 6 );
+				if ( klang.kunst.here.d < 9 ) {
+					const { ring, normal, spirale } = klang.kunst; if ( eye.distanceTo( ring ) < 6 && sees( ring, 20 ) && Math.abs( to.dot( normal ) ) > 0.75 ) quests.hit( 'kunst', 'ring' );
+					if ( eye.distanceTo( spirale ) < 5 && sees( spirale, 24 ) ) quests.hit( 'kunst', 'spirale' );
+				}
+			}
 			stay( 'reh', wild.deer.busy && wild.deer.root.visible && sees( to.copy( wild.deer.root.position ).setY( wild.deer.root.position.y + 0.8 ), 12 ), 1.2 );
 			return;
 		}
@@ -8846,6 +9389,22 @@ const RECIPES = {
 		knock( a, 0.001, [ f * 0.55 ], 0.007, 0.6, 0.9 );
 		return a;
 	},
+	// Klangstationen am Waldpfad, v = MIDI-Note: Holzstab, Bronzeröhre, Glöckchen, gezupfte Saite, Saite im Wind
+	holz( v ) { const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ), a = tones( 1.4, [ [ f, 0.3, 1 ], [ f * 3.93, 0.075, 0.28 ], [ f * 9.3, 0.025, 0.1 ] ], 0.002 ); knock( a, 0, [ f * 0.5, 410 ], 0.008, 0.25, 0.25 ); return a; },
+	rohr( v ) { const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ); return tones( 5, [ [ f, 1.9, 0.75 ], [ f * 1.0016, 1.7, 0.3 ], [ f * 2.756, 0.9, 0.3 ], [ f * 5.404, 0.32, 0.12 ] ], 0.003 ); },
+	glocke( v ) { const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ); return tones( 2.6, [ [ f, 0.8, 0.8 ], [ f * 1.004, 0.7, 0.35 ], [ f * 2.02, 0.42, 0.34 ], [ f * 2.98, 0.2, 0.18 ], [ f * 4.2, 0.09, 0.1 ] ], 0.0015 ); },
+	saite( v ) { const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ); return tones( 4, Array.from( { length: 8 }, ( _, h ) => [ f * ( h + 1 ) * ( 1 + 0.00025 * h * h ), 1.5 / ( h + 1 ) ** 0.8, Math.sin( ( h + 1 ) * 0.9 ) ** 2 / ( h + 1 ) ** 1.25 ] ), 0.0025 ); },
+	wehen( v ) {
+		const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ), n = 5, a = secs( n ), H = [ 1, 2, 3, 4, 5, 6 ].map( h => [ h, rnd( 0, 6 ), rnd( 0.5, 1.3 ), 1 / h ** 1.1 ] );
+		for ( let i = 0; i < a.length; i ++ ) { const s = i / SR, e = Math.sin( Math.PI * s / n ) ** 1.6; for ( const [ h, p, w, g ] of H ) a[ i ] += Math.sin( 6.2832 * f * h * s + p ) * g * e * ( 0.55 + 0.45 * Math.sin( w * s * 2 + p ) ); }
+		return a;
+	},
+	klack( v ) { const a = secs( 0.3 ), f = [ 620, 480, 760 ][ v ]; knock( a, 0.001, [ f, f * 2.4, f * 4.3 ], 0.011, 0.8, 0.25 ); knock( a, 0.045, [ f * 1.1, f * 2.5 ], 0.008, 0.18, 0.1 ); return a; },
+	rollen() { // Holzkugel in hölzerner Rinne: dumpfes Grollen mit feinem Rattern
+		const a = pinkLoop( 3 ); let l = 0, l2 = 0, b = 0, c = 0;
+		for ( let i = 0; i < a.length; i ++ ) { const x = a[ i ]; l += ( x - l ) * 0.09; l2 += ( l - l2 ) * 0.012; b += 0.06 * ( x - b - c * 0.25 ); c += 0.06 * b; a[ i ] = ( l - l2 ) * ( 0.75 + 0.25 * Math.sin( i / SR * 6.2832 * 11 ) * Math.sin( i / SR * 6.2832 * 3 ) ) + b * 0.25; }
+		return a;
+	},
 	// gedämpftes Klavier/Kalimba: v = MIDI-Note
 	note( v ) {
 		const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ), a = secs( 4.5 ), H = 7;
@@ -8859,6 +9418,12 @@ const RECIPES = {
 		return a;
 	}
 };
+function tones( len, parts, att ) { // Summe ausklingender Teiltöne [ Hz, Abklingzeit, Stärke ]
+	const a = secs( len );
+	for ( const [ f, dec, amp ] of parts ) { const w = 6.2832 * f / SR; if ( f > SR * 0.45 ) continue; for ( let i = 0; i < a.length; i ++ ) { const e = Math.exp( - i / SR / dec ); if ( e < 0.0004 ) break; a[ i ] += Math.sin( w * i ) * amp * e * Math.min( 1, i / SR / att ); } }
+	for ( let i = 0, n = Math.floor( 0.05 * SR ); i < n; i ++ ) a[ a.length - 1 - i ] *= i / n;
+	return a;
+}
 function step( v, grass ) {
 	const a = secs( 0.55 ), len = grass ? 0.3 : 0.24;
 	let lp = 0, lp2 = 0;
@@ -9258,6 +9823,21 @@ pastime.audio.wood = () => {
 	play( anyOf( 'steg' ), fire.input, { gain: 0.8, rate: 1.25 } );
 	for ( let i = 0; i < 9; i ++ ) play( anyOf( 'knacks' ), fire.input, { t: now + 0.03 + rnd( 0, 1.1 ) ** 1.6, gain: rnd( 0.2, 0.7 ), rate: rnd( 0.6, 1.5 ) } );
 };
+// Klangstationen am Waldpfad: eine Stimme fürs Rollen, eine für Glöckchen und Klacken, eine für die Station, an der man steht
+{
+	const rollAt = spatial( new THREE.Vector3(), 1.5, 1.2 ), dingAt = spatial( new THREE.Vector3(), 2, 1.1 ), stationAt = spatial( new THREE.Vector3(), 2.6, 1 ); let rolling = null;
+	klang.audio.warm = () => { if ( actx.state !== 'running' ) return false; sfx( 'rollen' ); for ( const v of [ 0, 1, 2 ] ) sfx( 'klack', v ); for ( const v of [ 91, 88, 84, 79 ] ) sfx( 'glocke', v ); for ( const v of [ 60, 62, 64, 67, 69, 72, 74, 76, 79, 81 ] ) sfx( 'holz', v ); for ( const v of [ 72, 74, 76, 79, 81, 84 ] ) sfx( 'rohr', v ); for ( const v of [ 45, 52, 57, 60, 64, 67, 69, 72, 76 ] ) sfx( 'saite', v ); for ( const v of [ 57, 64, 60, 67, 69 ] ) sfx( 'wehen', v ); return true; };
+	klang.audio.ding = ( name, v, pos, gain, station = false, wait = 0 ) => {
+		if ( ! sound.on || actx.state !== 'running' ) return;
+		const o = station ? stationAt : dingAt; o.pa.position.copy( pos ); o.setVolume( sound.klang, 0.35 );
+		play( sfx( name, v ), o.input, { t: actx.currentTime + wait, gain, rate: name === 'klack' ? rnd( 0.92, 1.1 ) : 1 } );
+	};
+	klang.audio.roll = ( pos, speed ) => {
+		if ( ! rolling ) { if ( ! pos || actx.state !== 'running' || ! sfx( 'rollen' ) ) return; rolling = play( sfx( 'rollen' ), rollAt.input, { loop: true, gain: 0 } ); rollAt.setVolume( 1, 0.15 ); }
+		const now = actx.currentTime; if ( pos ) { rollAt.pa.position.copy( pos ); rollAt.setVolume( sound.klang, 0.15 ); rolling.src.playbackRate.setTargetAtTime( 0.55 + 0.4 * Math.min( 2, speed ), now, 0.06 ); }
+		rolling.gain.gain.setTargetAtTime( pos && sound.on ? 0.42 * Math.min( 1, speed / 1.3 ) ** 1.4 : 0, now, 0.05 );
+	};
+}
 let breathVoice = null;
 function updateBreathSound( now ) { // leises Strömen, das mit dem Feuer an- und abschwillt
 	const k = fireMood.k, v = fireMood.breath;
@@ -9404,12 +9984,12 @@ function goPlace( to ) { // nur im Dunkeln aufrufen
 	updateSun(); eye.k = 0; sun.shadow.needsUpdate = true;
 	if ( ! up && place.stale ) { place.stale = false; natur?.capture(); }
 }
-function travel( to ) {
+function travel( to, where, yaw ) {
 	if ( place.now === to ) return;
 	fadeTo( () => {
 		if ( rest ) { rest = null; restChanged(); }
 		stopGlide(); goPlace( to );
-		if ( to === 'gipfel' ) standAt( gipfel.start, gipfel.yaw ); else standAt( V3( 0, 0, 11 ), 0 );
+		if ( to === 'gipfel' ) standAt( gipfel.start, gipfel.yaw ); else standAt( where ?? V3( 0, 0, 11 ), yaw ?? 0 );
 		refreshMenus();
 	} );
 }
@@ -9514,6 +10094,7 @@ function animateNow() {
 	}
 	campfire.update();
 	fireflies.grow( dt );
+	shade.follow( U.eye.value ); waldpfad.update(); klang.update( dt ); U.nah.value = THREE.MathUtils.smoothstep( Math.hypot( U.eye.value.x, U.eye.value.z ), 30, 100 ); // Kopf, nicht player.pos: das ruht in der Brille
 	eye.update( dt, player.pos.x, player.pos.z );
 	rain.update( dt );
 	const down = place.now === 'lichtung'; // am Gipfel ruhen die Tiere und Dinge der Lichtung
