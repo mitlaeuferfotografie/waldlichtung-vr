@@ -35,7 +35,7 @@
 	#menu svg { width: 22px; height: 22px; display: block; margin: auto; fill: #f3e6c8; }
 	#tiles { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; opacity: 0; visibility: hidden; transition: opacity .35s, visibility .35s; background: rgba(8,14,12,.35); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); overflow: auto; }
 	#tiles.open { opacity: 1; visibility: visible; }
-	#tiles .grid { display: grid; grid-template-columns: repeat(60, 1fr); column-gap: 0; row-gap: clamp(8px, 1.6vw, 16px); width: min(800px, calc(100vw - 28px)); padding: 76px 0 64px; }
+	#tiles .grid { display: grid; grid-template-columns: repeat(60, 1fr); column-gap: 0; row-gap: clamp(8px, 1.6vw, 16px); width: min(800px, calc(100vw - 28px)); padding: 28px 0 46px; }
 	#tiles button { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 20px; transform: translateY(16px); transition: transform .45s cubic-bezier(.2,.8,.3,1), filter .2s; -webkit-tap-highlight-color: transparent; }
 	#tiles.open button { transform: none; }
 	#tiles button:hover, #tiles button:focus-visible { filter: brightness(1.15); outline: none; transform: translateY(-4px) scale(1.02); }
@@ -44,11 +44,30 @@
 	#tiles button { margin: 0 clamp(4px, .8vw, 8px); } #tiles .big { grid-column: span 10; } #tiles .small { grid-column: span 10; }
 	@media (max-width: 520px) and (orientation: portrait) { #tiles .grid { width: min(372px, calc(100vw - 18px)); row-gap: 8px; padding-top: 68px; } #tiles .big { grid-column: span 20; } #tiles .small { grid-column: span 12; } }
 	#info { display: none; }
+	#tiles .wide { grid-column: 1 / -1; order: -1; justify-self: center; width: min(520px, 100%); }
+	#quests { position: fixed; inset: 0; z-index: 22; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; background: rgba(8,14,12,.5); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); overflow: auto; color: #f3e6c8; }
+	#quests.open { opacity: 1; visibility: visible; }
+	#quests .card { width: min(860px, calc(100vw - 32px)); margin: 0 auto; padding: calc(30px + env(safe-area-inset-top)) 0 20px; }
+	#quests header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+	#quests h2 { margin: 0; font-size: 26px; font-weight: 600; } #quests header span { color: #ffdf9a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+	#quests p { margin: 6px 0 0; color: rgba(243,230,200,.8); line-height: 1.5; }
+	#quests h3 { margin: 26px 0 10px; font-size: 17px; font-weight: 600; color: #ffdf9a; }
+	#quests ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 8px; }
+	#quests li { display: flex; gap: 12px; padding: 11px 14px; border-radius: 14px; background: rgba(27,38,32,.82); }
+	#quests li i { flex: none; width: 24px; height: 24px; box-sizing: border-box; border: 2px solid rgba(243,230,200,.45); border-radius: 50%; font: 700 14px/20px system-ui, sans-serif; text-align: center; }
+	#quests li b { display: block; font-weight: 600; line-height: 1.5; } #quests li small { display: block; font-size: 13.5px; line-height: 1.4; color: rgba(243,230,200,.75); }
+	#quests li.ok { background: rgba(77,59,34,.82); } #quests li.ok i { border-color: #ffcf7a; background: #ffcf7a; color: #2a2013; }
+	#quests footer { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(8,14,12,.96) 30%); }
+	#quests button { min-height: 44px; padding: 0 18px; border: 1px solid rgba(243,230,200,.35); border-radius: 22px; background: rgba(27,38,32,.95); color: #f3e6c8; font: 15px system-ui, sans-serif; cursor: pointer; }
+	#quests button.main { background: #ffd479; border-color: #ffd479; color: #222; font-weight: 600; } #quests button:hover { filter: brightness(1.12); } #quests button:focus-visible { outline: 2px solid #ffdf9a; outline-offset: 2px; }
+	#questnote { position: fixed; left: 50%; top: calc(18px + env(safe-area-inset-top)); z-index: 23; display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; max-width: calc(100vw - 150px); padding: 10px 24px 10px 18px; border-radius: 30px; background: rgba(22,32,26,.86); color: #f3e6c8; opacity: 0; transform: translate(-50%, -14px); transition: opacity .6s, transform .6s; pointer-events: none; }
+	#questnote.open { opacity: 1; transform: translate(-50%, 0); } #questnote i { grid-row: span 2; font: 600 24px/1 system-ui, sans-serif; color: #ffcf7a; } #questnote span { font-size: 13px; color: #ffdf9a; } #questnote b { font-weight: 600; line-height: 1.3; }
+	@media (prefers-reduced-motion: reduce) { #questnote { transition: opacity .6s; transform: translate(-50%, 0); } }
 	#werte { position: fixed; left: calc(12px + env(safe-area-inset-left)); bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 7; display: none; margin: 0; padding: 0; border: 0; background: none; color: rgba(243,230,200,.62); font: 11px/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums; text-align: left; text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; transition: opacity .8s; }
 	#werte span { display: none; }
 	.werte #werte { display: block; }
 	#tiles.open ~ #werte { display: block; z-index: 21; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 20px); padding: 6px 14px; border-radius: 16px; background: rgba(20,30,24,.72); color: rgba(243,230,200,.85); font-size: 12px; text-align: center; pointer-events: auto; cursor: pointer; }
-	#tiles.open ~ #VRButton { visibility: hidden; }
+	#tiles.open ~ #VRButton, #quests.open ~ #VRButton { visibility: hidden; }
 	#tiles.open ~ #werte span { display: inline; color: #ffdf9a; white-space: nowrap; }
 	.tech #info { display: block; }
 	.tech .lil-gui.autoPlace { top: calc(72px + env(safe-area-inset-top)) !important; max-height: calc(100vh - 90px); }
@@ -192,6 +211,8 @@
 <button id="menu" aria-label="Menü"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/></svg></button>
 <div id="tiles" role="dialog" aria-label="Menü"><div class="grid"></div></div>
 <button id="werte"></button>
+<div id="quests" role="dialog" aria-label="Freiwillige Quests"></div>
+<div id="questnote" role="status"></div>
 <div id="rest"><button></button><button style="display:none"></button><button style="display:none"></button></div>
 <div id="fulltip"><b>Vollbild auf dem iPhone</b><ol><li>Unten in Safari auf <b>Teilen</b> tippen (Quadrat mit Pfeil, evtl. erst auf „…“)</li><li><b>Zum Home-Bildschirm</b> wählen und hinzufügen</li><li>Waldlichtung über das neue Symbol starten</li></ol><button>Verstanden</button></div>
 <div id="hint">Ins Bild klicken, um loszulaufen<br><small>W A S D laufen · Maus umsehen · Shift rennen · E hinsetzen · M Menü</small></div>
@@ -347,7 +368,57 @@ function terrainHeight( x, z ) {
 	for ( let u = - 1.2; u <= 1.3; u += 0.25 ) for ( let v = - 1.75; v <= 1.8; v += 0.35 ) top = Math.max( top, terrainHeight( ...shelterPoint( v, u ) ) );
 	SHELTER.y = top + 0.09; SHELTER.seat = SHELTER.y + 0.52;
 }
-const walkHeight = ( x, z ) => onDock( x, z ) ? DOCK.y : onShelter( x, z ) ? SHELTER.y : terrainHeight( x, z ); // begehbare Höhe: Steg und Hüttenboden zählen mit
+const place = { now: 'lichtung', stale: false }; // Ort, an dem man gerade ist: 'lichtung' oder 'gipfel' (gewechselt wird mit goPlace)
+// Freiwillige Quests: Anregungen, was man hier alles tun kann. Sie haken sich von selbst ab, sobald man es tut; nichts drängt, nichts geht verloren.
+//   quests.hit( Schlüssel, Kennung ) zählt; was man nur sieht oder abwartet, prüft watchQuests. n = so viele verschiedene braucht es
+const quests = ( () => {
+	const LIST = [
+		[ 'lichtung', 'feuer', 'Ein Scheit nachlegen', 'Vom Holzstapel nehmen und ins Lagerfeuer werfen' ],
+		[ 'lichtung', 'tee', 'Eine Tasse Tee trinken', 'Die Kanne steht auf der Baumscheibe an der Decke' ],
+		[ 'lichtung', 'marshmallow', 'Ein Marshmallow goldbraun rösten', 'Geduldig über die Glut halten, dann essen' ],
+		[ 'lichtung', 'stein', 'Einen Stein flitschen', 'Kiesel vom Steg flach übers Wasser werfen (nicht im Winter)' ],
+		[ 'lichtung', 'stein3', 'Dreimal hüpfen lassen', 'Ein einziger Stein, drei Sprünge: schnell und ganz flach' ],
+		[ 'lichtung', 'laterne', 'Eine Laterne auf den Teich setzen', 'Am schönsten in der Dämmerung' ],
+		[ 'lichtung', 'matte', 'In der Hängematte schaukeln', 'Einfach ein Weilchen liegen bleiben' ],
+		[ 'lichtung', 'regen', 'Dem Regen zuhören', 'Trocken im Unterstand sitzen, während es regnet' ],
+		[ 'lichtung', 'frosch', 'Das Froschkonzert besuchen', 'Nachts auf dem Steg sitzen (nicht im Winter)' ],
+		[ 'lichtung', 'atem', 'Eine Minute mitatmen', 'Die Atemübung im Menü starten' ],
+		[ 'lichtung', 'reh', 'Ein Reh entdecken', 'Es kommt ab und zu an den Waldrand' ],
+		[ 'lichtung', 'gast', 'Besuch bekommen', 'Ganz still sitzen, bis ein kleines Tier auf dir landet' ],
+		[ 'gipfel', 'oben', 'Auf den Gipfel kommen', 'Im Menü auf „Zum Gipfel“' ],
+		[ 'gipfel', 'kreuz', 'Am Gipfelkreuz stehen', 'Ein paar Schritte hinauf auf den Hügel' ],
+		[ 'gipfel', 'bank', 'Auf der Gipfelbank ausruhen', 'Hinsetzen und ins Tal schauen' ],
+		[ 'gipfel', 'dohlen', 'Den Dohlen beim Segeln zusehen', 'Tagsüber kreisen sie vor der Kante' ],
+		[ 'gipfel', 'see', 'Den Bergsee finden', 'Er liegt hinter dem Wald' ],
+		[ 'gipfel', 'unten', 'Die Lichtung im Wald entdecken', 'Vorn an der Kante stehen und hinunterschauen' ],
+		[ 'gipfel', 'huette', 'Die Berghütte erspähen', 'Sie klebt drüben am Hang' ],
+		[ 'gipfel', 'nebel', 'Über dem Nebelmeer stehen', 'Frühmorgens oder mit der Stimmung „Morgennebel“' ],
+		[ 'gipfel', 'abend', 'Den Sonnenuntergang erleben', 'Gegen 18 Uhr oder mit „Goldener Abend“, Blick ins Tal' ],
+		[ 'himmel', 'wagen', 'Den Großen Wagen finden', 'Nachts hoch in den Himmel schauen' ],
+		[ 'himmel', 'sterne', 'Drei Sternbilder anschauen', 'Den Blick ruhig auf hellen Sternen lassen', 3 ],
+		[ 'himmel', 'schnuppe', 'Eine Sternschnuppe sehen', 'In klaren Nächten, mit etwas Geduld' ],
+		[ 'himmel', 'jahr', 'Alle vier Jahreszeiten erleben', 'Sie lassen sich im Menü wechseln', 4 ],
+	].map( ( [ area, key, name, hint, n = 1 ] ) => ( { area, key, name, hint, n } ) );
+	const AREAS = { lichtung: 'Auf der Lichtung', gipfel: 'Auf dem Gipfel', himmel: 'Himmel & Jahreszeiten' }, KEY = 'waldlichtung-quests';
+	let st = { seen: {}, tell: true };
+	try { const s = JSON.parse( localStorage.getItem( KEY ) ); if ( s && s.seen ) st = { seen: s.seen, tell: s.tell !== false }; } catch {}
+	const save = () => { try { localStorage.setItem( KEY, JSON.stringify( st ) ); } catch {} };
+	const count = q => Math.min( q.n, st.seen[ q.key ]?.length ?? 0 ), done = q => count( q ) >= q.n;
+	const api = { LIST, AREAS, count, done, notice: null, changed: null, last: null,
+		get tell() { return st.tell; }, set tell( v ) { st.tell = v; save(); },
+		open: key => ! done( LIST.find( q => q.key === key ) ),
+		total: () => LIST.filter( done ).length,
+		hit( key, id = 1 ) {
+			const q = LIST.find( q => q.key === key ), had = st.seen[ key ] ??= [];
+			if ( had.length >= q.n || had.includes( id ) ) return;
+			had.push( id ); save(); api.last = key;
+			if ( st.tell ) api.notice?.( q, done( q ) );
+			api.changed?.();
+		},
+		reset() { st.seen = {}; save(); api.changed?.(); } };
+	return api;
+} )();
+const walkHeight = ( x, z ) => place.now === 'gipfel' ? gipfel.high( x, z ) : onDock( x, z ) ? DOCK.y : onShelter( x, z ) ? SHELTER.y : terrainHeight( x, z ); // begehbare Höhe: Steg und Hüttenboden zählen mit
 
 // ---------------------------------------------------------------------------
 // Renderer, Szene, Kamera
@@ -525,6 +596,15 @@ function pushAt( root, tall ) { // wohin ein Halm mit diesem Fußpunkt ausweicht
 // Fotografierte Natur (abschaltbar im Menü oder mit ?einfach): gescannte Vorlagen von Poly Haven (CC0), in Blender verkleinert und gebacken.
 //   Normalenbilder: R,G = Neigung, B = Umgebungsverdeckung
 const plainNature = query.has( 'einfach' ) || ( () => { try { return localStorage.getItem( 'waldlichtung-natur' ) === 'einfach'; } catch { return false; } } )();
+const rundbild = async ( name, color, aniso, both = false ) => { // vorab gerechnete Bilder der Berge; laden nebenher
+	const t = await new THREE.TextureLoader().setPath( 'natur/' ).loadAsync( name + '.webp' );
+	if ( color ) t.colorSpace = THREE.SRGBColorSpace;
+	t.flipY = false; t.wrapS = THREE.RepeatWrapping; if ( both ) t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso;
+	return t;
+};
+const sternLader = rundbild( LOW ? 'sterne_klein' : 'sterne', false, 1 );
+const bergLader = Promise.all( [ 'berge', 'berge_n' ].map( ( name, i ) => rundbild( name + ( LOW ? '_klein' : '' ), ! i, LOW ? 2 : 4 ) ) );
+const gipfelLader = Promise.all( [ 'gipfel', 'gipfel_n', 'gipfel_fels' ].map( ( name, i ) => rundbild( name + ( LITE && i < 2 ? '_klein' : '' ), ! i, LITE ? 2 : 6, i === 2 ) ) );
 const natur = ! plainNature ? await ( async () => {
 	const T = new THREE.TextureLoader().setPath( 'natur/' ), G = new GLTFLoader().setPath( 'natur/' );
 	const tex = async ( name, color, flip = true ) => { const t = await T.loadAsync( name ); if ( color ) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = flip; t.anisotropy = LOW ? 4 : 8; return t; };
@@ -650,20 +730,8 @@ const dirFrom = ( elevDeg, azDeg ) => new THREE.Vector3().setFromSphericalCoords
 // --- Sterne: Kugel um die Szene, Sterne per Zellen-Rauschen im Shader, funkeln leicht
 // Milchstraße: einmal als Bild berechnet (Länge × Breite im Milchstraßen-System), im Shader nur noch nachgeschlagen
 U.galPole = uniform( new THREE.Vector3( 0.62, 0.35, 0.7 ).normalize() ); U.galMid = uniform( new THREE.Vector3( 1, 0, 0 ) ); U.galSide = uniform( new THREE.Vector3( 0, 1, 0 ) );
-const milkyTex = ( () => {
-	const W = LOW ? 1024 : 2048, H = LOW ? 128 : 256, data = new Uint8Array( W * H * 4 ), r = mulberry32( 4711 ), T = new Float32Array( 4096 ).map( () => r() );
-	const val = ( x, y, per ) => { const i = Math.floor( x ), j = Math.floor( y ), f = x - i, g = y - j, u = f * f * ( 3 - 2 * f ), v = g * g * ( 3 - 2 * g ), at = ( a, b ) => T[ ( ( ( a % per ) + per ) % per * 131 + ( b + 64 ) * 977 ) & 4095 ]; return ( at( i, j ) * ( 1 - u ) + at( i + 1, j ) * u ) * ( 1 - v ) + ( at( i, j + 1 ) * ( 1 - u ) + at( i + 1, j + 1 ) * u ) * v; };
-	const fbm = ( x, y, p, n ) => { let s = 0, a = 0.5; for ( let i = 0; i < n; i ++ ) { s += a * val( x, y, p ); x = x * 2; y = y * 2 + 17; p *= 2; a *= 0.5; } return s; };
-	for ( let j = 0; j < H; j ++ ) for ( let i = 0; i < W; i ++ ) {
-		const l = i / W, b = ( j / ( H - 1 ) - 0.5 ) * 80, core = Math.exp( - ( ( ( l - 0.5 ) / 0.13 ) ** 2 ) ), n = fbm( l * 24, b * 0.075 + 9, 24, 5 ), n2 = fbm( l * 40 + n * 2, b * 0.13 + 30, 40, 4 );
-		const wide = 9 + 9 * core + 6 * ( n - 0.5 ), band = Math.exp( - ( ( b / wide ) ** 2 ) ), rift = Math.exp( - ( ( ( b - 1.5 - 9 * ( n2 - 0.5 ) ) / ( 2.2 + 2.5 * core ) ) ** 2 ) ) * Math.min( 1, Math.max( 0, n2 * 3 - 0.9 ) ); // dunkle Staubwolken in der Mitte
-		let v = band * ( 0.35 + 0.95 * core ) * ( 0.35 + 1.35 * n ) * ( 1 - 0.78 * rift );
-		v *= Math.min( 1, ( 40 - Math.abs( b ) ) / 10 );
-		data.set( [ 255 * Math.min( 1, v * ( 0.92 + 0.2 * core ) ), 255 * Math.min( 1, v * 0.92 ), 255 * Math.min( 1, v * ( 1.08 - 0.3 * core ) ), 255 ], ( j * W + i ) * 4 );
-	}
-	const t = new THREE.DataTexture( data, W, H ); t.wrapS = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
-	return t;
-} )();
+const milkyTex = await sternLader; // Milchstraße, vorab gerechnet: werkzeug/gipfel/backen.mjs
+milkyTex.generateMipmaps = false; milkyTex.minFilter = THREE.LinearFilter;
 const stars = ( () => {
 	const mat = new THREE.MeshBasicNodeMaterial( { side: THREE.BackSide, transparent: true, depthWrite: false, fog: false } );
 	const dir = normalize( positionWorld.sub( cameraPosition ) );
@@ -738,7 +806,7 @@ const _sunDir = new THREE.Vector3(), _moonDir = new THREE.Vector3();
 const eye = { base: 1, day: 1, k: 0, gain: () => 1 + 0.16 * eye.k * eye.day * ( season.now === 'winter' ? 0.25 : 1 ),
 	update( dt, x, z ) {
 		if ( ! natur ) return;
-		const S = THREE.MathUtils.smoothstep, want = Math.max( 1 - S( Math.hypot( x - POND.x, z - POND.z ), 4.2, 8 ), 0.6 * S( Math.hypot( x, z ), 12, 17 ) );
+		const S = THREE.MathUtils.smoothstep, want = place.now === 'gipfel' ? 0 : Math.max( 1 - S( Math.hypot( x - POND.x, z - POND.z ), 4.2, 8 ), 0.6 * S( Math.hypot( x, z ), 12, 17 ) );
 		eye.k += ( want - eye.k ) * ( 1 - Math.exp( - dt / 1.2 ) );
 		renderer.toneMappingExposure = eye.base * eye.gain();
 	} };
@@ -776,7 +844,8 @@ function updateSun() {
 	const wk = weather.k; // Regenwolken nehmen das direkte Licht weg
 	sun.intensity *= 1 - 0.9 * wk;
 	sun.color.lerp( _c1.setRGB( 0.75, 0.82, 0.9 ), 0.8 * wk );
-	sun.target.position.set( 0, 0, 0 );
+	const up = place.now === 'gipfel', grow = up ? 10 : 1; // am Gipfel reicht der Blick weiter: Himmelskörper hinter die fernsten Berge
+	if ( up ) { sun.target.position.copy( gipfel.C ); sun.position.add( gipfel.C ); } else sun.target.position.set( 0, 0, 0 );
 	U.sunColor.value.copy( sun.color ).multiplyScalar( Math.min( 1, sun.intensity / 1.5 ) );
 
 	// Himmelslicht: tagsüber hellblau, nachts dunkles Blau
@@ -829,18 +898,21 @@ function updateSun() {
 	// Bodennebel: stark um Sonnenauf-/-untergang, nachts dünn, mittags fast weg
 	U.mist.value = params.mist * ( 0.06 + 0.75 * Math.exp( - ( ( ( elev - 3 ) / 11 ) ** 2 ) ) + 0.3 * nightK + 0.2 * wk );
 
+	U.meer.value = Math.min( 1, params.mist * ( ( params.time < 13 ? 1 : 0.34 ) * Math.exp( - ( ( ( elev - 4 ) / 13 ) ** 2 ) ) + 0.22 * nightK ) ) * ( 1 - 0.5 * wk ); // Nebelmeer im Tal, vom Gipfel aus gesehen
+
 	// nachts etwas heller belichten (wie das Auge, das sich anpasst)
 	eye.base = settings.exposure * ( 1 + 0.9 * nightK ); eye.day = dayK;
 	renderer.toneMappingExposure = eye.base * eye.gain();
 
 	const low = Math.exp( - ( ( ( elev - 8 ) / 16 ) ** 2 ) ); // flache Sonne -> kräftigere Strahlen
-	U.rays.value.copy( sun.color ).multiplyScalar( settings.godraysPower * ( elev > - 3 ? Math.min( 1, sun.intensity / 2 ) * ( 0.04 + 0.38 * low ) : 0.05 * sun.intensity / 0.42 ) );
+	U.rays.value.copy( sun.color ).multiplyScalar( settings.godraysPower * ( up ? 0 : 1 ) * ( elev > - 3 ? Math.min( 1, sun.intensity / 2 ) * ( 0.04 + 0.38 * low ) : 0.05 * sun.intensity / 0.42 ) );
 
-	moon.position.copy( _moonDir ).multiplyScalar( 420 );
+	for ( const o of [ stars, overcast, moon, sunDisc ] ) { o.scale.setScalar( grow ); o.position.copy( sun.target.position ); }
+	moon.position.addScaledVector( _moonDir, 420 * grow );
 	U.gloom.value = wk; overcast.visible = wk > 0.001;
 	const open = wk < 0.995; // sonst ist alles hinter der Wolkendecke
 	moon.visible = nightK > 0.01 && open;
-	sunDisc.position.copy( _sunDir ).multiplyScalar( 430 );
+	sunDisc.position.addScaledVector( _sunDir, 430 * grow );
 	sunDisc.visible = elev > - 3 && open;
 	stars.visible = nightK > 0.01 && open;
 	sky.visible = nightK < 0.995 && open; // nachts völlig vom Sternenhimmel verdeckt
@@ -1567,7 +1639,8 @@ const treeSpots = [];
 	const needleMat = foliageMaterial( needleTex, [ 0.016, 0.042, 0.02 ], [ 0.11, 0.21, 0.075 ], [ 0.11, 0.15, 0.045 ], 0.02, true, 0.15 );
 	const leafMat = foliageMaterial( leafTex, [ 0.035, 0.085, 0.015 ], [ 0.21, 0.36, 0.06 ], [ 0.33, 0.29, 0.06 ], 0.045, true, 0.9, 'laub' );
 	const birchLeafMat = foliageMaterial( leafTex, [ 0.055, 0.11, 0.02 ], [ 0.27, 0.38, 0.08 ], [ 0.48, 0.38, 0.08 ], 0.06, true, 0.9, 'birke' );
-	const barkMat = barkMaterial( false, true ), birchMat = barkMaterial( true, true );
+	const barkMat = forest.bark = barkMaterial( false, true ), birchMat = barkMaterial( true, true );
+	forest.needle = needleMat;
 
 	const tpl = {};
 	const real = ( key, L, near, size ) => { tpl[ key + 'nah' ][ 0 ] = sprayTemplate( L.blobs, near, size ); tpl[ key + 'fern' ][ 0 ] = sprayTemplate( L.blobs, LOW ? 5 : MID ? 6 : 9, size * 1.55 ); };
@@ -1724,11 +1797,11 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 		wetted( mat, 0.42, mix( mix( float( 0.5 ), float( 0.24 ), smooth ), float( 0.75 ), m ), float( 1 ), mix( float( 0.2 ), float( 0.05 ), m ).mul( smooth.mul( 0.7 ).add( 0.3 ) ) ); snowed( mat );
 	}
 	const _v0 = V3( 0, 0, 0 );
-	const scan = ( name, x, z, w, sink, turn, moos, geo = natur.steine[ name ] ) => {
+	const scan = ( name, x, z, w, sink, turn, moos, geo = natur.steine[ name ], high = terrainHeight ) => {
 		const g = geo.clone(); g.computeBoundingBox(); g.boundingBox.getCenter( _v0 ); g.translate( - _v0.x, - g.boundingBox.min.y, - _v0.z ); g.computeBoundingBox();
-		const b = g.boundingBox, k = w / Math.max( b.max.x - b.min.x, b.max.z - b.min.z ), n = g.attributes.position.count, a = new Float32Array( n ), y = terrainHeight( x, z ) - sink * k * b.max.y;
+		const b = g.boundingBox, k = w / Math.max( b.max.x - b.min.x, b.max.z - b.min.z ), n = g.attributes.position.count, a = new Float32Array( n ), y = high( x, z ) - sink * k * b.max.y;
 		g.scale( k, k, k ).rotateY( turn ).translate( x, y, z );
-		for ( let i = 0; i < n; i ++ ) a[ i ] = g.attributes.position.getY( i ) - terrainHeight( g.attributes.position.getX( i ), g.attributes.position.getZ( i ) );
+		for ( let i = 0; i < n; i ++ ) a[ i ] = g.attributes.position.getY( i ) - high( g.attributes.position.getX( i ), g.attributes.position.getZ( i ) );
 		g.setAttribute( 'aFuss', new THREE.BufferAttribute( a, 1 ) ); g.setAttribute( 'aMoos', new THREE.BufferAttribute( new Float32Array( n ).fill( moos ), 1 ) );
 		natur.blob( x, z, w * 0.95, 0.6 );
 		return g;
@@ -2196,7 +2269,7 @@ const campfire = ( () => {
 		light.position.set( Math.sin( t * 5.3 ) * 0.05 + ( level - 1 ) * 0.1, 1.0 + level * 0.15, Math.cos( t * 4.1 ) * 0.05 );
 		if ( inVR ) U.eye.value.setFromMatrixPosition( renderer.xr.getCamera().matrixWorld ); else U.eye.value.copy( camera.position );
 	}
-	return { update, feed, extra, position: FIRE };
+	return { update, feed, extra, position: FIRE, group };
 } )();
 
 // ---------------------------------------------------------------------------
@@ -2205,6 +2278,7 @@ const campfire = ( () => {
 //   Gezeichnet wird nur, was über und zwischen den Bäumen frei bleibt, ohne Schatten und Lichtschleifen.
 // ---------------------------------------------------------------------------
 
+const bergBilder = await bergLader;
 const distant = ( () => {
 	const M = THREE.MathUtils, S = M.smoothstep, R0 = 170, R1 = 336, NA = LOW ? 1024 : 2048, NR = LOW ? 160 : 320, rp = mulberry32( 4711 );
 	const perm = new Uint8Array( 512 ); { const p = Array.from( { length: 256 }, ( _, i ) => i ); for ( let i = 255; i > 0; i -- ) { const j = Math.floor( rp() * ( i + 1 ) ); [ p[ i ], p[ j ] ] = [ p[ j ], p[ i ] ]; } for ( let i = 0; i < 512; i ++ ) perm[ i ] = p[ i & 255 ]; }
@@ -2225,40 +2299,20 @@ const distant = ( () => {
 		const side = 1 - S( Math.abs( ( a - 250 + 540 ) % 360 - 180 ), 58, 92 ); // läuft zu beiden Seiten in niedrige Waldhügel aus
 		return 24 + ( ( h + 98 ** 4 ) ** 0.25 - 24 ) * side;
 	} );
-	const Y = new Float32Array( NA * NR ), dr = ( R1 - R0 ) / ( NR - 1 ), da = Math.PI * 2 / NA;
-	for ( let i = 0; i < NA; i ++ ) {
+	const Y = new Float32Array( NA * NR ).fill( NaN ), dr = ( R1 - R0 ) / ( NR - 1 ), da = Math.PI * 2 / NA;
+	const rise = ( i, j ) => { // Höhe eines Netzpunkts, erst gerechnet, wenn jemand fragt
 		const sa = Math.sin( i * da ), ca = Math.cos( i * da ), width = 128 + 20 * noise( sa * 5 + 9, ca * 5 );
-		for ( let j = 0; j < NR; j ++ ) {
-			const r = R0 + j * dr, u = ( r - R0 ) / width, x = sa * r, z = ca * r;
-			const wx = x + 16 * noise( x * 0.017 + 3, z * 0.017 ), wz = z + 16 * noise( x * 0.017, z * 0.017 + 40 );
-			let ridge = 0, amp = 0.5, f = 0.0125, keep = 1;
-			for ( let o = 0; o < 6; o ++ ) { let n = 1 - Math.abs( noise( wx * f + o * 17, wz * f - o * 9 ) ); n *= n; ridge += n * amp * keep; keep = M.clamp( n * 1.3, 0, 1 ); amp *= 0.53; f *= 2.07; }
-			const E = u < 1 ? Math.pow( u, 1.25 ) : 1 - ( u - 1 ) * 1.3;
-			Y[ j * NA + i ] = - 9 + ( crest[ i ] + 9 ) * E * ( 0.7 + 0.42 * ridge );
-		}
-	}
-	const at = ( i, j ) => Y[ Math.min( NR - 1, Math.max( 0, j ) ) * NA + ( i + NA ) % NA ];
+		const r = R0 + j * dr, u = ( r - R0 ) / width, x = sa * r, z = ca * r;
+		const wx = x + 16 * noise( x * 0.017 + 3, z * 0.017 ), wz = z + 16 * noise( x * 0.017, z * 0.017 + 40 );
+		let ridge = 0, amp = 0.5, f = 0.0125, keep = 1;
+		for ( let o = 0; o < 6; o ++ ) { let n = 1 - Math.abs( noise( wx * f + o * 17, wz * f - o * 9 ) ); n *= n; ridge += n * amp * keep; keep = M.clamp( n * 1.3, 0, 1 ); amp *= 0.53; f *= 2.07; }
+		const E = u < 1 ? Math.pow( u, 1.25 ) : 1 - ( u - 1 ) * 1.3;
+		return Y[ j * NA + i ] = - 9 + ( crest[ i ] + 9 ) * E * ( 0.7 + 0.42 * ridge );
+	};
+	const at = ( i, j ) => { i = ( i + NA ) % NA; j = Math.min( NR - 1, Math.max( 0, j ) ); const y = Y[ j * NA + i ]; return y === y ? y : rise( i, j ); };
 
 	// --- Texturen: Farbe und Normale + Mulden-Schatten
-	const col = new Uint8Array( NA * NR * 4 ), nor = new Uint8Array( NA * NR * 4 );
-	const srgb = v => 255 * Math.pow( M.clamp( v, 0, 1 ), 1 / 2.2 );
-	const W = NA / 256;
-	let c0 = 0, c1 = 0, c2 = 0;
-	const lerp = ( r, g, b, t ) => { c0 += ( r - c0 ) * t; c1 += ( g - c1 ) * t; c2 += ( b - c2 ) * t; };
-	for ( let j = 0; j < NR; j ++ ) for ( let i = 0; i < NA; i ++ ) {
-		const k = ( j * NA + i ) * 4, r = R0 + j * dr, sa = Math.sin( i * da ), ca = Math.cos( i * da ), y = at( i, j );
-		const gr = ( at( i, j + 1 ) - at( i, j - 1 ) ) / ( 2 * dr ), ga = ( at( i + 1, j ) - at( i - 1, j ) ) / ( 2 * da * r ), l = 1 / Math.hypot( gr, ga, 1 );
-		const nx = ( - gr * sa - ga * ca ) * l, ny = l, nz = ( - gr * ca + ga * sa ) * l;
-		const near = ( at( i + 2 * W, j ) + at( i - 2 * W, j ) + at( i + 5 * W, j ) + at( i - 5 * W, j ) ) / 4, ao = M.clamp( 0.85 + ( y - near ) * 0.035, 0.35, 1 );
-		const x = sa * r, z = ca * r, n1 = noise( x * 0.05, z * 0.05 ), n2 = noise( x * 0.35, z * 0.35 + y * 0.2 ), layer = 0.5 + 0.5 * Math.sin( y * 0.42 + n1 * 4 + x * 0.03 );
-		c0 = 0.15 + 0.1 * layer + 0.05 * n2; c1 = 0.145 + 0.09 * layer + 0.05 * n2; c2 = 0.14 + 0.075 * layer + 0.05 * n2;
-		lerp( 0.1, 0.13, 0.045, S( ny, 0.36, 0.52 ) * ( 1 - S( y + n1 * 22, 118, 146 ) ) * 0.85 ); // Almwiesen
-		lerp( 0.028 + 0.012 * n2, 0.05 + 0.02 * n2, 0.022, S( ny + n2 * 0.12, 0.26, 0.36 ) * ( 1 - S( y + n1 * 26 + n2 * 14, 78, 100 ) ) ); // Bergwald
-		lerp( 0.8, 0.85, 0.92, S( y + ( ny - 0.45 ) * 95 + n1 * 18 + n2 * 9, 128, 146 ) ); // Schnee, an steilen Wänden weniger
-		col[ k ] = srgb( c0 ); col[ k + 1 ] = srgb( c1 ); col[ k + 2 ] = srgb( c2 ); col[ k + 3 ] = 255;
-		nor[ k ] = nx * 127.5 + 127.5; nor[ k + 1 ] = ny * 127.5 + 127.5; nor[ k + 2 ] = nz * 127.5 + 127.5; nor[ k + 3 ] = ao * 255;
-	}
-	const tex = ( data, space ) => { const t = new THREE.DataTexture( data, NA, NR ); t.colorSpace = space; t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = LOW ? 2 : 4; t.needsUpdate = true; return t; };
+	const [ colTex, norTex ] = bergBilder; // Farbe; R,B = Neigung, G = Mulden-Schatten. Vorab gerechnet: werkzeug/gipfel/backen.mjs
 
 	// --- Licht und Luft: Sonne/Mond, Himmel, Dunst; bei Regen verschwinden die Gipfel in den Wolken
 	const lit = ( albedo, N, ao, air ) => {
@@ -2270,8 +2324,8 @@ const distant = ( () => {
 	};
 	const mat = new THREE.MeshBasicNodeMaterial( { fog: false } );
 	{
-		const t = texture( tex( nor, THREE.NoColorSpace ) );
-		mat.colorNode = lit( mix( texture( tex( col, THREE.SRGBColorSpace ) ).rgb, vec3( 0.66, 0.7, 0.78 ), smoothstep( - 40, 60, positionWorld.y ).mul( smoothstep( 0.35, 0.75, t.g ) ).mul( U.winter ).mul( 0.8 ) ), normalize( t.rgb.mul( 2 ).sub( 1 ) ), t.a, 1 );
+		const t = texture( norTex ), nx = t.r.mul( 2 ).sub( 1 ), nz = t.b.mul( 2 ).sub( 1 ), ny = nx.mul( nx ).add( nz.mul( nz ) ).oneMinus().max( 0.001 ).sqrt();
+		mat.colorNode = lit( mix( texture( colTex ).rgb, vec3( 0.66, 0.7, 0.78 ), smoothstep( - 40, 60, positionWorld.y ).mul( smoothstep( 0.35, 0.75, ny.mul( 0.5 ).add( 0.5 ) ) ).mul( U.winter ).mul( 0.8 ) ), vec3( nx, ny, nz ), t.g, 1 );
 	}
 	const SECT = 6, SA = LOW ? 60 : MID ? 84 : 120, SR = LOW ? 20 : 34, meshes = [];
 	for ( let s = 0; s < SECT; s ++ ) { // in Stücken, damit nur die Blickrichtung gezeichnet wird
@@ -2324,7 +2378,344 @@ const distant = ( () => {
 		return m;
 	} )();
 
-	return { meshes, hut, skyline, height: at };
+	const sample = ( x, z ) => { const r = Math.hypot( x, z ), a = ( Math.atan2( x, z ) + Math.PI * 2 ) % ( Math.PI * 2 ) / da, b = M.clamp( ( r - R0 ) / dr, 0, NR - 1.001 ), i = Math.floor( a ), j = Math.floor( b ), u = a - i, v = b - j; return ( at( i, j ) * ( 1 - u ) + at( i + 1, j ) * u ) * ( 1 - v ) + ( at( i, j + 1 ) * ( 1 - u ) + at( i + 1, j + 1 ) * u ) * v; }; // Höhe an einem Ort
+	return { meshes, hut, skyline, height: at, sample, noise };
+} )();
+
+// ---------------------------------------------------------------------------
+// Gipfel: ein zweiter Ort, auf dem Berg, den man von der Lichtung aus sieht. Die Landschaft ist ein einziges rundes Netz um den
+//   Gipfel, innen fein und nach außen immer gröber: unter den Füßen Fels und Bergwiese, im Tal Wald, Lichtung und See, dahinter
+//   Bergketten bis 4 km. Solange man oben ist, wird die Lichtung nicht gezeichnet (siehe goPlace).
+// ---------------------------------------------------------------------------
+
+const gipfelBilder = await gipfelLader;
+const gipfel = ( () => {
+	const M = THREE.MathUtils, S = M.smoothstep, L = M.lerp, { noise } = distant, q0 = mulberry32( 2087 ), q = ( a, b ) => a + ( b - a ) * q0();
+	const C = V3( - 207.1, 149.5, 199.6 ), AZ = 2.45, F = V3( Math.sin( AZ ), 0, Math.cos( AZ ) ), Q = V3( F.z, 0, - F.x ); // Blick ins Tal, quer dazu
+	const at2 = ( u, v ) => [ C.x + F.x * u + Q.x * v, C.z + F.z * u + Q.z * v ];
+	const group = new THREE.Group(); scene.add( group );
+
+	// --- Gelände
+	const ridged = ( x, z, oct ) => { let s = 0, amp = 0.5, keep = 1; for ( let o = 0; o < oct; o ++ ) { let n = 1 - Math.abs( noise( x + o * 17, z - o * 9 ) ); n *= n; s += n * amp * keep; keep = M.clamp( n * 1.3, 0, 1 ); amp *= 0.5; x *= 2.07; z *= 2.07; } return s; };
+	const LAKE = { x: C.x + Math.sin( 2.2 ) * 930, z: C.z + Math.cos( 2.2 ) * 930, level: - 15 };
+	const lakeAt = ( x, z ) => { const dx = x - LAKE.x, dz = z - LAKE.z, c = Math.cos( 2.2 ), s = Math.sin( 2.2 ); return Math.hypot( ( dx * s + dz * c ) / 300, ( dx * c - dz * s ) / 170 ) + 0.22 * noise( x / 120, z / 120 ); };
+	const outer = ( x, z, d ) => {
+		const a = Math.atan2( x - C.x, z - C.z ), gap = 0.62 + 0.38 * Math.sin( a * 3 + 1.1 ) * Math.sin( a * 2 - 0.6 );
+		let h = 6 + 17 * noise( x / 240, z / 240 ) + 9 * noise( x / 85 + 9, z / 85 );
+		h += 150 * ridged( x / 560 + 3, z / 560, 4 ) * S( d, 620, 1300 ) * ( 0.55 + 0.45 * noise( x / 800, z / 800 + 5 ) );
+		h += 760 * gap * ridged( x / 1350, z / 1350 + 8, 5 ) * S( d, 1500, 3000 );
+		const k = lakeAt( x, z );
+		return k < 1 ? LAKE.level : L( LAKE.level + 1, h, S( k, 1, 2.1 ) );
+	};
+	const land = ( x, z, d ) => {
+		const r = Math.hypot( x, z );
+		if ( r > 440 ) return outer( x, z, d );
+		const inner = Math.max( r < 200 ? naturalHeight( x, z ) : - 99, r > 170 ? distant.sample( x, z ) : - 99 );
+		return r < 325 ? inner : L( inner, outer( x, z, d ), S( r, 325, 440 ) );
+	};
+	const rim = ( x, z, d ) => 9.3 + 1.7 * noise( ( x - C.x ) / ( d || 1 ) * 1.4 + 5, ( z - C.z ) / ( d || 1 ) * 1.4 ); // wie weit der begehbare Gipfel reicht
+	const dirt = []; // ausgetretene Stellen: x, z, Radius
+	function high( x, z ) {
+		const dx = x - C.x, dz = z - C.z, d = Math.hypot( dx, dz );
+		if ( d > 110 ) return land( x, z, d );
+		const u = dx * F.x + dz * F.z, v = dx * Q.x + dz * Q.z, R = rim( x, z, d ), k = S( d, R, R + 10 );
+		const top = C.y + 1.5 * Math.exp( - ( ( u + 4.6 ) ** 2 + v * v ) / 10 ) - 0.014 * Math.max( 0, u ) ** 2 - 0.006 * v * v + 0.3 * noise( x * 0.33, z * 0.33 ) + 0.07 * noise( x * 1.2, z * 1.2 );
+		if ( k === 0 ) return top;
+		const crag = ( 7 * ridged( x / 17, z / 17, 4 ) - 3 ) * S( d, R + 1, R + 9 ) * ( 1 - S( d, 55, 110 ) ) + 1.1 * noise( x * 0.5, z * 0.5 ) * k * ( 1 - S( d, 30, 60 ) );
+		return L( top, land( x, z, d ) + crag - 7 * Math.exp( - ( ( ( d - R - 8 ) / 7 ) ** 2 ) ), k );
+	}
+
+	// --- Rundumbild: je Zeile ein Ring, nach außen immer weiter auseinander. Farbe; R,B = Neigung, G = Mulden-Schatten (unter 0.2: Wasser).
+	//   Vorab gerechnet mit werkzeug/gipfel/backen.mjs, dort neu erzeugen, wenn sich das Gelände ändert
+	const D0 = 6, D1 = 3900, LOGD = Math.log( D1 / D0 ), vOf = d => Math.log( Math.max( d, D0 ) / D0 ) / LOGD, [ colTex, norTex, stein ] = gipfelBilder;
+	const woodAt = ( x, z, y, ny, d, n1, n2 ) => { // wie dicht dort Wald steht, 0–1
+		const far = S( d, 480, 1100 ), line = 80 + 85 * far, r = Math.hypot( x, z );
+		return S( ny + n2 * 0.12, 0.3, 0.42 ) * ( 1 - S( y + n1 * 26 + n2 * 14, line, line + 22 ) ) * S( r, 15, 19 + 3 * n2 ) * ( r < 260 ? 1 : 1 - S( noise( x / 130 + 2, z / 130 ), 0.12, 0.25 ) ) * S( lakeAt( x, z ), 1.04, 1.12 );
+	};
+
+	// --- Licht und Luft für alles Ferne. Morgens liegt Nebel im Tal: alles unter seiner Oberkante verschwindet darin
+	U.meer = uniform( 0 );
+	const lit = ( c, N, ao ) => c.mul( U.farSun.div( 1.6 ).mul( max( dot( N, U.sunDir ), 0 ) ).mul( ao.mul( 0.6 ).add( 0.4 ) )
+		.add( U.farSky.div( 1.25 ).mul( mix( U.skyFrom, U.skyTo, dot( N, U.skyDir ).mul( 0.5 ).add( 0.5 ) ) ).mul( N.y.mul( 0.4 ).add( 0.6 ) ).mul( ao ) )
+		.add( U.alpen.mul( max( dot( N, U.sunTrue ), 0 ) ).mul( smoothstep( 60, 170, positionWorld.y ) ).mul( 0.8 ) ) );
+	const air = ( c, billow = true ) => {
+		const p = positionWorld, away = p.sub( cameraPosition ), d = away.length(), y = p.y;
+		const glow = pow( max( dot( away.div( d ), U.sunDir ), 0 ), 8 ).mul( U.night.oneMinus() ).mul( 0.3 ), fogC = mix( U.fogColor, U.sunColor.mul( 0.95 ), glow );
+		const haze = d.mul( reference( 'density', 'float', scene.fog ) ).mul( mix( float( - 0.075 ), float( - 0.042 ), smoothstep( - 10, 190, y ) ) ).exp().oneMinus(), veil = d.mul( U.gloom ).mul( - 0.011 ).exp().oneMinus();
+		let out = mix( c, fogC.mul( U.farAir ).mul( mix( vec3( 0.84, 0.94, 1.05 ), vec3( 1 ), smoothstep( 0.2, 0.85, haze ).max( U.dusk ) ) ), haze );
+		const q = p.xz.mul( 0.0075 ).add( vec2( time.mul( 0.004 ), 0 ) ), n = billow ? noise2( q ).add( noise2( q.mul( 2.7 ).add( 5 ) ).mul( 0.45 ) ) : noise2( q ), top = U.meer.mul( 62 ).sub( 22 );
+		const in_ = smoothstep( - 9, 7, top.add( n.mul( 17 ) ).sub( y ) ).mul( U.meer.mul( 2.2 ).clamp( 0, 0.97 ) );
+		const puff = billow ? noise2( q.add( U.sunDir.xz.mul( 0.05 ) ) ).sub( noise2( q ) ).mul( - 1.1 ).add( n.mul( 0.16 ) ).add( 1.02 ) : float( 1 );
+		out = mix( out, mix( fogC, U.sunColor.mul( 0.8 ), 0.22 ).mul( puff ), in_.mul( haze.mul( 0.55 ).oneMinus() ) );
+		return mix( out, fogC, veil );
+	};
+	const wuv = uv();
+
+	// --- Ferne
+	{
+		const mat = new THREE.MeshBasicNodeMaterial( { fog: false } ), t = texture( norTex, wuv ), c = texture( colTex, wuv ), nx = t.r.mul( 2 ).sub( 1 ), nz = t.b.mul( 2 ).sub( 1 ), N0 = vec3( nx, nx.mul( nx ).add( nz.mul( nz ) ).oneMinus().max( 0.01 ).sqrt(), nz ), p = positionWorld, d = p.sub( cameraPosition ).length();
+		const n1 = noise2( p.xz.mul( 0.19 ) ), n2 = noise2( p.xz.add( p.y.mul( 0.7 ) ).mul( 0.63 ) ), near = smoothstep( 120, 900, d ).oneMinus();
+		const r = p.xz.length(), open = smoothstep( 12, 17, r.add( n1.mul( 4 ) ) ).oneMinus(), pool = smoothstep( 0.9, 1.05, p.xz.sub( vec2( POND.x, POND.z ) ).div( vec2( POND.rx, POND.rz ) ).length() ).oneMinus().mul( step( r, 30 ) );
+		let a = mix( c.rgb, vec3( 0.15, 0.19, 0.045 ), open ).mul( n1.mul( 0.3 ).add( n2.mul( 0.42 ) ).mul( near ).add( 1 ) );
+		const tone = lum( c.rgb ), green = smoothstep( 0.1, 0.3, tone ).oneMinus();
+		a = mix( a, a.mul( vec3( 1.55, 0.98, 0.6 ) ), U.autumn.mul( green ).mul( n1.mul( 0.5 ).add( 0.55 ) ) );
+		a = mix( a, mix( vec3( 0.3, 0.34, 0.38 ), vec3( 0.68, 0.73, 0.8 ), smoothstep( 0.05, 0.14, tone.add( n2.mul( 0.02 ) ) ) ), U.winter.mul( smoothstep( 0.35, 0.72, N0.y ) ) );
+		const N = normalize( N0.add( vec3( n2, 0, n1 ).mul( near.mul( 0.22 ) ) ) );
+		let out = lit( a, N, t.g );
+		const view = normalize( p.sub( cameraPosition ) ), wave = vec3( noise2( p.xz.mul( 0.11 ).add( time.mul( 0.12 ) ) ), 0, noise2( p.xz.mul( 0.13 ).sub( time.mul( 0.1 ) ) ) ).mul( 0.03 ), rN = normalize( vec3( 0, 1, 0 ).add( wave ) ), refl = view.sub( rN.mul( dot( view, rN ).mul( 2 ) ) );
+		const fres = pow( view.y.abs().oneMinus(), 4 ).mul( 0.85 ).add( 0.1 ), lakeC = mix( vec3( 0.012, 0.03, 0.035 ).mul( U.farSky ).mul( 2 ), mix( U.skyLow, U.skyUp, smoothstep( 0.02, 0.5, refl.y ) ), fres ).add( U.sunColor.mul( pow( max( dot( refl, U.sunDir ), 0 ), 180 ) ).mul( 5 ).mul( U.night.mul( 0.8 ).oneMinus() ) );
+		out = mix( mix( lakeC, vec3( 0.5, 0.56, 0.62 ).mul( U.farSky ), U.winter.mul( 0.7 ) ), out, min( smoothstep( 0.12, 0.28, t.g ), pool.oneMinus() ) );
+		out = out.add( vec3( 1, 0.42, 0.1 ).mul( U.fireGlow ).mul( p.xz.sub( vec2( FIRE.x, FIRE.z ) ).length().mul( - 0.28 ).exp() ).mul( 0.5 ) ); // das Lagerfeuer unten
+		mat.colorNode = air( out );
+		const SECT = 8, SA = LOW ? 30 : LITE ? 42 : MID ? 54 : 72, SR = LOW ? 84 : LITE ? 104 : 150, D = 43;
+		for ( let s = 0; s < SECT; s ++ ) {
+			const P = [], T = [], I = [];
+			for ( let j = 0; j <= SR; j ++ ) for ( let i = 0; i <= SA; i ++ ) {
+				const a = ( s + i / SA ) / SECT * Math.PI * 2, d = D * Math.pow( D1 / D, j / SR ), x = C.x + Math.sin( a ) * d, z = C.z + Math.cos( a ) * d;
+				P.push( x, high( x, z ) - ( j ? 0 : 1.5 ), z ); T.push( a / Math.PI / 2, vOf( d ) );
+				if ( i < SA && j < SR ) { const q = j * ( SA + 1 ) + i; I.push( q, q + SA + 1, q + 1, q + 1, q + SA + 1, q + SA + 2 ); }
+			}
+			const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( T, 2 ) ); g.setIndex( I );
+			const m = new THREE.Mesh( g, mat ); m.renderOrder = 6; group.add( m );
+		}
+	}
+
+	// --- Nähe: Fels, Bergwiese, Schneereste. aW = Wiese, Schnee, ausgetreten
+	const BENCH = { u: 6.3, v: - 1.5 }, CROSS = { u: - 4.6, v: 0 };
+	for ( const [ u, v, r ] of [ [ CROSS.u, CROSS.v, 1.9 ], [ BENCH.u + 0.5, BENCH.v, 1.5 ], [ 0, 0.4, 1.1 ], [ 2, 0, 1 ], [ 4, - 0.7, 1 ], [ - 2.3, 0.5, 1.1 ], [ 7.4, 1.6, 1.1 ] ] ) dirt.push( [ ...at2( u, v ), r ] );
+	const slope = ( x, z, e = 0.3 ) => 1 / Math.hypot( ( high( x + e, z ) - high( x - e, z ) ) / ( 2 * e ), ( high( x, z + e ) - high( x, z - e ) ) / ( 2 * e ), 1 );
+	const cover = ( x, z, ny = slope( x, z ) ) => {
+		const d = Math.hypot( x - C.x, z - C.z ), n = noise( x * 0.21 + 3, z * 0.21 ), m = noise( x * 0.9, z * 0.9 );
+		let worn = 0; for ( const [ a, b, r ] of dirt ) worn = Math.max( worn, 1 - S( Math.hypot( x - a, z - b ) + 0.5 * m, r * 0.5, r * 1.15 ) );
+		const snow = S( n + 0.25 * m, 0.36, 0.5 ) * S( d, 7.5, 11 ) * S( ny, 0.55, 0.75 );
+		return [ S( ny + 0.16 * m, 0.72, 0.9 ) * S( - n + 0.5 * m, - 0.42, 0.02 ) * ( 1 - worn ) * ( 1 - snow ), snow, worn ];
+	};
+	const nearMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } );
+	{
+		const p = positionWorld, N = normalWorldGeometry, W = attribute( 'aW', 'vec3' ), w0 = pow( N.abs(), vec3( 5 ) ), w = w0.div( w0.x.add( w0.y ).add( w0.z ) ), k = 1 / 2.9;
+		const tx = texture( stein, p.zy.mul( k ) ), ty = texture( stein, p.xz.mul( k ) ), tz = texture( stein, p.xy.mul( k ) ), t = tx.mul( w.x ).add( ty.mul( w.y ) ).add( tz.mul( w.z ) ), fine = texture( stein, p.xz.add( p.y ).mul( 1.7 ) );
+		const big = noise2( p.xz.mul( 0.4 ).add( p.y.mul( 0.3 ) ) ), soil = natur ? lum( texture( natur.boden, p.xz.div( 1.3 ) ).rgb ).mul( 3.1 ).mul( lum( texture( natur.boden, p.xz.div( 3.1 ).add( 0.3 ) ).rgb ).mul( 2 ).add( 0.6 ) ).clamp( 0, 1.3 ) : fine.b;
+		const rock = mix( vec3( 0.06, 0.058, 0.055 ), vec3( 0.25, 0.24, 0.222 ), t.b.mul( 0.8 ).add( fine.b.mul( 0.35 ) ).add( big.mul( 0.12 ) ).sub( 0.06 ).clamp( 0, 1 ) );
+		const lichen = smoothstep( 0.35, 0.6, noise2( p.xz.add( p.y ).mul( 2.1 ) ).add( fine.b.mul( 0.4 ) ).sub( 0.1 ) ).mul( 0.5 );
+		let c = mix( rock, vec3( 0.17, 0.165, 0.07 ).mul( fine.b.mul( 0.8 ).add( 0.6 ) ), lichen );
+		const turf = mix( vec3( 0.032, 0.045, 0.011 ), vec3( 0.105, 0.125, 0.032 ), soil.add( big.mul( 0.35 ) ).clamp( 0, 1 ) ).mul( soil.mul( 0.5 ).add( 0.62 ) );
+		const gravel = mix( vec3( 0.07, 0.058, 0.044 ), vec3( 0.19, 0.168, 0.138 ), soil ).mul( fine.b.mul( 0.6 ).add( 0.6 ) );
+		const edge = fine.b.add( soil ).sub( 1 ).mul( 0.45 ).add( t.b.sub( 0.5 ).mul( 0.5 ) ), meadow = smoothstep( 0.22, 0.5, W.x.add( edge ) ), worn = smoothstep( 0.3, 0.7, W.z.add( edge ) ), snow = smoothstep( 0.4, 0.55, W.y.add( edge.mul( 0.5 ) ) );
+		c = mix( c, turf, meadow ); c = mix( c, mix( turf, turf.mul( vec3( 1.9, 1.15, 0.7 ) ), U.autumn ), meadow ); c = mix( c, gravel, worn );
+		c = mix( c, texture( colTex, wuv ).rgb.mul( fine.b.mul( 0.5 ).add( 0.75 ) ), smoothstep( 20, 40, p.xz.sub( vec2( C.x, C.z ) ).length() ) );
+		nearMat.roughnessNode = mix( float( 0.97 ), float( 0.8 ), t.b );
+		nearMat.colorNode = c; wetted( nearMat, 0.4, 0.4 );
+		const white = max( snow, smoothstep( 0.42, 0.72, N.y.add( t.b.mul( 0.25 ) ) ).mul( U.winter ) );
+		nearMat.colorNode = mix( nearMat.colorNode, SNOW.mul( 1.12 ).mul( big.mul( 0.08 ).add( fine.b.mul( 0.06 ) ).add( 0.95 ) ), white );
+		const bump = s => s.xy.mul( 2 ).sub( 1 ), bx = bump( tx ), by = bump( ty ), bz = bump( tz ), f = bump( fine ).mul( 0.45 );
+		nearMat.normalNode = normalize( N.add( vec3( 0, bx.y, bx.x ).mul( w.x ).add( vec3( by.x.add( f.x ), 0, by.y.add( f.y ) ).mul( w.y ) ).add( vec3( bz.x, bz.y, 0 ).mul( w.z ) ).mul( white.mul( 0.85 ).oneMinus() ).mul( meadow.mul( 0.5 ).oneMinus() ).mul( 0.95 ) ) ).transformDirection( cameraViewMatrix );
+	}
+	{
+		const SA = LOW ? 84 : LITE ? 112 : 176, rings = [ 0 ]; for ( let d = LOW ? 0.5 : 0.32, r = 0; r < 47; ) { r += r < 13 ? d : d = Math.min( 1.9, d * 1.06 ); rings.push( r ); }
+		const P = [], T = [], A = [], I = [], n = V3( 0, 0, 0 ), Ns = [];
+		rings.forEach( ( d, j ) => { for ( let i = 0; i <= SA; i ++ ) {
+			const a = i / SA * Math.PI * 2, x = C.x + Math.sin( a ) * d, z = C.z + Math.cos( a ) * d, e = Math.max( 0.16, d * 0.02 );
+			P.push( x, high( x, z ), z ); T.push( i / SA, vOf( d ) );
+			n.set( high( x - e, z ) - high( x + e, z ), 2 * e, high( x, z - e ) - high( x, z + e ) ).normalize(); Ns.push( n.x, n.y, n.z ); A.push( ...cover( x, z, n.y ) );
+			if ( i < SA && j < rings.length - 1 ) { const q = j * ( SA + 1 ) + i; I.push( q, q + SA + 1, q + 1, q + 1, q + SA + 1, q + SA + 2 ); }
+		} } );
+		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'normal', new THREE.Float32BufferAttribute( Ns, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( T, 2 ) ); g.setAttribute( 'aW', new THREE.Float32BufferAttribute( A, 3 ) ); g.setIndex( I );
+		const m = new THREE.Mesh( g, nearMat ); m.receiveShadow = true; m.renderOrder = 5; group.add( m );
+	}
+
+	// --- Bergwald und Talwald: einfache Bäume, aus dieser Entfernung zählt nur die Form
+	{
+		const cone = ( y0, y1, r, n, seed ) => { const g = new THREE.ConeGeometry( r, y1 - y0, n, 1, true ).translate( 0, ( y0 + y1 ) / 2, 0 ), p = g.attributes.position; for ( let i = 0; i < p.count; i ++ ) if ( p.getY( i ) < y0 + 0.01 ) { const k = 1 + ( ( i * 7 + seed ) % 3 - 1 ) * 0.16; p.setXYZ( i, p.getX( i ) * k, p.getY( i ) - 0.02 * ( ( i + seed ) % 2 ), p.getZ( i ) * k ); } return g; };
+		const fir = mergeGeometries( [ cone( 0, 0.5, 0.19, LOW ? 5 : 7, 0 ), cone( 0.28, 0.78, 0.14, LOW ? 5 : 7, 1 ), cone( 0.55, 1, 0.085, LOW ? 4 : 6, 2 ) ] ), round = ( () => { const g = new THREE.IcosahedronGeometry( 0.3, LITE ? 1 : 2 ), p = g.attributes.position; for ( let i = 0; i < p.count; i ++ ) { const x = p.getX( i ), y = p.getY( i ), z = p.getZ( i ), k = 1 + 0.3 * noise( x * 5.5 + y * 4 + 3, z * 5.5 - y * 4 ) + 0.16 * noise( x * 13 - y * 9, z * 13 + y * 8 ); p.setXYZ( i, x * k, y * k * 1.12 + 0.5, z * k ); } return g; } )();
+		for ( const g of [ fir, round ] ) g.deleteAttribute( 'uv' );
+		const mat = new THREE.MeshBasicNodeMaterial( { fog: false, side: THREE.DoubleSide } ), T = attribute( 'aT', 'vec2' ), h = positionGeometry.y.clamp( 0, 1 ), clump = noise2( positionWorld.xz.mul( 0.9 ).add( positionWorld.y.mul( 0.7 ) ) ).mul( 0.6 ).add( noise2( positionWorld.zx.mul( 2.1 ).sub( positionWorld.y.mul( 1.7 ) ) ).mul( 0.5 ) ), N = normalize( normalWorld.add( vec3( clump.mul( 0.7 ), 0.35, clump.mul( - 0.5 ) ) ) );
+		let c = mix( mix( vec3( 0.036, 0.062, 0.02 ), vec3( 0.07, 0.1, 0.028 ), T.x ), mix( vec3( 0.042, 0.066, 0.017 ), vec3( 0.085, 0.108, 0.026 ), T.x ), T.y );
+		c = mix( c, mix( vec3( 0.34, 0.2, 0.03 ), vec3( 0.3, 0.085, 0.025 ), smoothstep( 0.55, 0.7, T.x ) ), U.autumn.mul( T.y ) );
+		c = mix( c, c.mul( vec3( 1.25, 1.4, 0.9 ) ), U.spring.mul( T.y ) );
+		c = mix( c, vec3( 0.5, 0.55, 0.62 ), U.winter.mul( smoothstep( 0.15, 0.8, N.y.add( T.x.mul( 0.25 ) ) ) ).mul( 0.85 ) );
+		c = mix( c, mix( vec3( 0.16, 0.12, 0.085 ), vec3( 0.6, 0.65, 0.72 ), U.winter ), step( 1.5, T.x ) );
+		mat.colorNode = air( lit( c.mul( h.mul( 0.9 ).add( 0.5 ) ).mul( clump.mul( 0.75 ).add( 1 ).max( 0.3 ) ), N, h.mul( 0.5 ).add( 0.5 ) ), false );
+		const want = LOW ? 3000 : LITE ? 5000 : MID ? 9000 : 13000, SECT = 8, lists = Array.from( { length: SECT * 2 }, () => [] ), cell = new Set();
+		for ( let t = 0, n = 0; n < want && t < want * 14; t ++ ) {
+			const a = q0() * Math.PI * 2, d = 38 + 560 * Math.pow( q0(), 0.9 ), x = C.x + Math.sin( a ) * d, z = C.z + Math.cos( a ) * d, y = high( x, z ), key = Math.round( x / 3.6 ) + ':' + Math.round( z / 3.6 );
+			if ( cell.has( key ) ) continue;
+			const ny = slope( x, z, 1.5 ), n1 = noise( x * 0.05, z * 0.05 ), n2 = noise( x * 0.35, z * 0.35 + y * 0.2 ), k = woodAt( x, z, y, ny, d, n1, n2 );
+			if ( k < 0.15 || q0() > k * 1.3 || Math.hypot( x - distant.hut?.position.x, z - distant.hut?.position.z ) < 12 ) continue;
+			cell.add( key ); n ++;
+			const leafy = y < 42 && q0() < 0.12 + 0.45 * S( noise( x / 55, z / 55 ), 0, 0.35 ) ? 1 : 0, grow = S( y, 105, 40 ); // zur Baumgrenze hin kleiner
+			lists[ Math.floor( a / Math.PI / 2 * SECT ) * 2 + leafy ].push( [ x, y - 0.4, z, L( 4.5, 13, 1 - S( y, 45, 100 ) ) * q( 0.72, 1.3 ) * ( LITE ? 1.15 : 1 ), q0(), leafy, q( 0, 6.28 ) ] );
+		}
+		const m4 = new THREE.Matrix4(), qu = new THREE.Quaternion();
+		lists.forEach( ( list, i ) => {
+			if ( ! list.length ) return;
+			const g = ( i % 2 ? round : fir ).clone(), m = new THREE.InstancedMesh( g, mat, list.length );
+			g.setAttribute( 'aT', new THREE.InstancedBufferAttribute( Float32Array.from( list.flatMap( t => [ t[ 4 ], t[ 5 ] ] ) ), 2 ) );
+			list.sort( ( a, b ) => Math.hypot( a[ 0 ] - C.x, a[ 2 ] - C.z ) - Math.hypot( b[ 0 ] - C.x, b[ 2 ] - C.z ) );
+			list.forEach( ( t, k ) => m.setMatrixAt( k, m4.compose( V3( t[ 0 ], t[ 1 ], t[ 2 ] ), qu.setFromAxisAngle( V3( 0, 1, 0 ), t[ 6 ] ), V3( t[ 3 ] * 1.05, t[ 3 ], t[ 3 ] * 1.05 ) ) ) );
+			m.computeBoundingSphere(); m.renderOrder = 4; group.add( m );
+		} );
+		// das Dach des Unterstands, als kleiner Fleck neben der Wiese
+		const roof = new THREE.CylinderGeometry( 0.62, 0.62, 1, 3, 1 ).rotateX( Math.PI / 2 ).translate( 0, 0.2, 0 ); roof.deleteAttribute( 'uv' );
+		roof.setAttribute( 'aT', new THREE.InstancedBufferAttribute( new Float32Array( [ 2, 0 ] ), 2 ) ); // 2 = Dach
+		const m = new THREE.InstancedMesh( roof, mat, 1 ); m.setMatrixAt( 0, m4.compose( V3( SHELTER.x, SHELTER.y + 1.5, SHELTER.z ), qu.setFromAxisAngle( V3( 0, 1, 0 ), Math.atan2( SHELTER.fx, SHELTER.fz ) + Math.PI / 2 ), V3( 3.4, 2, 4 ) ) ); m.computeBoundingSphere(); m.renderOrder = 4; group.add( m );
+	}
+
+	// --- Verkrüppelte Fichten an den Flanken
+	if ( ! plainNature && natur ) {
+		const list = [];
+		for ( let t = 0; t < 900 && list.length < ( LOW ? 12 : 26 ); t ++ ) {
+			const a = q( 0, 6.28 ), d = q( 15, 44 ), x = C.x + Math.sin( a ) * d, z = C.z + Math.cos( a ) * d, y = high( x, z );
+			if ( slope( x, z, 0.8 ) < 0.58 || y > C.y - 5 || list.some( o => Math.hypot( o[ 0 ] - x, o[ 2 ] - z ) < 2 ) ) continue;
+			list.push( [ x, y - 0.25, z, q( 0.13, 0.3 ), q0(), q( 0, 6.28 ) ] );
+		}
+		if ( list.length ) {
+			const aTree = new THREE.InstancedBufferAttribute( Float32Array.from( list.flatMap( t => [ t[ 0 ], t[ 1 ], t[ 2 ], CONIFER_H * t[ 3 ] ] ) ), 4 ), aRnd = new THREE.InstancedBufferAttribute( Float32Array.from( list.map( t => t[ 4 ] ) ), 1 ), m4 = new THREE.Matrix4(), qu = new THREE.Quaternion();
+			for ( const [ geo, mat ] of [ [ firTemplate( LOW ? 8 : 12, false ), forest.needle ], [ trunkGeo( CONIFER_H * 0.93, 0.24, 0.03, 5, 0.12 ), forest.bark ] ] ) {
+				geo.setAttribute( 'aTree', aTree ); geo.setAttribute( 'aRnd', aRnd );
+				const m = new THREE.InstancedMesh( geo, mat, list.length );
+				list.forEach( ( t, i ) => m.setMatrixAt( i, m4.compose( V3( t[ 0 ], t[ 1 ], t[ 2 ] ), qu.setFromAxisAngle( V3( 0, 1, 0 ), t[ 5 ] ), V3( t[ 3 ] * 1.5, t[ 3 ], t[ 3 ] * 1.5 ) ) ) );
+				m.frustumCulled = false; m.castShadow = m.receiveShadow = true; group.add( m );
+			}
+		}
+	}
+
+	// --- Felsen; an ihnen kommt man nicht vorbei
+	const blocks = [];
+	{
+		const spots = [ [ - 7.6, 2.4, 2.6, 1 ], [ - 7.2, - 2.9, 2.1, 1 ], [ - 2.6, - 7.4, 1.9, 1 ], [ 1.2, 7.8, 2.3, 1 ], [ 8.3, 4.1, 1.3, 1 ], [ 3.4, - 7.9, 1.2, 1 ], [ 8.9, - 4.4, 0.8 ], [ - 5.4, 0.55, 0.62 ], [ - 4.3, - 0.66, 0.5 ], [ - 3.95, 0.5, 0.45 ], [ - 5.1, - 0.5, 0.4 ], [ 1.7, 4.6, 0.55 ], [ - 1.5, 3.9, 0.35 ], [ 4.9, 2.9, 0.4 ], [ 0.4, - 3.6, 0.45 ], [ 5.9, 0.35, 0.3 ], [ 2.9, - 4.4, 0.28 ] ], list = [];
+		const names = [ '01_rock01', '02_rock10', '01_rock05', '02_rock11', '01_rock04', '02_rock08' ];
+		spots.forEach( ( [ u, v, w, stop ], i ) => {
+			const [ x, z ] = at2( u, v );
+			if ( natur ) list.push( natur.scan( 'rock_moss_set_' + names[ i % 6 ], x, z, w, 0.2, u * 2 + v, 0.25, undefined, high ) );
+			else list.push( rockGeo( i + 3, LOW ? 4 : 8 ).scale( w * 0.5, w * 0.34, w * 0.42 ).rotateY( u ).translate( x, high( x, z ) + w * 0.08, z ) );
+			if ( stop ) blocks.push( [ x, z, w * 0.5 + 0.3 ] );
+		} );
+		const m = new THREE.Mesh( mergeGeometries( list ), natur ? natur.steinMat : rockMat ); m.castShadow = m.receiveShadow = true; group.add( m );
+	}
+
+	// --- Gipfelkreuz und Bank: verwittertes Holz. aG = entlang der Faser, quer, quer, Helligkeit
+	const seat = { y: 0 };
+	{
+		const list = [], yawF = Math.atan2( F.x, F.z ), put = ( g, along, tone, u, v, y, place = o => o ) => {
+			const p = g.attributes.position, A = new Float32Array( p.count * 4 ), off = q( 0, 40 );
+			for ( let i = 0; i < p.count; i ++ ) { const c = [ p.getX( i ), p.getY( i ), p.getZ( i ) ]; A.set( [ c[ along ] + off, c[ ( along + 1 ) % 3 ] + off, c[ ( along + 2 ) % 3 ], tone ], i * 4 ); }
+			g.setAttribute( 'aG', new THREE.BufferAttribute( A, 4 ) );
+			const [ x, z ] = at2( u, v ); list.push( place( g ).rotateY( yawF ).translate( x, y, z ) );
+		};
+		const beam = ( w, h, l ) => { // Balken mit gebrochenen Kanten und leicht unruhiger Fläche
+			const g = new THREE.BoxGeometry( w, h, l, 3, 3, 3 ), p = g.attributes.position, half = [ w / 2, h / 2, l / 2 ], cut = Math.min( w, h, l ) * 0.09;
+			for ( let i = 0; i < p.count; i ++ ) { const c = [ p.getX( i ), p.getY( i ), p.getZ( i ) ], e = c.map( ( v, k ) => Math.abs( Math.abs( v ) - half[ k ] ) < 1e-5 ); c.forEach( ( v, k ) => { if ( ! e[ k ] ) c[ k ] = Math.sign( v ) * ( half[ k ] - cut * 2.2 ); } ); if ( e.filter( Boolean ).length > 1 ) c.forEach( ( v, k ) => { if ( e[ k ] ) c[ k ] -= Math.sign( v ) * cut; } ); p.setXYZ( i, ...c ); }
+			g.computeVertexNormals(); return g;
+		};
+		const [ cx, cz ] = at2( CROSS.u, CROSS.v ), y0 = high( cx, cz );
+		put( beam( 0.21, 4.5, 0.19 ), 1, 1, CROSS.u, CROSS.v, y0 + 1.75 );
+		put( beam( 2.05, 0.19, 0.17 ), 0, 0.93, CROSS.u, CROSS.v, y0 + 3.05 );
+		for ( const s of [ - 1, 1 ] ) put( beam( 0.1, 0.72, 0.09 ), 1, 0.85, CROSS.u, CROSS.v, y0 + 2.72, g => g.rotateZ( s * 0.78 ).translate( s * 0.34, 0, 0 ) ); // Streben
+		put( beam( 0.3, 0.22, 0.13 ), 0, 0.7, CROSS.u + 0.16, CROSS.v, y0 + 1.12 ); // Kasten fürs Gipfelbuch
+		put( beam( 0.36, 0.03, 0.19 ), 0, 0.6, CROSS.u + 0.17, CROSS.v, y0 + 1.25, g => g.rotateX( 0.12 ) );
+		const [ bx, bz ] = at2( BENCH.u, BENCH.v ), by = high( bx, bz ); seat.y = by + 0.46;
+		for ( let i = 0; i < 3; i ++ ) put( beam( 1.9, 0.05, 0.14 ), 0, q( 0.85, 1.1 ), BENCH.u - 0.16 + i * 0.155, BENCH.v, seat.y - 0.025 );
+		for ( let i = 0; i < 2; i ++ ) put( beam( 1.9, 0.14, 0.04 ), 0, q( 0.85, 1.1 ), BENCH.u - 0.3 - i * 0.045, BENCH.v, seat.y + 0.2 + i * 0.19, g => g.rotateX( - 0.2 ) );
+		for ( const s of [ - 1, 1 ] ) {
+			put( beam( 0.11, 0.62, 0.42 ), 1, 0.75, BENCH.u, BENCH.v + s * 0.68, seat.y - 0.36 );
+			put( beam( 0.07, 1.0, 0.07 ), 1, 0.75, BENCH.u - 0.31, BENCH.v + s * 0.68, seat.y + 0.02, g => g.rotateX( - 0.2 ) );
+		}
+		blocks.push( [ cx, cz, 0.55 ] ); for ( const s of [ - 0.6, 0, 0.6 ] ) blocks.push( [ ...at2( BENCH.u - 0.1, BENCH.v + s ), 0.5 ] );
+		// Stahlseile halten das Kreuz im Sturm
+		[ [ - 7.0, 1.9 ], [ - 6.8, - 2.2 ], [ - 2.3, - 1.5 ] ].forEach( ( [ u, v ] ) => { const [ x, z ] = at2( u, v ), a = V3( cx, y0 + 2.9, cz ), b = V3( x, high( x, z ) + 0.05, z ), d = b.clone().sub( a ); const g = new THREE.CylinderGeometry( 0.006, 0.006, d.length(), 5, 1, true ).applyQuaternion( new THREE.Quaternion().setFromUnitVectors( V3( 0, 1, 0 ), d.clone().normalize() ) ).translate( ( a.x + b.x ) / 2, ( a.y + b.y ) / 2, ( a.z + b.z ) / 2 ); g.setAttribute( 'aG', new THREE.BufferAttribute( new Float32Array( g.attributes.position.count * 4 ).fill( 0.2 ), 4 ) ); list.push( g ); } );
+		const G = attribute( 'aG', 'vec4' ), mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.88 } );
+		const grain = noise3( vec3( G.x.mul( 1.5 ), G.y.mul( 30 ), G.z.mul( 30 ) ) ).mul( 0.5 ).add( 0.5 ), blot = noise3( G.xyz.mul( vec3( 1.1, 5, 5 ) ) ).mul( 0.5 ).add( 0.5 ), split = smoothstep( 0.66, 0.8, noise3( vec3( G.x.mul( 0.9 ).add( 3 ), G.y.mul( 17 ), G.z.mul( 17 ) ) ).mul( 0.5 ).add( 0.5 ) );
+		mat.colorNode = mix( mix( vec3( 0.13, 0.105, 0.085 ), vec3( 0.4, 0.36, 0.31 ), grain.mul( 0.65 ).add( blot.mul( 0.35 ) ) ), vec3( 0.04, 0.032, 0.026 ), split.mul( 0.8 ) ).mul( G.w );
+		wetted( mat, 0.45, 0.4 ); snowed( mat, 1, 0.6, 0.85 );
+		const m = new THREE.Mesh( mergeGeometries( list ), mat ); m.castShadow = m.receiveShadow = true; group.add( m );
+	}
+
+	// --- Kurzes Berggras und Blumen
+	{
+		const GN = 190, GS = 0.15, tab = f => { const T = new Float32Array( GN * GN ); for ( let j = 0; j < GN; j ++ ) for ( let i = 0; i < GN; i ++ ) T[ j * GN + i ] = f( i, j ); return ( x, z ) => { const a = ( x - C.x ) / GS + GN / 2, b = ( z - C.z ) / GS + GN / 2, i = Math.floor( a ), j = Math.floor( b ), u = a - i, v = b - j, k = j * GN + i; return ( T[ k ] * ( 1 - u ) + T[ k + 1 ] * u ) * ( 1 - v ) + ( T[ k + GN ] * ( 1 - u ) + T[ k + GN + 1 ] * u ) * v; }; };
+		const wx = i => C.x + ( i - GN / 2 ) * GS, wz = j => C.z + ( j - GN / 2 ) * GS, hi = tab( ( i, j ) => high( wx( i ), wz( j ) ) );
+		const green = tab( ( i, j ) => i < 3 || j < 3 || i > GN - 4 || j > GN - 4 ? 0 : cover( wx( i ), wz( j ), 1 / Math.hypot( ( hi( wx( i + 2 ), wz( j ) ) - hi( wx( i - 2 ), wz( j ) ) ) / ( 4 * GS ), ( hi( wx( i ), wz( j + 2 ) ) - hi( wx( i ), wz( j - 2 ) ) ) / ( 4 * GS ), 1 ) )[ 0 ] );
+		const N = LOW ? 7000 : LITE ? 14000 : MID ? 30000 : 48000, P = [], A = [], I = [], F = [];
+		for ( let t = 0, n = 0; n < N && t < N * 6; t ++ ) {
+			const a = q0() * Math.PI * 2, d = Math.pow( q0(), 0.62 ) * 13.5, x = C.x + Math.sin( a ) * d, z = C.z + Math.cos( a ) * d, tuft = noise( x * 1.9, z * 1.9 );
+			if ( q0() > green( x, z ) * ( 0.3 + 1.6 * tuft ) * 1.3 || blocks.some( b => Math.hypot( b[ 0 ] - x, b[ 1 ] - z ) < b[ 2 ] - 0.3 ) ) continue;
+			n ++;
+			const y = hi( x, z ) - 0.015, h = q( 0.06, 0.17 ) * ( 0.8 + 0.9 * tuft ) * ( q0() < 0.06 ? 1.7 : 1 ), w = ( LITE ? 0.009 : 0.0065 ) * q( 0.7, 1.3 ), r = q( 0, 6.28 ), c = Math.cos( r ), s = Math.sin( r ), lean = q( 0.2, 0.8 ) * h, b = P.length / 3, id = q0();
+			for ( const [ e, k ] of [ [ - 1, 0 ], [ 1, 0 ], [ - 0.75, 0.55 ], [ 0.75, 0.55 ], [ 0, 1 ] ] ) { P.push( x + c * w * e - s * lean * k * k, y + h * k * ( 1 - 0.25 * k ), z + s * w * e + c * lean * k * k ); A.push( x, z, k, id ); }
+			I.push( b, b + 1, b + 2, b + 1, b + 3, b + 2, b + 2, b + 3, b + 4 );
+		}
+		const kinds = [ [ 0.07, 0.09, 0.7, 5, 0.03 ], [ 0.85, 0.84, 0.76, 7, 0.026 ], [ 0.9, 0.6, 0.03, 6, 0.023 ], [ 0.8, 0.1, 0.27, 5, 0.023 ] ]; // Enzian, Edelweiß, Fingerkraut, Almrausch
+		for ( let t = 0, n = 0; n < ( LOW ? 220 : 620 ) && t < 5000; t ++ ) {
+			const a = q0() * Math.PI * 2, d = Math.sqrt( q0() ) * 11, x0 = C.x + Math.sin( a ) * d, z0 = C.z + Math.cos( a ) * d;
+			if ( green( x0, z0 ) < 0.6 ) continue;
+			const k = kinds[ Math.floor( q0() * 4 ) ];
+			for ( let c = 0, m = 2 + Math.floor( q0() * 5 ); c < m; c ++, n ++ ) { // in kleinen Gruppen
+				const x = x0 + q( - 0.16, 0.16 ), z = z0 + q( - 0.16, 0.16 ), y = hi( x, z ) + q( 0.055, 0.13 ), R = k[ 4 ] * q( 0.85, 1.25 ), rot = q( 0, 6 ), tx = q( - 0.4, 0.4 ), tz = q( - 0.4, 0.4 );
+				for ( let p = 0; p < k[ 3 ]; p ++ ) {
+					const b = P.length / 3, mid = rot + p / k[ 3 ] * 6.283, W = 2.5 / k[ 3 ];
+					for ( const [ rr, aa, up, sh ] of [ [ 0, 0, 0, 0.45 ], [ 0.72, - W * 0.5, 0.2, 0.9 ], [ 1, 0, 0.16, 1.05 ], [ 0.72, W * 0.5, 0.2, 0.9 ] ] ) { const lx = Math.sin( mid + aa ) * rr * R, lz = Math.cos( mid + aa ) * rr * R; P.push( x + lx, y + up * R + lx * tx + lz * tz, z + lz ); A.push( x, z, 0, 0 ); F.push( k[ 0 ] * sh, k[ 1 ] * sh, k[ 2 ] * sh, 1 ); }
+					I.push( b, b + 1, b + 2, b, b + 2, b + 3 );
+				}
+			}
+		}
+		const g = new THREE.BufferGeometry(), blade = new Float32Array( P.length / 3 * 4 ); blade.set( F, blade.length - F.length ); g.setAttribute( 'aF', new THREE.BufferAttribute( blade, 4 ) ); // Blüten stehen hinten in der Liste
+		 g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'aB', new THREE.Float32BufferAttribute( A, 4 ) ); g.setIndex( I );
+		const mat = new THREE.MeshStandardNodeMaterial( { side: THREE.DoubleSide, roughness: 0.8 } ), B = attribute( 'aB', 'vec4' ), Fl = attribute( 'aF', 'vec4' ), bend = B.z.mul( B.z ).mul( windAt( B.xy, 5.2 ) ).mul( 0.055 );
+		mat.positionNode = positionLocal.add( vec3( U.windDir.x.mul( bend ), U.winter.mul( Fl.a.mul( - 0.1 ).sub( 0.09 ) ), U.windDir.y.mul( bend ) ) );
+		mat.normalNode = transformNormalToView( normalize( vec3( sin( B.w.mul( 40 ) ).mul( 0.3 ), 1, cos( B.w.mul( 40 ) ).mul( 0.3 ) ) ) );
+		const tip = varying( mix( mix( mix( vec3( 0.12, 0.165, 0.035 ), vec3( 0.25, 0.23, 0.085 ), smoothstep( 0.45, 0.95, B.w ) ), vec3( 0.38, 0.2, 0.07 ), U.autumn.mul( 0.8 ) ), vec3( 0.45, 0.42, 0.36 ), U.winter ) );
+		mat.colorNode = mix( mix( vec3( 0.04, 0.05, 0.014 ), tip, B.z ), Fl.rgb, Fl.a ); wetted( mat, 0.16, 0.5 );
+		mat.emissiveNode = tip.mul( U.sunColor ).mul( pow( max( dot( normalize( positionWorld.sub( cameraPosition ) ), U.sunDir ), 0 ), 5 ).mul( B.z ).mul( U.translucency ) );
+		const m = new THREE.Mesh( g, mat ); m.receiveShadow = true; group.add( m );
+	}
+
+	// --- Alpendohlen segeln im Aufwind vor der Kante
+	const birds = ( () => {
+		const P = [], A = [], I = [], tri = ( ...v ) => { const b = P.length / 3; for ( const [ x, y, z ] of v ) { P.push( x, y, z ); A.push( Math.max( 0, Math.abs( x ) - 0.03 ) ); } for ( let i = 2; i < v.length; i ++ ) I.push( b, b + i - 1, b + i ); };
+		for ( const s of [ - 1, 1 ] ) { // Flügel mit gespreizten Spitzen, Rumpf als flacher Keil
+			tri( [ s * 0.03, 0, 0.09 ], [ s * 0.2, 0, 0.11 ], [ s * 0.2, 0, - 0.06 ], [ s * 0.03, 0, - 0.08 ] );
+			tri( [ s * 0.2, 0, 0.11 ], [ s * 0.37, 0, 0.04 ], [ s * 0.39, 0, 0.005 ], [ s * 0.34, 0, - 0.01 ], [ s * 0.37, 0, - 0.04 ], [ s * 0.31, 0, - 0.045 ], [ s * 0.31, 0, - 0.085 ], [ s * 0.2, 0, - 0.06 ] );
+			tri( [ 0, 0.035, 0.05 ], [ s * 0.042, 0, 0.06 ], [ s * 0.03, 0, - 0.14 ], [ 0, 0.02, - 0.12 ] ); tri( [ 0, 0.035, 0.05 ], [ s * 0.03, 0.005, 0.15 ], [ s * 0.042, 0, 0.06 ] ); tri( [ 0, 0.035, 0.05 ], [ 0, 0.03, 0.17 ], [ s * 0.03, 0.005, 0.15 ] );
+			tri( [ 0, 0, - 0.12 ], [ s * 0.03, 0, - 0.14 ], [ s * 0.065, 0, - 0.3 ], [ 0, 0, - 0.31 ] );
+			tri( [ s * 0.042, 0, 0.06 ], [ s * 0.03, 0.005, 0.15 ], [ 0, - 0.04, 0.06 ] ); tri( [ s * 0.042, 0, 0.06 ], [ 0, - 0.04, 0.06 ], [ s * 0.03, 0, - 0.14 ] );
+		}
+		const beak = P.length / 3; for ( const s of [ - 1, 1 ] ) tri( [ 0, 0.022, 0.165 ], [ s * 0.011, 0.01, 0.16 ], [ 0, 0.008, 0.205 ] );
+		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'aW', new THREE.Float32BufferAttribute( A, 1 ) ); g.setAttribute( 'aS', new THREE.Float32BufferAttribute( P.map( ( _, i ) => i % 3 ? null : + ( i / 3 >= beak ) ).filter( v => v !== null ), 1 ) ); g.setIndex( I );
+		const m = new THREE.MeshBasicNodeMaterial( { side: THREE.DoubleSide, fog: false } ), w = attribute( 'aW', 'float' ), beat = uniform( 0 ).onObjectUpdate( ( { object } ) => object.userData.flap.value ); // ein Material für alle
+		m.positionNode = positionLocal.add( vec3( 0, w.mul( sin( beat ) ).mul( 0.75 ).add( w.mul( w ).mul( 0.5 ) ), 0 ) );
+		m.colorNode = mix( vec3( 0.012, 0.012, 0.015 ).add( U.farSky.mul( 0.03 ) ), vec3( 0.75, 0.48, 0.05 ).mul( U.farSky ), attribute( 'aS', 'float' ) );
+		const list = Array.from( { length: LOW ? 3 : 5 }, ( _, i ) => {
+			const flap = { value: 0 }, o = new THREE.Mesh( g, m ); o.userData.flap = flap; o.rotation.order = 'YXZ'; o.scale.setScalar( 1.1 ); o.frustumCulled = false; group.add( o );
+			return { o, flap, a: q( 0, 6.28 ), r: q( 9, 24 ), dir: i % 2 ? 1 : - 1, y: q( - 3, 9 ), u: q( 12, 26 ), v: q( - 12, 12 ), ph: q( 0, 9 ), beat: 0 };
+		} );
+		return list;
+	} )();
+	let clock = 0;
+	function update( dt ) {
+		clock += dt;
+		const day = U.night.value < 0.5 && weather.k < 0.6;
+		for ( const b of birds ) {
+			b.o.visible = day; if ( ! day ) continue;
+			const R = b.r * ( 1 + 0.3 * Math.sin( clock * 0.11 + b.ph ) ), speed = 6.5 + 1.5 * Math.sin( clock * 0.3 + b.ph );
+			b.a += b.dir * speed / R * dt;
+			const [ x0, z0 ] = at2( b.u + 5 * Math.sin( clock * 0.05 + b.ph ), b.v ), y = C.y + 2 + b.y + 3.5 * Math.sin( clock * 0.17 + b.ph * 2 );
+			b.beat += ( ( Math.sin( clock * 0.43 + b.ph * 3 ) > 0.55 ? 1 : 0 ) - b.beat ) * Math.min( 1, dt * 3 ); // meist segeln sie
+			b.flap.value = b.beat > 0.02 ? b.flap.value + dt * 17 * b.beat : 0.15; if ( b.beat < 0.3 && b.beat > 0.02 ) b.flap.value = 0.15;
+			b.o.position.set( x0 + Math.sin( b.a ) * R, y, z0 + Math.cos( b.a ) * R );
+			b.o.rotation.set( 0, b.a + b.dir * Math.PI / 2, - b.dir * ( 0.35 + 0.15 * Math.sin( clock * 0.7 + b.ph ) ) );
+		}
+	}
+
+	function hold( p ) { // auf dem Gipfel bleiben, nicht durch Kreuz, Bank und Felsen
+		for ( const [ x, z, r ] of blocks ) pushOut( p, x, z, r );
+		const dx = p.x - C.x, dz = p.z - C.z, d = Math.hypot( dx, dz ), R = rim( p.x, p.z, d ) - 0.35;
+		if ( d > R ) { p.x = C.x + dx * R / d; p.z = C.z + dz * R / d; }
+	}
+	const point = ( u, v, h ) => { const [ x, z ] = at2( u, v ); return V3( x, high( x, z ) + h, z ); }, yaw = Math.atan2( - F.x, - F.z );
+	const spot = { name: 'Gipfelbank', place: 'gipfel', aim: point( BENCH.u, BENCH.v, 0.55 ), exit: point( BENCH.u + 0.85, BENCH.v, 0 ), poses: {
+		sitzen: { eye: point( BENCH.u + 0.02, BENCH.v, 0 ).setY( seat.y + 0.76 ), yaw, pitch: - 0.16 },
+		liegen: { eye: point( 3.4, 2.2, 0.38 ), yaw: yaw + 0.1, pitch: 0.55, lie: true } } };
+	return { LAKE, birds, cross: point( CROSS.u, CROSS.v, 1.5 ), group, C, F, high, hold, spot, seat, yaw, start: point( 3.2, 0.9, 0 ), update, blocks };
 } )();
 
 // ---------------------------------------------------------------------------
@@ -2344,7 +2735,7 @@ const pond = ( () => {
 		g.fillStyle = '#000'; g.fillRect( 0, 0, W, H );
 		const list = ( natur ? [] : treeSpots ).map( t => ( { ...t, d: Math.hypot( t.x - POND.x, t.z - POND.z ), a: Math.atan2( t.z - POND.z, t.x - POND.x ) } ) ).filter( t => t.d < 75 ).sort( ( a, b ) => b.d - a.d );
 		g.fillStyle = 'rgb(150,255,255)'; g.beginPath(); g.moveTo( 0, H ); // Berge
-		for ( let x = 0; x <= W; x += 4 ) { const a = ( x / W - 0.5 ) * 6.283185; g.lineTo( x, H * ( 1 - distant.skyline( Math.atan2( Math.cos( a ), Math.sin( a ) ) + 6.283185 ) / PAN_H ) ); }
+		for ( let x = 0; x <= W; x += 8 ) { const a = ( x / W - 0.5 ) * 6.283185; g.lineTo( x, H * ( 1 - distant.skyline( Math.atan2( Math.cos( a ), Math.sin( a ) ) + 6.283185 ) / PAN_H ) ); }
 		g.lineTo( W, H ); g.fill();
 		g.fillStyle = 'rgb(70,200,255)'; g.fillRect( 0, H * ( 1 - 0.07 / PAN_H ), W, H );
 		for ( const t of list ) {
@@ -3892,6 +4283,7 @@ function pushOut( pos, cx, cz, rad ) {
 	}
 }
 function pushOutOfTrees( pos ) {
+	if ( place.now === 'gipfel' ) return gipfel.hold( pos );
 	for ( const t of treeSpots ) pushOut( pos, t.x, t.z, 0.7 );
 	for ( const o of obstacles ) {
 		// nächster Punkt auf der Strecke a–b
@@ -4200,6 +4592,7 @@ try { // Stand nach einem Wechsel der Grafikstufe wiederherstellen
 	const st = JSON.parse( sessionStorage.getItem( 'waldlichtung-stand' ) );
 	sessionStorage.removeItem( 'waldlichtung-stand' );
 	if ( st ) {
+		place.first = st.place;
 		params.time = st.time; params.rain = st.rain || 0;
 		player.pos.set( st.x, 0, st.z ); player.y = walkHeight( st.x, st.z );
 		player.yaw = st.yaw; player.pitch = st.pitch;
@@ -4237,6 +4630,7 @@ const SPOTS = ( () => {
 				sitzen: { eye: p( 0, - 0.68, 1.24 ), yaw: yawOf( 0, 1 ), pitch: - 0.06 },
 				liegen: { eye: p( - 1.08, - 0.8, 0.83 ), yaw: yawOf( 0.72, 0.7 ), body: yawOf( 1, 0 ), pitch: 0.12, lie: true } } };
 		} )(),
+		gipfel: gipfel.spot,
 		matte: { name: 'Hängematte', aim: at( HAMMOCK.x, HAMMOCK.z, 0.8 ), exit: at( HAMMOCK.x - 1.1 * hc, HAMMOCK.z + 1.1 * hs, 0 ), poses: {
 			liegen: { eye: at( HAMMOCK.x + 0.75 * hs, HAMMOCK.z + 0.75 * hc, 1.04 ), yaw: HAMMOCK.yaw + 0.35, pitch: 0.5, lie: true } } }
 	};
@@ -4382,6 +4776,7 @@ function sitDown( key, poseName ) {
 	}
 	fadeTo( () => { // zu weit weg oder etwas im Weg: im Dunkeln davorstellen, das Hinsetzen sieht man wieder
 		if ( rest ) { rest = null; restChanged(); }
+		goPlace( spot.place ?? 'lichtung' );
 		standAt( exit, Math.atan2( exit.x - spot.aim.x, exit.z - spot.aim.z ) );
 		runGlide( [ from => { const p = from.clone(); glide.floor = exit.y; return { dur: 0.45, path: ( k, out ) => out.copy( p ) }; }, lower ] );
 	} );
@@ -4533,14 +4928,14 @@ const spots3D = [ 0, 1 ].map( i => {
 const dotRay = new THREE.Raycaster(), dotList = [];
 function dotLength( o, dir, s, deep ) { // Weg bis zum ersten Hindernis: Boden, Wasser, Baumstamm, Fels, Baumstamm am Feuer, Hütte
 	let far = 30;
-	const above = t => { const x = o.x + dir.x * t, z = o.z + dir.z * t; return o.y + dir.y * t - ( onDock( x, z ) || onShelter( x, z ) ? walkHeight( x, z ) : waterDist( x, z ) < 0 ? Math.max( terrainHeight( x, z ), POND.level ) : terrainHeight( x, z ) + 0.07 ); }; // auf den Halmen, nicht darunter
+	const up = place.now === 'gipfel', above = t => { const x = o.x + dir.x * t, z = o.z + dir.z * t; if ( up ) return o.y + dir.y * t - walkHeight( x, z ) - 0.05; return o.y + dir.y * t - ( onDock( x, z ) || onShelter( x, z ) ? walkHeight( x, z ) : waterDist( x, z ) < 0 ? Math.max( terrainHeight( x, z ), POND.level ) : terrainHeight( x, z ) + 0.07 ); }; // auf den Halmen, nicht darunter
 	for ( let t = 0.2, s = 0.1; t < far; t += s, s = Math.min( 0.6, s * 1.12 ) ) if ( above( t ) <= 0 ) {
 		let a = t - s, b = t;
 		for ( let k = 0; k < 6; k ++ ) { const m = ( a + b ) / 2; if ( above( m ) > 0 ) a = m; else b = m; }
 		far = b; break;
 	}
 	const flat = dir.x * dir.x + dir.z * dir.z;
-	if ( flat > 1e-4 ) for ( const s of treeSpots ) {
+	if ( flat > 1e-4 && ! up ) for ( const s of treeSpots ) {
 		const dx = s.x - o.x, dz = s.z - o.z, t = ( dx * dir.x + dz * dir.z ) / flat;
 		if ( t < 0.3 || t > far || ( dx - dir.x * t ) ** 2 + ( dz - dir.z * t ) ** 2 > 0.05 ) continue;
 		if ( o.y + dir.y * t < terrainHeight( s.x, s.z ) + 7 ) far = t - 0.2;
@@ -4672,7 +5067,7 @@ for ( let i = 0; i < 2; i ++ ) {
 	const c = renderer.xr.getController( i );
 	c.addEventListener( 'selectstart', () => {
 		if ( ! inVR || sleep.k > 0 || performance.now() - wokeAt < 600 ) return;
-		if ( vrMenuOpen ) { if ( tiles3D.parent && hover[ i ] ) runTile( hover[ i ] ); return; }
+		if ( vrMenuOpen ) { if ( ( tiles3D.parent || questPage.group.parent ) && hover[ i ] ) runTile( hover[ i ] ); return; }
 		const free = !! inputs[ i ]?.hand;
 		if ( free ? pastime.closeHand( i ) : pastime.grab( i, 'trigger' ) ) return;
 		if ( transition.t >= 0 ) return;
@@ -4858,6 +5253,7 @@ const rain = ( () => {
 		dripMat.colorNode = light.mul( 1.5 ).add( varying( glowAt( c ) ) );
 	}
 	const drips = mesh( table( eaves, 2 ), dripMat, 13 );
+	drops.userData.everywhere = true;
 
 	const toward = ( v, goal, step ) => v < goal ? Math.min( goal, v + step ) : Math.max( goal, v - step );
 	function apply() {
@@ -4899,7 +5295,7 @@ updateSun();
 const body = ( () => {
 	const opts = { on: ( () => { try { return localStorage.getItem( 'waldlichtung-koerper' ) !== 'aus'; } catch { return true; } } )() };
 	const root = new THREE.Group(), inner = new THREE.Group();
-	root.add( inner ); scene.add( root );
+	root.add( inner ); scene.add( root ); root.userData.everywhere = true;
 	const THIGH = 0.45, SHIN = 0.45, ANKLE = 0.09;
 
 	// --- Stoffe
@@ -5113,7 +5509,7 @@ const body = ( () => {
 		}
 		if ( still === pose && from.k >= 1 && leanNow.distanceToSquared( lean ) < 1e-4 && Math.abs( down - leanDown ) < 0.05 ) return; // hier bewegt sich nichts: einmal legen genügt
 		lean.copy( leanNow ); leanDown = down;
-		still = from.k < 1 ? null : key === 'decke' || key === 'stamm' || key === 'huette' || lie && key === 'steg' ? pose : null;
+		still = from.k < 1 ? null : key === 'decke' || key === 'stamm' || key === 'huette' || key === 'gipfel' || lie && key === 'steg' ? pose : null;
 		const yaw = key === 'matte' ? HAMMOCK.yaw : pose.body ?? pose.yaw, swing = i => Math.sin( t * 0.9 + i * 1.9 ) * 0.045;
 		dirOf( yaw, F ); RT.set( - F.z, 0, F.x );
 		let bare = false;
@@ -5126,16 +5522,16 @@ const body = ( () => {
 				put( s * 0.085, 0.12, - 0.04, l.hip ); put( s * 0.075, 0.37 + i * 0.012, - 0.86 - i * 0.02, l.ankle );
 				l.pitch = 1.2; l.roll = 0;
 			} else if ( key === 'decke' || lie ) {
-				const g = key === 'steg' ? DOCK.y : key === 'huette' ? SHELTER.seat - 0.01 : terrainHeight( eye.x, eye.z ) + 0.05;
+				const g = key === 'steg' ? DOCK.y : key === 'huette' ? SHELTER.seat - 0.01 : walkHeight( eye.x, eye.z ) + 0.05;
 				if ( ! i ) { spot( eye, lie ? 0.7 : - 0.12, 0, g + 0.115, hipC ); spot( eye, lie ? - 0.2 : - 0.13, 0, lie ? g + 0.1 : eye.y - 0.27, topC ); }
 				spot( hipC, 0, s * 0.088, g + 0.1, l.hip );
 				const drawn = ! lie && i === 0; // ein Bein angestellt, das andere ausgestreckt
 				spot( hipC, drawn ? 0.5 : 0.862, s * ( drawn ? 0.13 : 0.12 ), g + ( drawn ? ANKLE : 0.074 ), l.ankle );
 				l.pitch = drawn ? 0 : 1.18 + 0.05 * swing( i );
 				l.roll = 0;
-			} else if ( key === 'stamm' || key === 'huette' ) {
+			} else if ( key === 'stamm' || key === 'huette' || key === 'gipfel' ) {
 				const g = o => walkHeight( o.x, o.z );
-				if ( ! i ) { spot( eye, 0.04, 0, key === 'huette' ? SHELTER.seat + 0.1 : LOG_SEAT.y + 0.565, hipC ); spot( eye, - 0.09, 0, eye.y - 0.27, topC ); }
+				if ( ! i ) { spot( eye, 0.04, 0, key === 'huette' ? SHELTER.seat + 0.1 : key === 'gipfel' ? gipfel.seat.y + 0.1 : LOG_SEAT.y + 0.565, hipC ); spot( eye, - 0.09, 0, eye.y - 0.27, topC ); }
 				spot( hipC, 0.02, s * 0.09, hipC.y - 0.02, l.hip );
 				spot( hipC, i ? 0.43 : 0.39, s * 0.135, 0, l.ankle ); l.ankle.y = g( l.ankle ) + ANKLE;
 				l.pole.copy( F ).multiplyScalar( 2 ).add( UP ).addScaledVector( RT, s * 0.3 ); l.pitch = 0;
@@ -5276,6 +5672,7 @@ const wild = ( () => {
 				t += dt;
 				const k = t / dur;
 				if ( k > 1.35 ) { t = - 1; m.visible = false; return; }
+				if ( k > 0.5 && U.night.value > 0.5 && look.dot( head.value ) > 0.77 ) quests.hit( 'schnuppe' ); // nur, wenn man hinsieht
 				const h = Math.min( 1, k ), q = Math.max( 0, k - 0.6 ) / 0.75;
 				head.value.lerpVectors( a, b, h ).normalize(); tail.value.lerpVectors( a, b, Math.min( q, h - 0.002 ) ).normalize();
 				glow.value = 4.5 * power * M.smoothstep( k, 0, 0.18 ) * ( 1 - M.smoothstep( k, 0.75, 1.35 ) );
@@ -5787,7 +6184,7 @@ const pastime = ( () => {
 			const vh = Math.hypot( v.x, v.z );
 			p.y = POND.level;
 			if ( t.kind === 'stein' && vh > ( t.hops ? 1.15 : 2 ) && - v.y / vh < ( t.hops ? 1.4 : 1.05 ) && t.hops < 7 ) { // flach genug: springt übers Wasser
-				t.hops ++;
+				t.hops ++; quests.hit( 'stein' ); if ( t.hops === 3 ) quests.hit( 'stein3' );
 				pond.ring( p.x, p.z, 0.65 ); splash( p.x, p.z, 0.35, v ); audio.skip?.( p, 0.75 );
 				p.y += 0.02; v.x *= 0.63; v.z *= 0.63; v.y = 1.65 * Math.pow( 0.86, t.hops - 1 ); // sichtbare Bögen: 14, 10, 8 cm
 				return;
@@ -5859,7 +6256,7 @@ const pastime = ( () => {
 	function intoFire( t ) {
 		idle( t );
 		if ( ! params.campfire ) { params.campfire = true; refreshMenus(); } // erloschenes Feuer geht wieder an
-		campfire.feed();
+		campfire.feed(); quests.hit( 'feuer' );
 		for ( let i = 0; i < ( LOW ? 20 : 38 ); i ++ ) { const a = rnd( 0, 6.283 ), r = rnd( 0, 0.22 ); embers.emit( _p.set( FIRE.x + Math.cos( a ) * r, FIRE.y + rnd( 0.15, 0.4 ), FIRE.z + Math.sin( a ) * r ), _v.set( Math.cos( a ) * rnd( 0.1, 0.6 ), rnd( 0.8, 2.6 ), Math.sin( a ) * rnd( 0.1, 0.6 ) ), rnd( 0.5, 1.7 ) ); }
 		audio.wood?.();
 	}
@@ -6294,7 +6691,7 @@ const ritual = ( () => {
 		if ( r > 1.6 ) { b.state = 'back'; return false; }
 		let X = x - dx / l * in_, Z = z - dz / l * in_;
 		if ( onDock( X, Z, 0.16 ) ) { const u = DOCK.len + 0.22 - ( ( X - DOCK.x ) * DOCK.dx + ( Z - DOCK.z ) * DOCK.dz ); X += DOCK.dx * u; Z += DOCK.dz * u; }
-		b.from.copy( b.p ); b.to = V3( X, POND.level, Z ); b.T = 0.45 + b.from.distanceTo( b.to ) * 0.9; b.state = 'glide'; b.t = 0;
+		b.from.copy( b.p ); b.to = V3( X, POND.level, Z ); b.T = 0.45 + b.from.distanceTo( b.to ) * 0.9; b.state = 'glide'; b.t = 0; quests.hit( 'laterne' );
 		return true;
 	}
 
@@ -6364,7 +6761,7 @@ const ritual = ( () => {
 		const n = eaten ? Math.min( 3, 1 + Math.floor( Math.max( 0, eaten - 0.25 ) / 0.65 ) ) * ( eaten > 0.25 ) : 0;
 		munch.snap = eaten && eaten < 1.75 ? Math.sin( Math.PI * ( ( eaten + 0.4 ) % 0.65 ) / 0.65 ) ** 4 * ( eaten > 0.1 ) : 0;
 		if ( n > munch.bites ) {
-			munch.bites = n; bitten.value = 1; audio.bite?.( tip( _a ), toast.value );
+			munch.bites = n; bitten.value = 1; if ( toast.value >= 0.7 && toast.value < 1.3 ) quests.hit( 'marshmallow' ); audio.bite?.( tip( _a ), toast.value );
 			if ( inVR ) { inputs[ st.stock.hand ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.35, 45 ); if ( n === 3 ) showVRLabel( taste()[ 0 ].toUpperCase() + taste().slice( 1 ), 2.5 ); }
 		}
 	}
@@ -6425,7 +6822,7 @@ const ritual = ( () => {
 				} else if ( k === 'tasse' ) {
 					let lean = 0;
 					if ( s.where === 'bild' ) {
-						let r = 0; if ( brew.sipT >= 0 ) { brew.sipT += dt; r = Math.sin( Math.PI * M.clamp( brew.sipT / 2.6, 0, 1 ) ) ** 0.6; if ( brew.sipT > 0.9 && brew.sipT - dt <= 0.9 ) audio.sip?.( mouth() ); if ( brew.sipT > 0.9 && brew.sipT < 1.8 ) brew.fill = Math.max( 0, brew.fill - dt * 0.25 ); if ( brew.sipT > 2.6 ) brew.sipT = - 1; }
+						let r = 0; if ( brew.sipT >= 0 ) { brew.sipT += dt; r = Math.sin( Math.PI * M.clamp( brew.sipT / 2.6, 0, 1 ) ) ** 0.6; if ( brew.sipT > 0.9 && brew.sipT - dt <= 0.9 ) quests.hit( 'tee' ), audio.sip?.( mouth() ); if ( brew.sipT > 0.9 && brew.sipT < 1.8 ) brew.fill = Math.max( 0, brew.fill - dt * 0.25 ); if ( brew.sipT > 2.6 ) brew.sipT = - 1; }
 						lean = r; cam( M.lerp( 0.21, 0.02, r ), M.lerp( - 0.235, - 0.17, r ), M.lerp( - 0.46, - 0.25, r ) ); _a.y += 0.004 * Math.sin( s.t * 1.1 );
 					} else {
 						const h = wristOf( s.hand ), side = inputs[ s.hand ].handedness === 'right' ? - 1 : 1;
@@ -6441,7 +6838,7 @@ const ritual = ( () => {
 						moveHand( h, _mid, _q, _to );
 						_q.multiply( _wq ).multiply( _q2.setFromRotationMatrix( _m4.makeBasis( _a.set( 0, - 1, 0 ), _b.set( side, 0, 0 ), _c.set( 0, 0, side ) ) ) );
 						o.quaternion.slerpQuaternions( s.q, _q, v ); _a.copy( _to ).addScaledVector( _ax, - 0.041 );
-						if ( lean > 0.8 && brew.fill > 0.02 ) { brew.fill = Math.max( 0, brew.fill - dt * 0.09 ); brew.sip -= dt; if ( brew.sip < 0 ) { audio.sip?.( _lip ); brew.sip = 1.7; inputs[ s.hand ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.15, 60 ); } }
+						if ( lean > 0.8 && brew.fill > 0.02 ) { brew.fill = Math.max( 0, brew.fill - dt * 0.09 ); brew.sip -= dt; if ( brew.sip < 0 ) { quests.hit( 'tee' ); audio.sip?.( _lip ); brew.sip = 1.7; inputs[ s.hand ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.15, 60 ); } }
 					}
 					if ( s.where === 'bild' ) {
 						_b.copy( U.eye.value ).sub( _a ); const to = Math.atan2( _b.x, _b.z ); // Henkel rechts vom Betrachter, beim Trinken neigt sie sich zu ihm
@@ -6670,7 +7067,7 @@ const falling = ( () => {
 		mat.positionNode = c.add( X.mul( positionGeometry.x ).add( Y.mul( positionGeometry.y ) ).mul( size ).mul( max( d.mul( 0.24 ).mul( U.winter ), 1 ) ) );
 		outline( mat, varying( a.w.mul( 7.3 ).fract() ) );
 	}
-	const air = new THREE.Mesh( quads( N, () => [ q0(), q0(), q0(), q0() ] ), mat ); air.frustumCulled = false; air.renderOrder = 12.8; scene.add( air );
+	const air = new THREE.Mesh( quads( N, () => [ q0(), q0(), q0(), q0() ] ), mat ); air.frustumCulled = false; air.renderOrder = 12.8; air.userData.everywhere = true; scene.add( air );
 
 	const lieMat = new THREE.MeshStandardNodeMaterial( { side: THREE.DoubleSide, roughness: 0.8 } );
 	{
@@ -6837,7 +7234,7 @@ const heaven = ( () => {
 		lineMat.colorNode = vec3( 0.32, 0.46, 0.72 ).mul( smoothstep( 0.1, 1, y.abs() ).oneMinus() ).mul( smoothstep( 0.03, 0.14, min( x, x.oneMinus() ) ) ).mul( smoothstep( 0, 0.25, vk.mul( 1.3 ).sub( x.sub( 0.5 ).abs().mul( 2 ).oneMinus().mul( 0.3 ) ) ) ).mul( vk ).mul( 0.42 );
 	}
 	const dots3 = new THREE.Mesh( starGeo, starMat ), lines = new THREE.Mesh( lineGeo, lineMat );
-	for ( const m of [ dots3, lines ] ) { m.frustumCulled = false; m.renderOrder = - 0.8; scene.add( m ); }
+	for ( const m of [ dots3, lines ] ) { m.frustumCulled = false; m.renderOrder = - 0.8; m.userData.everywhere = true; scene.add( m ); }
 	const CORNER = [ [ - 1, - 1 ], [ 1, - 1 ], [ - 1, 1 ], [ 1, 1 ] ];
 	function lay() {
 		let i = 0;
@@ -6861,7 +7258,7 @@ const heaven = ( () => {
 	// ----- Name unter dem Sternbild
 	const canvas = Object.assign( document.createElement( 'canvas' ), { width: 1024, height: 256 } ), tex = new THREE.CanvasTexture( canvas ); tex.colorSpace = THREE.SRGBColorSpace;
 	const sign = new THREE.Mesh( new THREE.PlaneGeometry( 1, 0.25 ), new THREE.MeshBasicNodeMaterial( { map: tex, transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false } ) );
-	sign.material.opacity = 0; sign.renderOrder = 13; sign.visible = false; sign.frustumCulled = false; scene.add( sign );
+	sign.material.opacity = 0; sign.renderOrder = 13; sign.visible = false; sign.frustumCulled = false; sign.userData.everywhere = true; scene.add( sign );
 	function write( f ) {
 		const g = canvas.getContext( '2d' ); g.clearRect( 0, 0, 1024, 256 ); g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(2,6,20,.9)'; g.shadowBlur = 14;
 		g.fillStyle = '#dbe6ff'; g.font = '300 92px system-ui, sans-serif'; g.fillText( f.name, 512, 84 );
@@ -6876,7 +7273,7 @@ const heaven = ( () => {
 		const rays = mx_noise_float( vec2( u.mul( 46 ).add( sin( u.mul( 13 ).add( t.mul( 4 ) ) ).mul( 1.6 ) ), t.mul( 2.2 ) ) ).mul( 0.5 ).add( 0.5 ), veil3 = mx_noise_float( vec2( u.mul( 5 ).sub( t ), t.mul( 1.3 ).add( 7 ) ) ).mul( 0.7 ).add( 0.5 ).clamp( 0, 1 );
 		const body3 = smoothstep( 0, rays.mul( 0.16 ).add( 0.06 ), v ).mul( pow( v.oneMinus(), rays.oneMinus().mul( 3.2 ).add( 1.3 ) ) ), ends = smoothstep( 0, 0.22, u ).mul( smoothstep( 0, 0.22, u.oneMinus() ) );
 		mat.colorNode = mix( vec3( 0.05, 0.62, 0.27 ), vec3( 0.34, 0.09, 0.42 ), smoothstep( 0.18, 0.75, v ) ).mul( body3 ).mul( rays.mul( rays ).mul( 1.3 ).add( 0.25 ) ).mul( veil3 ).mul( ends ).mul( glow );
-		const m = new THREE.Mesh( g, mat ); m.frustumCulled = false; m.renderOrder = - 0.7; m.visible = false; scene.add( m );
+		const m = new THREE.Mesh( g, mat ); m.frustumCulled = false; m.renderOrder = - 0.7; m.visible = false; m.userData.everywhere = true; scene.add( m );
 		let left = - 1, k = 0;
 		return { mesh: m, glow, get busy() { return left > 0 || k > 0; },
 			start( yaw ) { left = 70 + Math.random() * 50; seed.value = Math.random() * 50; m.rotation.y = 0; const y = yaw ?? viewYaw, p = g.attributes.position; // Vorhang dorthin drehen, wohin man schaut
@@ -6912,7 +7309,7 @@ const heaven = ( () => {
 			}
 			if ( pick3 !== want ) { want = pick3; dwell = 0; } else dwell += dt;
 			hold -= dt;
-			if ( want >= 0 && want !== now && dwell > ( fast ? 0.35 : 1.3 ) ) { uB.value = now; b = a; now = want; uA.value = now; a = 0; hold = 2; } else if ( want === now ) hold = 2; else if ( now >= 0 && hold < 0 ) { uB.value = now; b = a; now = - 1; uA.value = - 1; a = 0; }
+			if ( want >= 0 && want !== now && dwell > ( fast ? 0.35 : 1.3 ) ) { uB.value = now; b = a; now = want; uA.value = now; a = 0; hold = 2; quests.hit( 'sterne', FIGURES[ now ].name ); if ( FIGURES[ now ].name === 'Großer Wagen' ) quests.hit( 'wagen' ); } else if ( want === now ) hold = 2; else if ( now >= 0 && hold < 0 ) { uB.value = now; b = a; now = - 1; uA.value = - 1; a = 0; }
 			a = now >= 0 ? Math.min( 1, a + dt / 1.6 ) : 0; b = Math.max( 0, b - dt / 1.1 );
 			kA.value = M.smoothstep( a, 0, 1 ) * U.night.value; kB.value = M.smoothstep( b, 0, 1 ) * U.night.value;
 			lines.visible = a > 0 || b > 0 || warm > 0;
@@ -7326,7 +7723,7 @@ const tame = ( () => {
 				pos.addScaledVector( vel, dt * ( st.state === 'in' && d < 0.15 ? 2.2 : 1 ) );
 				if ( Math.hypot( vel.x, vel.z ) > 0.05 ) st.yaw += turn( Math.atan2( - vel.x, - vel.z ) - st.yaw ) * Math.min( 1, dt * 6 );
 				root.rotation.set( 0.25, st.yaw, 0 ); animate( dt, st, 0 );
-				if ( st.state === 'in' && d < 0.025 ) { st.state = 'sit'; a.buzz?.(); }
+				if ( st.state === 'in' && d < 0.025 ) { st.state = 'sit'; a.buzz?.(); quests.hit( 'gast' ); }
 			} };
 	}
 	const butterfly = ( () => {
@@ -7433,7 +7830,7 @@ gui.add( settings, 'photo' ).name( 'Fotografierte Natur (lädt neu)' ).onChange(
 	const url = new URL( location.href ); url.searchParams.delete( 'einfach' );
 	if ( url.href === location.href ) location.reload(); else location.replace( url );
 } );
-function keepPlace() { sessionStorage.setItem( 'waldlichtung-stand', JSON.stringify( { time: params.time, x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch, rain: params.rain } ) ); }
+function keepPlace() { sessionStorage.setItem( 'waldlichtung-stand', JSON.stringify( { time: params.time, x: player.pos.x, z: player.pos.z, yaw: player.yaw, pitch: player.pitch, rain: params.rain, place: place.now } ) ); }
 gui.add( settings, 'quality', QUALITIES ).name( 'Grafikstufe (lädt neu)' ).onChange( applyQuality );
 function applyQuality( v ) {
 	try {
@@ -7684,6 +8081,11 @@ const ART = { // g, Breite 300, Höhe 210
 	matte: g => { skyFill( g, 300, 210, [ '#6f8ba0', '#e2b07a', '#f3cd8a' ] ); firs( g, 300, 160, 40, 85, '#7d7a55', 41, 9 ); g.fillStyle = '#3a4a2c'; g.fillRect( 0, 160, 300, 50 ); g.fillStyle = '#e9e2d0'; g.fillRect( 30, 0, 21, 178 ); g.fillStyle = '#4a3423'; g.fillRect( 247, 0, 25, 178 ); g.fillStyle = '#3a3a34'; for ( const y of [ 20, 58, 101, 140 ] ) g.fillRect( 30 + y % 3 * 4, y, 11, 5 ); stroke( g, '#d8c49a', 4, () => { g.moveTo( 48, 66 ); g.lineTo( 88, 104 ); g.moveTo( 250, 66 ); g.lineTo( 212, 104 ); } ); g.fillStyle = '#f0e3c4'; g.beginPath(); g.moveTo( 84, 100 ); g.quadraticCurveTo( 150, 190, 216, 100 ); g.quadraticCurveTo( 150, 146, 84, 100 ); g.fill(); stroke( g, '#2f7472', 7, () => { g.moveTo( 92, 108 ); g.quadraticCurveTo( 150, 176, 208, 108 ); } ); }
 };
 const ICON = { // um den Nullpunkt, Größe etwa ±40
+	quest: g => { for ( let i = 0; i < 10; i ++ ) { const a = i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? 17 : 38; g[ i ? 'lineTo' : 'moveTo' ]( Math.cos( a ) * r, Math.sin( a ) * r + 3 ); } g.closePath(); },
+	glocke: g => { g.moveTo( - 28, 18 ); g.quadraticCurveTo( - 18, 8, - 18, - 8 ); g.quadraticCurveTo( - 16, - 30, 0, - 30 ); g.quadraticCurveTo( 16, - 30, 18, - 8 ); g.quadraticCurveTo( 18, 8, 28, 18 ); g.closePath(); g.moveTo( - 8, 28 ); g.quadraticCurveTo( 0, 36, 8, 28 ); },
+	zurueck: g => { g.moveTo( 30, 0 ); g.lineTo( - 30, 0 ); g.moveTo( - 8, - 22 ); g.lineTo( - 30, 0 ); g.lineTo( - 8, 22 ); },
+	weiter: g => { g.moveTo( - 30, 0 ); g.lineTo( 30, 0 ); g.moveTo( 8, - 22 ); g.lineTo( 30, 0 ); g.lineTo( 8, 22 ); },
+	berg: g => { g.moveTo( - 38, 28 ); g.lineTo( - 6, - 18 ); g.lineTo( 8, 4 ); g.lineTo( 16, - 6 ); g.lineTo( 38, 28 ); g.closePath(); g.moveTo( - 6, - 18 ); g.lineTo( - 6, - 38 ); g.moveTo( - 13, - 31 ); g.lineTo( 1, - 31 ); },
 	regen: g => { g.moveTo( - 20, 8 ); g.bezierCurveTo( - 42, 6, - 36, - 20, - 18, - 16 ); g.bezierCurveTo( - 12, - 38, 18, - 36, 20, - 14 ); g.bezierCurveTo( 40, - 14, 38, 8, 22, 8 ); g.closePath(); for ( const x of [ - 16, 2, 20 ] ) { g.moveTo( x, 20 ); g.lineTo( x - 6, 34 ); } },
 	timer: g => { g.moveTo( 14, - 32 ); g.bezierCurveTo( - 40, - 30, - 40, 34, 14, 32 ); g.bezierCurveTo( - 12, 18, - 12, - 18, 14, - 32 ); g.moveTo( 16, - 12 ); g.lineTo( 34, - 12 ); g.lineTo( 16, 8 ); g.lineTo( 34, 8 ); },
 	tag: g => { g.arc( 0, 0, 14, 0, 7 ); for ( let i = 0; i < 8; i ++ ) { const a = i * Math.PI / 4; g.moveTo( Math.cos( a ) * 25, Math.sin( a ) * 25 ); g.lineTo( Math.cos( a ) * 35, Math.sin( a ) * 35 ); } },
@@ -7707,6 +8109,7 @@ const ICON = { // um den Nullpunkt, Größe etwa ±40
 };
 const isAt = ( key, lie ) => !! rest && rest.spot === SPOTS[ key ] && ( lie === undefined || !! rest.pose.lie === lie );
 const TILES = [
+	{ row: 5, wide: true, label: () => `Freiwillige Quests  ·  ${ quests.total() } von ${ quests.LIST.length }`, act: () => questPage.show() },
 	...Object.keys( MOODS ).map( name => ( { row: 0, art: g => ART[ name === 'Froschkonzert' && season.cold ? 'steg' : name ]( g ), label: () => name === 'Froschkonzert' && season.cold ? 'Mond überm Teich' : name === 'Sommerregen' ? { fruehling: 'Frühlingsregen', sommer: name, herbst: 'Herbstregen', winter: 'Schneefall' }[ season.now ] : name, on: () => moodNow === name && ! params.cycle, act: () => setMood( name ), close: true } ) ),
 	{ row: 1, art: ART.sitzen, label: () => 'Am Feuer sitzen', on: () => isAt( 'decke', false ), act: () => sitDown( 'decke', 'sitzen' ), close: true },
 	{ row: 1, art: ART.liegen, label: () => 'Am Feuer liegen', on: () => isAt( 'decke', true ), act: () => sitDown( 'decke', 'liegen' ), close: true },
@@ -7714,8 +8117,8 @@ const TILES = [
 	{ row: 1, art: ART.steg, label: () => 'Am Teich', on: () => isAt( 'steg' ), act: () => sitDown( 'steg', 'sitzen' ), close: true },
 	{ row: 1, art: ART.huette, label: () => 'Unterstand', on: () => isAt( 'huette' ), act: () => sitDown( 'huette', 'sitzen' ), close: true },
 	{ row: 1, art: ART.matte, label: () => 'Hängematte', on: () => isAt( 'matte' ), act: () => sitDown( 'matte' ), close: true },
-	{ row: 2, icon: ICON.atem, label: () => pastime.breath.on ? 'Atmen beenden' : 'Atemübung', on: () => pastime.breath.on, act: () => pastime.breathe( ! pastime.breath.on ), close: true },
-	...[ [ 'tee', 'Tee trinken', ICON.tee ], [ 'marshmallow', 'Marshmallow', ICON.stock ], [ 'laterne', 'Wasserlaterne', ICON.laterne ] ].map( ( [ k, name, icon ] ) => ( { row: 2, icon, label: () => name, on: () => ritual.busy( k ), act: () => { if ( ritual.busy( k ) ) ritual.end(); else ritual.start( k ); }, close: true } ) ),
+	{ row: 2, icon: ICON.atem, off: () => place.now === 'gipfel', label: () => pastime.breath.on ? 'Atmen beenden' : 'Atemübung', on: () => pastime.breath.on, act: () => pastime.breathe( ! pastime.breath.on ), close: true },
+	...[ [ 'tee', 'Tee trinken', ICON.tee ], [ 'marshmallow', 'Marshmallow', ICON.stock ], [ 'laterne', 'Wasserlaterne', ICON.laterne ] ].map( ( [ k, name, icon ] ) => ( { row: 2, icon, off: () => place.now === 'gipfel', label: () => name, on: () => ritual.busy( k ), act: () => { if ( ritual.busy( k ) ) ritual.end(); else ritual.start( k ); }, close: true } ) ),
 	{ row: 2, icon: ICON.musik, label: () => sound.musicOn ? 'Musik an' : 'Musik aus', on: () => sound.musicOn, act: () => { sound.musicOn = ! sound.musicOn; } },
 	{ row: 2, icon: ICON.timer, label: () => sleep.minutes ? `Schlaf ${ sleep.minutes } min` : 'Schlaf-Timer', on: () => sleep.minutes > 0, act: () => setTimer( TIMES[ ( TIMES.indexOf( sleep.minutes ) + 1 ) % TIMES.length ] ) },
 	...Object.keys( SEASONS ).map( k => ( { row: 3, icon: ICON[ k ], label: () => SEASONS[ k ], on: () => season.now === k, act: () => setSeason( k ), close: true } ) ),
@@ -7724,6 +8127,7 @@ const TILES = [
 	{ row: 3, icon: ICON.tag, label: () => params.cycle ? 'Zeit läuft' : 'Zeit steht', on: () => params.cycle, act: () => { params.cycle = ! params.cycle; } },
 	{ row: 4, icon: ICON.leiser, label: () => 'Leiser', act: () => { sound.master = Math.max( 0, Math.round( sound.master * 10 - 1 ) / 10 ); } },
 	{ row: 4, icon: ICON.lauter, label: () => `Lauter (${ Math.round( sound.master * 10 ) })`, act: () => { sound.master = Math.min( 1, Math.round( sound.master * 10 + 1 ) / 10 ); sound.on = true; } },
+	{ row: 4, icon: ICON.berg, label: () => place.now === 'gipfel' ? 'Zur Lichtung' : 'Zum Gipfel', on: () => place.now === 'gipfel', act: () => travel( place.now === 'gipfel' ? 'lichtung' : 'gipfel' ), close: true },
 	{ row: 4, icon: ICON.auf, label: () => 'Aufstehen', off: () => ! rest, act: standUp, close: true },
 	{ row: 4, icon: ICON.richten, label: () => 'Ausrichten', vr: true, off: () => ! rest, act: alignSoft, close: true },
 	{ row: 4, icon: ICON.auge, label: () => `Schärfe: ${ vrOpts.sharp === 'Automatisch' ? 'Auto' : vrOpts.sharp }`, vr: true, act: () => { vrRes.next(); nameQuality(); } },
@@ -7738,6 +8142,7 @@ function runTile( t ) {
 	refreshMenus();
 }
 function drawTile( t ) {
+	if ( t.wide ) return drawWide( t );
 	const c = t.canvas, g = c.getContext( '2d' ), big = !! t.art, W = big ? 300 : 200, H = big ? 270 : 200, on = !! t.on?.(), off = !! t.off?.();
 	g.setTransform( c.width / ( W + 16 ), 0, 0, c.width / ( W + 16 ), 0, 0 );
 	g.clearRect( 0, 0, W + 16, H + 16 );
@@ -7757,27 +8162,39 @@ function drawTile( t ) {
 	g.globalAlpha = 1;
 }
 
+function drawWide( t ) { // flache Leiste über die ganze Breite, mit Fortschritt
+	const c = t.canvas, g = c.getContext( '2d' ), W = c.width, H = c.height, k = quests.total() / quests.LIST.length;
+	g.setTransform( 1, 0, 0, 1, 0, 0 ); g.clearRect( 0, 0, W, H );
+	g.save(); g.beginPath(); g.roundRect( 4, 4, W - 8, H - 8, 40 ); g.clip();
+	skyFill( g, W, H, [ '#2b3a30', '#1b2620' ] );
+	g.fillStyle = 'rgba(255,207,122,.2)'; g.fillRect( 0, 0, W * k, H );
+	g.restore();
+	stroke( g, 'rgba(255,207,122,.55)', 3, () => g.roundRect( 4, 4, W - 8, H - 8, 40 ) );
+	g.save(); g.translate( 66, H / 2 ); g.scale( 0.62, 0.62 ); stroke( g, '#ffdf9a', 7, ICON.quest ); g.restore();
+	g.fillStyle = CREAM; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 40px ${ FONT }`; g.fillText( t.text, W / 2 + 20, H / 2 + 2 );
+}
+
 // In VR: Bogen um den Betrachter; Kacheln wiegen sich leicht und kommen beim Anzeigen entgegen
 const tiles3D = new THREE.Group(), screenMenu = document.getElementById( 'tiles' ), menuBtn = document.getElementById( 'menu' );
 {
-	const R = 1.15, rows = [ [ 0.2, 0.175 ], [ 0.018, 0.175 ], [ - 0.155, 0.122 ], [ - 0.288, 0.122 ], [ - 0.421, 0.122 ] ], grid = screenMenu.firstElementChild; // Höhe, Breite
+	const R = 1.15, rows = [ [ 0.2, 0.175 ], [ 0.018, 0.175 ], [ - 0.155, 0.122 ], [ - 0.288, 0.122 ], [ - 0.421, 0.122 ], [ 0.338, 0.68 ] ], grid = screenMenu.firstElementChild; // Höhe, Breite
 	for ( const [ r, [ y, w ] ] of rows.entries() ) {
 		const list = TILES.filter( t => t.row === r );
 		list.forEach( ( t, i ) => {
-			const big = !! t.art, ratio = big ? 286 / 316 : 1;
-			t.canvas = Object.assign( document.createElement( 'canvas' ), { width: big ? 384 : 256, height: Math.round( ( big ? 384 : 256 ) * ratio ) } );
+			const big = !! t.art, ratio = t.wide ? 0.11 : big ? 286 / 316 : 1, cw = t.wide ? 1000 : big ? 384 : 256;
+			t.canvas = Object.assign( document.createElement( 'canvas' ), { width: cw, height: Math.round( cw * ratio ) } );
 			t.tex = new THREE.CanvasTexture( t.canvas );
 			t.tex.colorSpace = THREE.SRGBColorSpace; t.tex.anisotropy = 4;
 			t.mesh = new THREE.Mesh( new THREE.PlaneGeometry( w, w * ratio ), new THREE.MeshBasicNodeMaterial( { map: t.tex, transparent: true, depthWrite: false, fog: false, toneMapped: false } ) );
 			t.mesh.renderOrder = 950; t.mesh.userData.tile = t;
 			const a = ( i - ( list.length - 1 ) / 2 ) * ( w + 0.012 ) / R;
 			t.home = new THREE.Vector3( Math.sin( a ) * R, y, - Math.cos( a ) * R );
-			t.out = new THREE.Vector3( - Math.sin( a ), 0, Math.cos( a ) ); t.push = 0; t.size = w;
+			t.out = new THREE.Vector3( - Math.sin( a ), 0, Math.cos( a ) ); t.push = 0; t.size = w; t.high = w * ratio;
 			t.mesh.rotation.y = - a;
 			tiles3D.add( t.mesh );
 			if ( t.vr ) return;
 			const b = document.createElement( 'button' );
-			b.className = big ? 'big' : 'small';
+			b.className = t.wide ? 'wide' : big ? 'big' : 'small';
 			b.style.transitionDelay = `${ ( r * 3 + i ) * 18 }ms`;
 			b.addEventListener( 'click', () => { b.blur(); runTile( t ); } );
 			t.button = b;
@@ -7799,6 +8216,149 @@ function refreshTiles() {
 	}
 }
 refreshTiles();
+
+// Die Quest-Liste: am Bildschirm eine Tafel über dem Menü, in VR eine Tafel an seiner Stelle
+const questPage = ( () => {
+	const el = document.getElementById( 'quests' ), group = new THREE.Group(), W = 1280, H = 960, c = Object.assign( document.createElement( 'canvas' ), { width: W, height: H } ), tex = new THREE.CanvasTexture( c ), areas = Object.keys( quests.AREAS );
+	tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+	const board = new THREE.Mesh( new THREE.PlaneGeometry( 1, 0.75 ), new THREE.MeshBasicNodeMaterial( { map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false } ) );
+	board.position.set( 0, 0.03, - 1.12 ); board.renderOrder = 949; group.add( board );
+	let area = 'lichtung', sure = 0;
+	const tiles = [
+		{ icon: ICON.zurueck, label: () => 'Zurück', act: () => showVRPage( tiles3D ) },
+		{ icon: ICON.weiter, label: () => 'Nächste Seite', act: () => { area = areas[ ( areas.indexOf( area ) + 1 ) % areas.length ]; draw(); } },
+		{ icon: ICON.glocke, label: () => quests.tell ? 'Meldungen an' : 'Meldungen aus', on: () => quests.tell, act: () => { quests.tell = ! quests.tell; draw(); } },
+		{ icon: ICON.zu, label: () => 'Schließen', act: () => {}, close: true }
+	];
+	tiles.forEach( ( t, i ) => {
+		t.canvas = Object.assign( document.createElement( 'canvas' ), { width: 256, height: 256 } ); t.tex = new THREE.CanvasTexture( t.canvas ); t.tex.colorSpace = THREE.SRGBColorSpace;
+		t.size = t.high = 0.122; t.push = 0;
+		t.mesh = new THREE.Mesh( new THREE.PlaneGeometry( 0.122, 0.122 ), new THREE.MeshBasicNodeMaterial( { map: t.tex, transparent: true, depthWrite: false, fog: false, toneMapped: false } ) );
+		t.mesh.renderOrder = 950; t.mesh.userData.tile = t; t.home = V3( ( i - 1.5 ) * 0.14, - 0.43, - 1.08 ); t.out = V3( 0, 0, 1 ); t.mesh.position.copy( t.home ); group.add( t.mesh );
+	} );
+	function draw() {
+		const g = c.getContext( '2d' ), list = quests.LIST.filter( q => q.area === area ), half = Math.max( 5, Math.ceil( list.length / 2 ) );
+		g.clearRect( 0, 0, W, H ); g.fillStyle = 'rgba(22,32,26,.95)'; g.beginPath(); g.roundRect( 6, 6, W - 12, H - 12, 56 ); g.fill();
+		stroke( g, 'rgba(255,207,122,.4)', 4, () => g.roundRect( 6, 6, W - 12, H - 12, 56 ) );
+		g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#ffdf9a'; g.font = `600 56px ${ FONT }`; g.fillText( quests.AREAS[ area ], 64, 104 );
+		g.fillStyle = 'rgba(243,230,200,.75)'; g.font = `400 30px ${ FONT }`; g.fillText( 'Alles freiwillig. Hakt sich von selbst ab.', 64, 154 );
+		g.textAlign = 'right'; g.font = `600 40px ${ FONT }`; g.fillText( `${ list.filter( quests.done ).length } von ${ list.length }`, W - 64, 104 );
+		g.font = `400 30px ${ FONT }`; g.fillText( `Seite ${ areas.indexOf( area ) + 1 } von ${ areas.length }`, W - 64, 154 );
+		g.textAlign = 'left';
+		const two = list.length > 6, colW = two ? 584 : 1150, step = ( H - 244 ) / ( two ? half : Math.max( 5, list.length ) );
+		list.forEach( ( q, i ) => {
+			const x = 64 + ( two ? Math.floor( i / half ) * 600 : 0 ), y = 216 + ( two ? i % half : i ) * step, ok = quests.done( q );
+			stroke( g, ok ? '#ffcf7a' : 'rgba(243,230,200,.45)', 4, () => g.arc( x + 20, y + 24, 19, 0, 7 ) );
+			if ( ok ) stroke( g, '#ffcf7a', 6, () => { g.moveTo( x + 11, y + 25 ); g.lineTo( x + 18, y + 33 ); g.lineTo( x + 32, y + 14 ); } );
+			const fit = ( text, size, weight, max ) => { do g.font = `${ weight } ${ size -- }px ${ FONT }`; while ( g.measureText( text ).width > max ); return text; };
+			g.fillStyle = ok ? '#ffdf9a' : CREAM; g.fillText( fit( q.name + ( q.n > 1 && ! ok ? ` (${ quests.count( q ) }/${ q.n })` : '' ), 33, 600, colW - 70 ), x + 56, y + 34 );
+			// Hinweis in höchstens zwei Zeilen
+			g.font = `400 25px ${ FONT }`; g.fillStyle = 'rgba(243,230,200,.68)'; let line = '', row = 0;
+			for ( const w of q.hint.split( ' ' ) ) { if ( g.measureText( line + w ).width > colW - 70 && row < 1 ) { g.fillText( line, x + 56, y + 70 ); line = ''; row ++; } line += w + ' '; }
+			g.fillText( line, x + 56, y + 70 + row * 31 );
+		} );
+		tex.needsUpdate = true;
+		for ( const t of tiles ) { t.text = t.label(); drawTile( t ); t.tex.needsUpdate = true; }
+	}
+	function html() {
+		const mk = ( tag, cls, text ) => { const e = document.createElement( tag ); if ( cls ) e.className = cls; if ( text ) e.textContent = text; return e; }, card = mk( 'div', 'card' ), head = mk( 'header' );
+		head.append( mk( 'h2', '', 'Freiwillige Quests' ), mk( 'span', '', `${ quests.total() } von ${ quests.LIST.length }` ) );
+		card.append( head, mk( 'p', '', 'Kleine Ideen, was du hier alles machen kannst. Sie haken sich von selbst ab.' ) );
+		for ( const a of [ ...areas ].sort( ( x, y ) => ( y === place.now ) - ( x === place.now ) ) ) { // der Ort, an dem man ist, zuerst
+			const ul = mk( 'ul' );
+			for ( const q of quests.LIST ) if ( q.area === a ) {
+				const li = mk( 'li', quests.done( q ) ? 'ok' : '' ), box = mk( 'div' );
+				box.append( mk( 'b', '', q.name + ( q.n > 1 && ! quests.done( q ) ? ` (${ quests.count( q ) }/${ q.n })` : '' ) ), mk( 'small', '', q.hint ) );
+				li.append( mk( 'i', '', quests.done( q ) ? '✓' : '' ), box ); if ( quests.done( q ) ) li.setAttribute( 'aria-label', q.name + ', geschafft' );
+				ul.append( li );
+			}
+			card.append( mk( 'h3', '', quests.AREAS[ a ] ), ul );
+		}
+		const foot = mk( 'footer' ), btn = ( text, fn, cls ) => { const b = mk( 'button', cls, text ); b.addEventListener( 'click', fn ); foot.append( b ); };
+		btn( quests.tell ? 'Meldungen: an' : 'Meldungen: aus', () => { quests.tell = ! quests.tell; html(); } );
+		btn( performance.now() - sure < 4000 ? 'Wirklich alle Haken löschen?' : 'Von vorn beginnen', () => { if ( performance.now() - sure < 4000 ) { sure = 0; quests.reset(); } else sure = performance.now(); html(); } );
+		btn( 'Schließen', hide, 'main' );
+		const top = el.scrollTop; el.replaceChildren( card, foot ); el.scrollTop = top;
+	}
+	const hide = () => el.classList.remove( 'open' );
+	el.addEventListener( 'click', e => { if ( e.target === el ) hide(); } );
+	addEventListener( 'keydown', e => { if ( e.code === 'Escape' || e.code === 'KeyM' ) hide(); } );
+	quests.changed = () => { refreshTiles(); if ( group.parent ) draw(); if ( el.classList.contains( 'open' ) ) html(); };
+	return { group, tiles, draw, hide, show() {
+		if ( inVR ) { area = place.now; draw(); showVRPage( group ); return; }
+		closeScreenMenu(); html(); el.scrollTop = 0; el.classList.add( 'open' );
+	} };
+} )();
+
+// Kurze Meldung, wenn etwas geschafft ist: am Bildschirm oben, in VR leise schwebend unter dem Blick
+const questNote = ( () => {
+	const el = document.getElementById( 'questnote' ), W = 1024, H = 200, c = Object.assign( document.createElement( 'canvas' ), { width: W, height: H } ), tex = new THREE.CanvasTexture( c ), queue = [], dir = V3( 0, 0, - 1 ), at = V3( 0, 0, 0 );
+	tex.colorSpace = THREE.SRGBColorSpace;
+	const m = new THREE.Mesh( new THREE.PlaneGeometry( 0.72, 0.72 * H / W ), new THREE.MeshBasicNodeMaterial( { map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false } ) );
+	m.renderOrder = 905; m.visible = false; m.frustumCulled = false; m.userData.everywhere = true; scene.add( m );
+	let t = - 1;
+	quests.notice = ( q, ok ) => { queue.push( [ ok ? 'Geschafft' : `${ quests.count( q ) } von ${ q.n }`, q.name, ok ] ); };
+	return { mesh: m, update( dt ) {
+		if ( t < 0 ) {
+			if ( ! queue.length || inVR && vrMenuOpen || sleep.asleep || pastime.breath.on || transition.t >= 0 ) return;
+			const [ a, b, ok ] = queue.shift(), g = c.getContext( '2d' ); t = 0;
+			el.replaceChildren( Object.assign( document.createElement( 'i' ), { textContent: ok ? '✓' : '★' } ), Object.assign( document.createElement( 'span' ), { textContent: a } ), Object.assign( document.createElement( 'b' ), { textContent: b } ) );
+			g.clearRect( 0, 0, W, H ); g.fillStyle = 'rgba(22,32,26,.88)'; g.beginPath(); g.roundRect( 6, 6, W - 12, H - 12, 90 ); g.fill(); stroke( g, 'rgba(255,207,122,.5)', 4, () => g.roundRect( 6, 6, W - 12, H - 12, 90 ) );
+			g.save(); g.translate( 108, H / 2 ); stroke( g, '#ffcf7a', 8, ok ? () => { g.moveTo( - 30, 2 ); g.lineTo( - 8, 26 ); g.lineTo( 34, - 26 ); } : ICON.quest ); g.restore();
+			g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#ffdf9a'; g.font = `400 36px ${ FONT }`; g.fillText( a, 188, 66 );
+			let size = 52; g.fillStyle = CREAM; do g.font = `600 ${ size -- }px ${ FONT }`; while ( g.measureText( b ).width > W - 260 ); g.fillText( b, 188, 126 );
+			tex.needsUpdate = true;
+			el.classList.toggle( 'open', ! inVR ); questNote.chime?.( ok );
+			if ( inVR ) { const e = renderer.xr.getCamera().matrixWorld; dir.set( 0, 0, - 1 ).transformDirection( e ); }
+		}
+		t += dt;
+		const a = THREE.MathUtils.smoothstep( t, 0, 0.5 ) * ( 1 - THREE.MathUtils.smoothstep( t, 4.2, 5 ) );
+		if ( m.visible = inVR && a > 0.01 ) { // folgt dem Blick nur träge
+			const e = renderer.xr.getCamera().matrixWorld; at.set( 0, 0, - 1 ).transformDirection( e ); dir.lerp( at, 1 - Math.exp( - 2.2 * dt ) ).normalize();
+			at.setFromMatrixPosition( e ); m.position.copy( at ).addScaledVector( dir, 1.5 ); m.position.y -= 0.42 - 0.03 * a; m.lookAt( at ); m.material.opacity = a;
+		}
+		if ( t > 4.2 ) el.classList.remove( 'open' );
+		if ( t > 5.2 ) t = - 1;
+	} };
+} )();
+
+// Quests, die man durch Hinsehen oder Verweilen schafft: Zeit, die die Bedingung am Stück erfüllt ist (bei den Dohlen zählt alles zusammen)
+const watchQuests = ( () => {
+	const S = THREE.MathUtils, eye = V3( 0, 0, 0 ), look = V3( 0, 0, - 1 ), to = V3( 0, 0, 0 ), time = {}, hutTop = V3( 0, 0, 0 );
+	let dt = 0, clock = 0;
+	const stay = ( key, ok, need, sum = false ) => { time[ key ] = ok ? ( time[ key ] ?? 0 ) + dt : sum ? time[ key ] ?? 0 : 0; if ( time[ key ] > need ) quests.hit( key ); };
+	const sees = ( p, deg ) => to.subVectors( p, eye ).normalize().dot( look ) > Math.cos( deg * S.DEG2RAD );
+	const free = () => { for ( let d = 1; d < 45; d += 1.5 ) if ( gipfel.high( eye.x + to.x * d, eye.z + to.z * d ) > eye.y + to.y * d ) return false; return true; }; // kein Fels davor; prüft die Richtung aus sees
+	const lake = V3( gipfel.LAKE.x, gipfel.LAKE.level, gipfel.LAKE.z ), glade = V3( 0, 0, 0 );
+	season.on( n => quests.hit( 'jahr', n ) );
+	return step => {
+		if ( ( clock += step ) < 0.2 ) return;
+		dt = clock; clock = 0;
+		if ( sleep.asleep || transition.t >= 0 || vrMenuOpen || screenMenu.classList.contains( 'open' ) || document.getElementById( 'quests' ).classList.contains( 'open' ) ) return;
+		const m = inVR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld, at = key => rest?.spot === SPOTS[ key ];
+		eye.setFromMatrixPosition( m ); look.set( 0, 0, - 1 ).transformDirection( m );
+		if ( place.now === 'lichtung' ) {
+			stay( 'matte', at( 'matte' ), 10 );
+			stay( 'regen', at( 'huette' ) && params.rain > 0.2 && season.now !== 'winter', 12 );
+			stay( 'frosch', at( 'steg' ) && U.night.value > 0.5 && ! season.cold, 15 );
+			stay( 'atem', pastime.breath.on && pastime.breath.t > 60, 0 );
+			stay( 'reh', wild.deer.busy && wild.deer.root.visible && sees( to.copy( wild.deer.root.position ).setY( wild.deer.root.position.y + 0.8 ), 12 ), 1.2 );
+			return;
+		}
+		const day = U.night.value < 0.4, clear = U.gloom.value < 0.3;
+		stay( 'oben', true, 1.5 );
+		stay( 'kreuz', Math.hypot( eye.x - gipfel.cross.x, eye.z - gipfel.cross.z ) < 2, 1.5 );
+		stay( 'bank', at( 'gipfel' ) && ! rest.pose.lie, 5 );
+		stay( 'dohlen', day && gipfel.birds.some( b => b.o.visible && sees( b.o.position, 9 ) ), 4, true );
+		stay( 'nebel', U.meer.value > 0.5 && look.y < 0.08 && look.x * gipfel.F.x + look.z * gipfel.F.z > 0.5, 5 );
+		stay( 'abend', params.time > 13 && params.sunElevation > - 5 && params.sunElevation < 8 && clear && look.dot( U.sunTrue.value ) > 0.85, 8 );
+		if ( U.meer.value < 0.45 && clear ) {
+			if ( quests.open( 'see' ) ) stay( 'see', sees( lake, 9 ) && free(), 2 );
+			if ( quests.open( 'unten' ) ) stay( 'unten', sees( glade, 7 ) && free(), 1.5 );
+			if ( quests.open( 'huette' ) && distant.hut ) stay( 'huette', sees( distant.hut.getWorldPosition( hutTop ), 5 ) && free(), 1.5 );
+		}
+	};
+} )();
 
 function toggleScreenMenu() {
 	if ( screenMenu.classList.contains( 'open' ) ) return closeScreenMenu();
@@ -7847,7 +8407,7 @@ function updateTiles3D( dt ) {
 	const free = usingHands(), before = [ ...hover ];
 	hover.fill( null );
 	let touching = false;
-	const active = tiles3D.parent ? tiles3D.children.filter( m => m.userData.tile && ! m.userData.tile.off?.() ) : [ vrMenuMesh ];
+	const flat = tiles3D.parent ? tiles3D : questPage.group.parent ? questPage.group : null, active = flat ? flat.children.filter( m => m.userData.tile && ! m.userData.tile.off?.() ) : [ vrMenuMesh ];
 	for ( let i = 0; i < 2; i ++ ) {
 		const c = renderer.xr.getController( i );
 		if ( ! c.visible ) continue;
@@ -7861,13 +8421,13 @@ function updateTiles3D( dt ) {
 		}
 	}
 	// mit dem Finger direkt antippen
-	if ( free && tiles3D.parent ) for ( const [ side, h ] of Object.entries( hands ) ) {
+	if ( free && flat ) for ( const [ side, h ] of Object.entries( hands ) ) {
 		if ( ! h.seen || ! h.tracked ) continue;
 		const i = Math.max( 0, inputs.findIndex( s => s?.handedness === side ) );
 		for ( const m of active ) {
 			const t = m.userData.tile;
 			_tp.copy( h.tip ); m.worldToLocal( _tp );
-			if ( Math.abs( _tp.x ) > t.size / 2 || Math.abs( _tp.y ) > t.size / 2 || Math.abs( _tp.z ) > 0.05 ) continue;
+			if ( Math.abs( _tp.x ) > t.size / 2 || Math.abs( _tp.y ) > t.high / 2 || Math.abs( _tp.z ) > 0.05 ) continue;
 			hover[ i ] = t;
 			if ( Math.abs( _tp.z ) < 0.018 ) { touching = true; if ( pokeReady && menuAge > 0.6 ) { pokeReady = false; runTile( t ); return; } }
 		}
@@ -7875,7 +8435,7 @@ function updateTiles3D( dt ) {
 	if ( ! touching ) pokeReady = true;
 	for ( let i = 0; i < 2; i ++ ) if ( hover[ i ] && hover[ i ] !== before[ i ] ) inputs[ i ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.15, 15 );
 	const k = 1 - Math.exp( - 14 * dt );
-	TILES.forEach( ( t, i ) => {
+	( flat === questPage.group ? questPage.tiles : TILES ).forEach( ( t, i ) => {
 		t.push += ( ( hover.includes( t ) ? 1 : 0 ) - t.push ) * k;
 		const born = THREE.MathUtils.smootherstep( menuAge, i * 0.022, i * 0.022 + 0.45 );
 		t.mesh.position.copy( t.home ).addScaledVector( t.out, t.push * 0.045 - ( 1 - born ) * 0.25 );
@@ -7888,8 +8448,8 @@ function updateTiles3D( dt ) {
 
 const vrMenuAnchor = new THREE.Group();
 function showVRPage( page ) {
-	vrMenuAnchor.remove( tiles3D ); vrMenu.remove( vrMenuMesh );
-	if ( page === tiles3D ) { vrMenuAnchor.add( tiles3D ); refreshTiles(); menuAge = 0; } else vrMenu.add( vrMenuMesh );
+	vrMenuAnchor.remove( tiles3D, questPage.group ); vrMenu.remove( vrMenuMesh );
+	if ( page === questPage.group ) { vrMenuAnchor.add( page ); menuAge = 0; } else if ( page === tiles3D ) { vrMenuAnchor.add( tiles3D ); refreshTiles(); menuAge = 0; } else vrMenu.add( vrMenuMesh );
 }
 vrMenuMesh.scale.setScalar( 1.2 );
 vrMenuMesh.position.set( 0, - 0.02, - 1.05 );
@@ -7897,7 +8457,7 @@ vrMenuAnchor.add( vrMenu );
 for ( let i = 0; i < 2; i ++ ) { // die Einstellseite bekommt denselben Strahl wie alles andere
 	const c = renderer.xr.getController( i ), aimer = new THREE.Object3D(), o = new THREE.Vector3(), d = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3( 1, 1, 1 );
 	for ( const type of [ 'move', 'select', 'selectstart', 'selectend' ] ) c.addEventListener( type, () => {
-		if ( ! vrMenuOpen || tiles3D.parent || ! pointer( i, o, d ) ) return;
+		if ( ! vrMenuOpen || tiles3D.parent || questPage.group.parent || ! pointer( i, o, d ) ) return;
 		aimer.matrixWorld.compose( o, q.setFromUnitVectors( _fwdZ, d ), one );
 		aimer.dispatchEvent( { type } );
 	} );
@@ -8446,12 +9006,12 @@ function updateWind( dt ) {
 		if ( [ sfx( 'rosa', 0 ), sfx( 'rosa', 1 ), sfx( 'blaetter', 0 ), sfx( 'blaetter', 1 ) ].includes( null ) ) return;
 		wind = startWind();
 	}
-	const strength = U.windStrength.value * U.breathWind.value * ( 1 - 0.4 * U.night.value ), now = actx.currentTime; // nachts ruhiger
+	const strength = U.windStrength.value * U.breathWind.value * ( 1 - 0.4 * U.night.value ), now = actx.currentTime, up = place.now === 'gipfel' ? 1 : 0; // nachts ruhiger; am Gipfel pfeift der Wind, aber kein Laub raschelt
 	for ( const L of wind ) {
 		const gust = gustOf( L, dt );
-		L.air.g.gain.setTargetAtTime( strength * ( 0.018 + 0.1 * gust * gust ), now, 0.4 );
-		L.air.flt.frequency.setTargetAtTime( 330 + 420 * gust * Math.min( strength, 2 ), now, 0.4 );
-		L.leaf.g.gain.setTargetAtTime( strength * ( 0.011 + 0.09 * gust * ( 0.45 + 0.55 * L.flut ) ), now, 0.09 );
+		L.air.g.gain.setTargetAtTime( strength * ( 0.018 + 0.1 * gust * gust ) * ( 1 + 0.9 * up ), now, 0.4 );
+		L.air.flt.frequency.setTargetAtTime( 330 + ( 420 + 260 * up ) * gust * Math.min( strength, 2 ), now, 0.4 );
+		L.leaf.g.gain.setTargetAtTime( strength * ( 0.011 + 0.09 * gust * ( 0.45 + 0.55 * L.flut ) ) * ( 1 - 0.85 * up ), now, 0.09 );
 		L.leaf.flt.frequency.setTargetAtTime( 3200 + 5000 * gust, now, 0.2 );
 	}
 }
@@ -8538,7 +9098,7 @@ function updateBee( now ) {
 let lastStepPhase = 0, wasOnGround = true, vrStepDist = 0, foot = 1, lastStepV = - 1;
 const lastRigPos = new THREE.Vector3();
 function footstep( vol, x, z ) {
-	const grass = Math.hypot( x, z ) < CLEARING + 1, name = onDock( x, z ) || onShelter( x, z ) ? 'steg' : waterDist( x, z ) < 0 ? 'plitsch' : grass ? 'wiese' : 'waldboden';
+	const grass = place.now === 'gipfel' || Math.hypot( x, z ) < CLEARING + 1, name = onDock( x, z ) || onShelter( x, z ) ? 'steg' : waterDist( x, z ) < 0 ? 'plitsch' : grass ? 'wiese' : 'waldboden';
 	let v;
 	do v = Math.floor( Math.random() * VARIANTS[ name ] ); while ( v === lastStepV ); // nie zweimal derselbe
 	lastStepV = v; foot = - foot;
@@ -8679,6 +9239,15 @@ let teaStream = null;
 ritual.audio.pour = ( p, on ) => {
 	teaStream?.gain.gain.setTargetAtTime( 0, actx.currentTime, 0.06 ); teaStream?.src.stop( actx.currentTime + 0.4 ); teaStream = null;
 	if ( on && toss( p, sound.water * 0.8, 0.05 ) ) teaStream = play( sfx( 'bach', 0 ), tossVoice.input, { loop: true, gain: 0.45, rate: 1.9 } );
+};
+questNote.chime = ok => { // zwei weiche Töne
+	if ( ! sound.on ) return;
+	const t = actx.currentTime + 0.05, out = listener.getInput();
+	for ( const [ i, f ] of ( ok ? [ 587.3, 880 ] : [ 587.3 ] ).entries() ) {
+		const o = actx.createOscillator(), g = actx.createGain(), s = t + i * 0.16; o.frequency.value = f;
+		g.gain.setValueAtTime( 0, s ); g.gain.linearRampToValueAtTime( 0.045, s + 0.03 ); g.gain.exponentialRampToValueAtTime( 0.0004, s + 1.5 );
+		o.connect( g ).connect( out ); o.start( s ); o.stop( s + 1.6 );
+	}
 };
 ritual.audio.sip = p => { if ( touching( p, sound.water * 0.5 ) ) play( anyOf( 'plitsch' ), touchVoice.input, { gain: 0.1, rate: 0.75 } ); };
 ritual.audio.set = ( p, wet ) => { if ( toss( p, ( wet ? sound.water : sound.steps ) * 0.8, 0.1 ) ) play( anyOf( wet ? 'plitsch' : 'steg' ), tossVoice.input, { gain: wet ? 0.3 : 0.16, rate: wet ? 0.8 : rnd( 1.6, 1.9 ) } ); };
@@ -8821,6 +9390,30 @@ renderer.xr.addEventListener( 'sessionstart', unlockAudio );
 // Info-Anzeige, Resize, Render-Loop
 // ---------------------------------------------------------------------------
 
+// Ortswechsel. Am Gipfel zieht alles, was zur Lichtung gehört, in eine unsichtbare Gruppe um und kostet nichts mehr. Die Zahl der
+// Lichter bleibt gleich (das Lagerfeuer sieht man auch von oben), sonst müssten alle Shader neu gebaut werden.
+const parked = new THREE.Group(); parked.visible = false; scene.add( parked );
+const everywhere = new Set( [ rig, sky, hemi, sun, sun.target, shadowHelper, stars, moon, sunDisc, overcast, distant.hut, campfire.group, gipfel.group, parked, vrLabel, vrMenuAnchor, ...spots3D.map( s => s.m ), ...beams.flatMap( b => [ b, b.userData.dot ] ) ] );
+function goPlace( to ) { // nur im Dunkeln aufrufen
+	if ( place.now === to ) return;
+	const up = to === 'gipfel';
+	if ( up ) { if ( pastime.breath.on ) pastime.breathe( false ); for ( const o of [ ...scene.children ] ) if ( ! everywhere.has( o ) && ! o.userData.everywhere ) parked.add( o ); }
+	else for ( const o of [ ...parked.children ] ) scene.add( o );
+	place.now = to; gipfel.group.visible = up;
+	camera.far = up ? 6000 : 600; camera.updateProjectionMatrix();
+	updateSun(); eye.k = 0; sun.shadow.needsUpdate = true;
+	if ( ! up && place.stale ) { place.stale = false; natur?.capture(); }
+}
+function travel( to ) {
+	if ( place.now === to ) return;
+	fadeTo( () => {
+		if ( rest ) { rest = null; restChanged(); }
+		stopGlide(); goPlace( to );
+		if ( to === 'gipfel' ) standAt( gipfel.start, gipfel.yaw ); else standAt( V3( 0, 0, 11 ), 0 );
+		refreshMenus();
+	} );
+}
+
 // Dezente Zeile mit den tatsächlichen Werten: unten im Menü (auch in VR), auf Wunsch dauerhaft unten links
 const werte = ( () => {
 	const el = document.getElementById( 'werte' ), KEY = 'waldlichtung-werte';
@@ -8923,7 +9516,10 @@ function animateNow() {
 	fireflies.grow( dt );
 	eye.update( dt, player.pos.x, player.pos.z );
 	rain.update( dt );
-	if ( ! sleep.asleep ) frogs.update( dt );
+	const down = place.now === 'lichtung'; // am Gipfel ruhen die Tiere und Dinge der Lichtung
+	if ( ! sleep.asleep && down ) frogs.update( dt );
+	if ( ! down ) gipfel.update( dt );
+	watchQuests( dt ); questNote.update( dt );
 	applyBloom();
 	// Schattenkarte nur jedes 2. (VR: 3.) Bild neu zeichnen: Sonne und Wind bewegen sich langsam
 	sun.shadow.autoUpdate = false;
@@ -8942,16 +9538,14 @@ function animateNow() {
 		wild.update( dt );
 		pastime.update( dt );
 		ritual.update( dt );
-		touch.update( dt );
-		tame.update( dt );
-		kit.update( U.eye.value );
+		if ( down ) { touch.update( dt ); tame.update( dt ); kit.update( U.eye.value ); }
 		heaven.update( dt );
 		air.update( dt );
 		falling.update( dt );
 		updateSound( dt );
 		rig.updateMatrixWorld(); renderer.xr.updateCamera( camera ); // Kopfhaltung dieses Bildes
 		updateDots( dt );
-		forest.update( renderer.xr.getCamera().cameras );
+		if ( down ) forest.update( renderer.xr.getCamera().cameras );
 		if ( vrFirst && -- vrFirst === 0 ) drawAll(); else renderer.render( scene, camera ); // in VR direkt rendern (MSAA des XR-Framebuffers)
 	} else {
 		desktopMove( dt );
@@ -8959,15 +9553,13 @@ function animateNow() {
 		wild.update( dt );
 		pastime.update( dt );
 		ritual.update( dt );
-		touch.update( dt );
-		tame.update( dt );
-		kit.update( U.eye.value );
+		if ( down ) { touch.update( dt ); tame.update( dt ); kit.update( U.eye.value ); }
 		heaven.update( dt );
 		air.update( dt );
 		falling.update( dt );
 		updateSound( dt );
 		camera.updateMatrixWorld();
-		forest.update( flatCams, settings.aa.startsWith( 'TRAA' ) ); // TRAA merkt sich die Lage je Platz in der Liste
+		if ( down ) forest.update( flatCams, settings.aa.startsWith( 'TRAA' ) ); // TRAA merkt sich die Lage je Platz in der Liste
 		pipeline.render();
 	}
 }
@@ -8981,11 +9573,13 @@ await lade( 0.8 );
 		camera.updateMatrixWorld(); forest.update( flatCams, false );
 		await mainPass.compileAsync( renderer );
 		await lade( 0.86 );
+		gipfel.group.visible = false; // gehört nicht ins Spiegelbild der Lichtung
 		if ( natur ) { renderer.setRenderTarget( natur.cubeRT, 0 ); await renderer.compileAsync( scene, natur.cubeCam.children[ 0 ] ); }
 	} catch ( e ) { console.warn( 'Vorab-Übersetzen nicht möglich, geschieht beim Zeichnen:', e ); }
 	renderer.setRenderTarget( null );
 	for ( const o of culled ) o.frustumCulled = true;
 }
+gipfel.group.visible = false; // war bis zum Übersetzen sichtbar, damit auch seine Programme fertig sind
 await lade( 0.88 );
 // Dasselbe für die Brille: Dort braucht jedes Material ein eigenes Programm (zwei Augen, andere Farbumrechnung). Ohne das
 // Vorbereiten wäre beim Wechsel in VR so lange alles schwarz.
@@ -9060,12 +9654,13 @@ async function bench( n = 25 ) {
 function setSeason( name ) {
 	if ( season.now === name ) return;
 	fadeTo( () => {
-		season.apply( name ); rain.jump(); updateSun(); refreshMenus(); natur?.capture();
+		season.apply( name ); rain.jump(); updateSun(); refreshMenus(); if ( place.now === 'gipfel' ) place.stale = true; else natur?.capture();
 		try { localStorage.setItem( 'waldlichtung-jahreszeit', name ); } catch { /* gilt dann nur bis zum Schließen */ }
 	} );
 }
 natur?.capture();
-window.__demo = { kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+if ( query.has( 'gipfel' ) || place.first === 'gipfel' ) { goPlace( 'gipfel' ); if ( place.first ) applyPlayerCamera( 0 ); else standAt( gipfel.start, gipfel.yaw ); }
+window.__demo = { place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
