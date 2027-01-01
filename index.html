@@ -251,7 +251,7 @@ import {
 	Fn, uniform, attribute, uv, time, vec2, vec3, vec4, float, sin, cos, mix, smoothstep, pow, max, dot, normalize,
 	positionLocal, normalLocal, tangentLocal, sqrt, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
 	atan, asin, cross, step, min, hash, instanceIndex, pass, mrt, output, velocity, renderOutput, texture, screenUV,
-	normalViewGeometry, positionGeometry, transformNormalToView, varying, select, positionView, fog, reference,
+	normalViewGeometry, positionGeometry, normalGeometry, transformNormalToView, varying, select, positionView, fog, reference,
 	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix, specularColor, specularColorBlended, specularF90, context
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
@@ -367,16 +367,17 @@ const WEG = ( () => {
 		for ( let j = Math.max( 0, Math.ceil( ( z - r - z0 ) / C - 0.5 ) ); j < H && ( j + 0.5 ) * C + z0 < z + r; j ++ ) for ( let i = Math.max( 0, Math.ceil( ( x - r - x0 ) / C - 0.5 ) ); i < W && ( i + 0.5 ) * C + x0 < x + r; i ++ ) { const d = Math.hypot( ( i + 0.5 ) * C + x0 - x, ( j + 0.5 ) * C + z0 - z ); if ( d < r ) fn( j * W + i, d ); }
 	};
 	for ( const p of pts ) stamp( p.x, p.z, 4.6, ( k, d ) => { if ( d < far[ k ] ) far[ k ] = d; } );
+	const FELS = [ 111.4, 5.6 ], EINSTIEG = [ 108.3, 3 ]; for ( let t = 0; t <= 1; t += 0.05 ) { const [ x, z ] = at( 103 + ( EINSTIEG[ 0 ] - 103 ) * t, EINSTIEG[ 1 ] * t * t ); stamp( x, z, 4.6, ( k, d ) => { far[ k ] = Math.min( far[ k ], Math.max( 0, d - 0.1 ) ); } ); } // weiter zum Klettersteig
 	stamp( top.x, top.z, 5, ( k, d ) => { far[ k ] = Math.min( far[ k ], Math.max( 0, d - 1.3 ) ); } ); // ausgetretener Platz oben
 	const dist = ( x, z ) => { const i = Math.floor( ( x - x0 ) / C ), j = Math.floor( ( z - z0 ) / C ); return i < 0 || j < 0 || i >= W || j >= H ? 9 : far[ j * W + i ]; };
 	const S = THREE.MathUtils.smoothstep;
 	const side = ( i, o ) => { const a = pts[ Math.min( i, pts.length - 2 ) ], b = pts[ Math.min( i, pts.length - 2 ) + 1 ], l = Math.hypot( b.x - a.x, b.z - a.z ); return [ a.x - ( b.z - a.z ) / l * o, a.z + ( b.x - a.x ) / l * o ]; }; // o = Meter rechts vom Weg, bergauf gesehen
 	// Plätze, die frei von Bäumen, Felsen und Farn bleiben: Wegweiser, Kugelbahn, Klangstationen ( x, z, Radius )
-	const signAt = [ at( 13.1, 3.9 ), at( 99.6, 3.1 ) ], RUN = [ 131, 96 ], SPIEL = [ 58, - 1.9 ], HOLZ = [ 168, - 1.7 ], HARFE = [ 292, 1.9 ], keep = signAt.map( p => [ ...p, 3.4 ] );
+	const signAt = [ at( 13.1, 3.9 ), at( 99.6, 3.1 ) ], RUN = [ 131, 96 ], SPIEL = [ 58, - 1.9 ], HOLZ = [ 168, - 1.7 ], HARFE = [ 292, 1.9 ], SPIRALE = [ 36, 2.5 ], MOBILE = [ 214, - 2.1 ], TOR = 262, keep = signAt.map( p => [ ...p, 3.4 ] ); keep.push( [ ...at( ...FELS ), 5 ] );
 	for ( let i = RUN[ 1 ] - 1; i <= RUN[ 0 ] + 2; i += 3 ) keep.push( [ ...side( i, - 1.8 ), 2.5 ] );
-	for ( const p of [ SPIEL, HOLZ, HARFE ] ) keep.push( [ ...side( ...p ), 2.9 ] );
+	for ( const p of [ SPIEL, HOLZ, HARFE, SPIRALE, MOBILE, [ TOR, 0 ] ] ) keep.push( [ ...side( ...p ), 2.9 ] );
 	const taken = ( x, z, k = 1 ) => keep.some( p => Math.hypot( p[ 0 ] - x, p[ 1 ] - z ) < p[ 2 ] * k );
-	return { at, of, len, pts, top, dist, tex, side, taken, RUN, SPIEL, HOLZ, HARFE, marks: [], signAt,
+	return { at, of, len, pts, top, dist, tex, side, taken, RUN, SPIEL, HOLZ, HARFE, SPIRALE, MOBILE, TOR, FELS, EINSTIEG, marks: [], signAt,
 		open: ( x, z ) => { const [ a, c ] = of( x, z ); return Math.hypot( a - 104, c ) < 9.5 || a > 100 && Math.abs( c ) < 8 + 0.45 * ( a - 100 ); }, // Baumgrenze: freier Blick zum Berg
 		rise: ( x, z ) => { const a = - 0.719 * x + 0.695 * z; if ( a < 24 ) return 0; const c = Math.abs( 0.695 * x + 0.719 * z ); return c > 56 ? 0 : 14 * S( a, 24, 102 ) * ( 1 - S( a, 110, 152 ) ) * ( 1 - S( c, 24, 56 ) ); },
 		blob: ( x, z, r, k ) => stamp( x, z, r, ( i, d ) => { dark[ i ] *= 1 - k * ( 1 - ( d / r ) ** 2 ) ** 2; } ),
@@ -418,13 +419,15 @@ const quests = ( () => {
 		[ 'weg', 'weiser', 'Den Wegweiser finden', 'Am Waldrand, dort wo der Berg über den Bäumen steht' ],
 		[ 'weg', 'zeichen', 'Vier rot-weiß-roten Zeichen folgen', 'Sie sind an die Stämme neben dem Pfad gemalt', 4 ],
 		[ 'weg', 'mann', 'Drei Steinmännchen entdecken', 'Kleine Steintürme am Wegrand', 3 ],
+		[ 'weg', 'tragen', 'Eine Kugel zu Fuß wieder hinauftragen', 'Unten aufheben, oben in die Bahn legen' ],
 		[ 'weg', 'kugel', 'Eine Holzkugel ins Ziel rollen lassen', 'An der Kugelbahn neben den Holzstufen' ],
-		[ 'weg', 'klang', 'Drei Klangstationen ausprobieren', 'Windspiel, Klanghölzer und Windharfe stehen am Wegrand', 3 ],
-		[ 'weg', 'kunst', 'Zwei Kunstwerke entdecken', 'Oben an der Baumgrenze: eines rahmt den Berg, eines liegt am Boden', 2 ],
+		[ 'weg', 'klang', 'Drei Klangstationen ausprobieren', 'Windspiel, Klanghölzer und Saitenharfe stehen am Wegrand', 3 ],
+		[ 'weg', 'kunst', 'Drei Kunstwerke entdecken', 'Eines liegt am Boden, eines dreht sich im Wind, durch eines geht man hindurch', 3 ],
 		[ 'weg', 'grenze', 'Zu Fuß bis zur Baumgrenze', 'Immer dem Pfad nach, bis der Wald aufhört' ],
 		[ 'weg', 'rast', 'An der Baumgrenze rasten', 'Auf der Bank sitzen und zur Felswand schauen' ],
-		[ 'weg', 'aufstieg', 'Weiter zum Gipfel steigen', 'Am oberen Wegweiser' ],
-		[ 'gipfel', 'oben', 'Auf den Gipfel kommen', 'Über den Waldpfad oder im Menü auf „Zum Gipfel“' ],
+		[ 'gipfel', 'seil', 'Mit der Seilrutsche zurück zur Lichtung schweben', 'Das Holzgestell links neben der Bank' ],
+		[ 'weg', 'aufstieg', 'Über den Klettersteig auf den Gipfel', 'Er beginnt am Felsen hinter der Baumgrenze' ],
+		[ 'gipfel', 'oben', 'Auf den Gipfel kommen', 'Über Waldpfad und Klettersteig oder im Menü auf „Zum Gipfel“' ],
 		[ 'gipfel', 'kreuz', 'Am Gipfelkreuz stehen', 'Ein paar Schritte hinauf auf den Hügel' ],
 		[ 'gipfel', 'bank', 'Auf der Gipfelbank ausruhen', 'Hinsetzen und ins Tal schauen' ],
 		[ 'gipfel', 'dohlen', 'Den Dohlen beim Segeln zusehen', 'Tagsüber kreisen sie vor der Kante' ],
@@ -439,19 +442,19 @@ const quests = ( () => {
 		[ 'himmel', 'jahr', 'Alle vier Jahreszeiten erleben', 'Sie lassen sich im Menü wechseln', 4 ],
 	].map( ( [ area, key, name, hint, n = 1 ] ) => ( { area, key, name, hint, n } ) );
 	const AREAS = { lichtung: 'Auf der Lichtung', weg: 'Auf dem Waldpfad', gipfel: 'Auf dem Gipfel', himmel: 'Himmel & Jahreszeiten' }, KEY = 'waldlichtung-quests';
-	let st = { seen: {}, tell: true };
-	try { const s = JSON.parse( localStorage.getItem( KEY ) ); if ( s && s.seen ) st = { seen: s.seen, tell: s.tell !== false }; } catch {}
+	let st = { seen: {}, melden: false }; // abgehakt wird still; Meldungen gibt es nur, wenn man sie auf der Questseite einschaltet
+	try { const s = JSON.parse( localStorage.getItem( KEY ) ); if ( s && s.seen ) st = { seen: s.seen, melden: s.melden === true }; } catch {}
 	const save = () => { try { localStorage.setItem( KEY, JSON.stringify( st ) ); } catch {} };
 	const count = q => Math.min( q.n, st.seen[ q.key ]?.length ?? 0 ), done = q => count( q ) >= q.n;
 	const api = { LIST, AREAS, get here() { return place.now === 'lichtung' && Math.hypot( U.eye.value.x, U.eye.value.z ) > 22 ? 'weg' : place.now; }, count, done, notice: null, changed: null, last: null,
-		get tell() { return st.tell; }, set tell( v ) { st.tell = v; save(); },
+		get tell() { return st.melden; }, set tell( v ) { st.melden = v; save(); },
 		open: key => ! done( LIST.find( q => q.key === key ) ),
 		total: () => LIST.filter( done ).length,
 		hit( key, id = 1 ) {
 			const q = LIST.find( q => q.key === key ), had = st.seen[ key ] ??= [];
 			if ( had.length >= q.n || had.includes( id ) ) return;
 			had.push( id ); save(); api.last = key;
-			if ( st.tell ) api.notice?.( q, done( q ) );
+			if ( st.melden ) api.notice?.( q, done( q ) );
 			api.changed?.();
 		},
 		reset() { st.seen = {}; save(); api.changed?.(); } };
@@ -2529,15 +2532,22 @@ const gipfel = ( () => {
 
 	// --- Gelände
 	const ridged = ( x, z, oct ) => { let s = 0, amp = 0.5, keep = 1; for ( let o = 0; o < oct; o ++ ) { let n = 1 - Math.abs( noise( x + o * 17, z - o * 9 ) ); n *= n; s += n * amp * keep; keep = M.clamp( n * 1.3, 0, 1 ); amp *= 0.5; x *= 2.07; z *= 2.07; } return s; };
-	const LAKE = { x: C.x + Math.sin( 2.2 ) * 930, z: C.z + Math.cos( 2.2 ) * 930, level: - 15 };
-	const lakeAt = ( x, z ) => { const dx = x - LAKE.x, dz = z - LAKE.z, c = Math.cos( 2.2 ), s = Math.sin( 2.2 ); return Math.hypot( ( dx * s + dz * c ) / 300, ( dx * c - dz * s ) / 170 ) + 0.22 * noise( x / 120, z / 120 ); };
+	const LAKE = { x: C.x + Math.sin( 2.3 ) * 1400, z: C.z + Math.cos( 2.3 ) * 1400, level: - 112 };
+	const lakeAt = ( x, z ) => { const dx = x - LAKE.x, dz = z - LAKE.z, c = Math.cos( 2.3 ), s = Math.sin( 2.3 ); return Math.hypot( ( dx * s + dz * c ) / 560, ( dx * c - dz * s ) / 250 ) + 0.2 * noise( x / 190, z / 190 ) + 0.07 * noise( x / 60, z / 60 ); };
+	const HORN = [ [ 1.72, 1500, 690, 620, 0.4 ], [ 3.02, 1320, 600, 520, 1.9 ], [ 2.36, 3050, 980, 1050, 0.9 ], [ 4.55, 1750, 760, 700, 2.6 ], [ 0.72, 1650, 640, 640, 0.1 ], [ 5.65, 1950, 800, 760, 1.4 ], [ 3.75, 2450, 820, 800, 3 ] ].map( ( [ a, d, h, w, p ] ) => [ C.x + Math.sin( a ) * d, C.z + Math.cos( a ) * d, h, w, p ] ); // Richtung, Entfernung, Höhe, Breite
 	const outer = ( x, z, d ) => {
 		const a = Math.atan2( x - C.x, z - C.z ), gap = 0.62 + 0.38 * Math.sin( a * 3 + 1.1 ) * Math.sin( a * 2 - 0.6 );
-		let h = 6 + 17 * noise( x / 240, z / 240 ) + 9 * noise( x / 85 + 9, z / 85 );
-		h += 150 * ridged( x / 560 + 3, z / 560, 4 ) * S( d, 620, 1300 ) * ( 0.55 + 0.45 * noise( x / 800, z / 800 + 5 ) );
-		h += 760 * gap * ridged( x / 1350, z / 1350 + 8, 5 ) * S( d, 1500, 3000 );
+		const aside = Math.abs( Math.atan2( Math.sin( a - 2.33 ), Math.cos( a - 2.33 ) ) ), open = S( aside, 0.16, 0.6 ); // talwärts bleibt der Blick frei bis zum letzten Horn
+		let h = 6 - 100 * S( d, 560, 1050 ) + 24 * noise( x / 240, z / 240 ) + 11 * noise( x / 85 + 9, z / 85 );
+		h += 270 * ridged( x / 560 + 3, z / 560, 4 ) * S( d, 620, 1300 ) * ( 0.55 + 0.45 * noise( x / 800, z / 800 + 5 ) ) * ( 0.2 + 0.8 * open );
+		h += 980 * ( 0.3 + 0.7 * gap ) * ridged( x / 1350, z / 1350 + 8, 5 ) * S( d, 1500, 3000 ) * ( 0.55 + 0.45 * open );
+		for ( const [ hx, hz, H, W, p ] of HORN ) { // Grate laufen in drei, vier Richtungen zur Spitze
+			const ex = x - hx, ez = z - hz, r = Math.hypot( ex, ez ) / W; if ( r > 1.5 ) continue;
+			const w = Math.atan2( ex, ez ), t = r * ( 1 + 0.26 * Math.cos( w * 3 + p ) + 0.12 * Math.cos( w * 5 - p * 2 ) ); if ( t >= 1 ) continue;
+			h += H * ( 1 - t ) ** 1.55 * ( 0.72 + 0.5 * ridged( x / 230 + p, z / 230, 4 ) );
+		}
 		const k = lakeAt( x, z );
-		return k < 1 ? LAKE.level : L( LAKE.level + 1, h, S( k, 1, 2.1 ) );
+		return k < 1 ? LAKE.level : L( LAKE.level + 1, h, S( k, 1, 1.7 ) );
 	};
 	const land = ( x, z, d ) => {
 		const r = Math.hypot( x, z );
@@ -2547,9 +2557,14 @@ const gipfel = ( () => {
 	};
 	const rim = ( x, z, d ) => 9.3 + 1.7 * noise( ( x - C.x ) / ( d || 1 ) * 1.4 + 5, ( z - C.z ) / ( d || 1 ) * 1.4 ); // wie weit der begehbare Gipfel reicht
 	const dirt = []; // ausgetretene Stellen: x, z, Radius
-	function high( x, z ) {
+	const LEDGE = { u: 16.9, v: 6.4, hu: 2.5, hv: 4.3, y: - 26 }; // Felsstufe in der Wand, auf der der Klettersteig beginnt
+	function high( x, z, step = true ) {
 		const dx = x - C.x, dz = z - C.z, d = Math.hypot( dx, dz );
 		if ( d > 110 ) return land( x, z, d );
+		if ( step && d > 12 && d < 30 ) {
+			const a = ( dx * F.x + dz * F.z - LEDGE.u ) / LEDGE.hu, b = ( dx * Q.x + dz * Q.z - LEDGE.v ) / LEDGE.hv, s = ( a ** 4 + b ** 4 ) ** 0.25 + 0.14 * noise( x * 0.7, z * 0.7 );
+			if ( s < 2.5 ) return Math.max( high( x, z, false ), C.y + LEDGE.y + 0.1 * noise( x * 0.8, z * 0.8 ) - 15 * Math.max( 0, s - 1 ) );
+		}
 		const u = dx * F.x + dz * F.z, v = dx * Q.x + dz * Q.z, R = rim( x, z, d ), k = S( d, R, R + 10 );
 		const top = C.y + 1.5 * Math.exp( - ( ( u + 4.6 ) ** 2 + v * v ) / 10 ) - 0.014 * Math.max( 0, u ) ** 2 - 0.006 * v * v + 0.3 * noise( x * 0.33, z * 0.33 ) + 0.07 * noise( x * 1.2, z * 1.2 );
 		if ( k === 0 ) return top;
@@ -2573,7 +2588,7 @@ const gipfel = ( () => {
 	const air = ( c, billow = true ) => {
 		const p = positionWorld, away = p.sub( cameraPosition ), d = away.length(), y = p.y;
 		const glow = pow( max( dot( away.div( d ), U.sunDir ), 0 ), 8 ).mul( U.night.oneMinus() ).mul( 0.3 ), fogC = mix( U.fogColor, U.sunColor.mul( 0.95 ), glow );
-		const haze = d.mul( reference( 'density', 'float', scene.fog ) ).mul( mix( float( - 0.075 ), float( - 0.042 ), smoothstep( - 10, 190, y ) ) ).exp().oneMinus(), veil = d.mul( U.gloom ).mul( - 0.011 ).exp().oneMinus();
+		const haze = d.mul( reference( 'density', 'float', scene.fog ) ).mul( mix( float( - 0.056 ), float( - 0.024 ), smoothstep( - 110, 330, y ) ) ).exp().oneMinus(), veil = d.mul( U.gloom ).mul( - 0.011 ).exp().oneMinus();
 		let out = mix( c, fogC.mul( U.farAir ).mul( mix( vec3( 0.84, 0.94, 1.05 ), vec3( 1 ), smoothstep( 0.2, 0.85, haze ).max( U.dusk ) ) ), haze );
 		const q = p.xz.mul( 0.0075 ).add( vec2( time.mul( 0.004 ), 0 ) ), n = billow ? noise2( q ).add( noise2( q.mul( 2.7 ).add( 5 ) ).mul( 0.45 ) ) : noise2( q ), top = U.meer.mul( 62 ).sub( 22 );
 		const in_ = smoothstep( - 9, 7, top.add( n.mul( 17 ) ).sub( y ) ).mul( U.meer.mul( 2.2 ).clamp( 0, 0.97 ) );
@@ -2590,12 +2605,15 @@ const gipfel = ( () => {
 		const r = p.xz.length(), open = smoothstep( 12, 17, r.add( n1.mul( 4 ) ) ).oneMinus(), pool = smoothstep( 0.9, 1.05, p.xz.sub( vec2( POND.x, POND.z ) ).div( vec2( POND.rx, POND.rz ) ).length() ).oneMinus().mul( step( r, 30 ) );
 		let a = mix( c.rgb, vec3( 0.15, 0.19, 0.045 ), open ).mul( n1.mul( 0.3 ).add( n2.mul( 0.42 ) ).mul( near ).add( 1 ) );
 		const tone = lum( c.rgb ), green = smoothstep( 0.1, 0.3, tone ).oneMinus();
+		const kluft = texture( stein, N0.x.abs().greaterThan( N0.z.abs() ).select( p.zy, p.xy ).div( 37 ) ), grain = kluft.b, bare = smoothstep( 0.86, 0.62, N0.y ).mul( near ).mul( green.oneMinus() ); // Klüfte und Bänder im Fels, je steiler, desto deutlicher
+		a = a.mul( mix( float( 1 ), grain.mul( 1.5 ).add( 0.3 ), smoothstep( 0.92, 0.6, N0.y ).mul( smoothstep( 500, 2600, d ).oneMinus().mul( 0.8 ).add( 0.2 ) ) ) );
+		a = mix( a, vec3( 0.245, 0.24, 0.23 ).mul( grain.mul( 1.45 ).add( 0.2 ) ).mul( n2.mul( 0.25 ).add( 1 ) ), bare.mul( 0.7 ) ); // nahe Wände: klarer Fels statt verwaschener Farbe
 		a = mix( a, a.mul( vec3( 1.55, 0.98, 0.6 ) ), U.autumn.mul( green ).mul( n1.mul( 0.5 ).add( 0.55 ) ) );
 		a = mix( a, mix( vec3( 0.3, 0.34, 0.38 ), vec3( 0.68, 0.73, 0.8 ), smoothstep( 0.05, 0.14, tone.add( n2.mul( 0.02 ) ) ) ), U.winter.mul( smoothstep( 0.35, 0.72, N0.y ) ) );
-		const N = normalize( N0.add( vec3( n2, 0, n1 ).mul( near.mul( 0.22 ) ) ) );
+		const N = normalize( N0.add( vec3( n2, 0, n1 ).mul( near.mul( 0.22 ) ) ).add( kluft.xyx.mul( 2 ).sub( 1 ).mul( bare.mul( 0.75 ) ) ) );
 		let out = lit( a, N, t.g );
 		const view = normalize( p.sub( cameraPosition ) ), wave = vec3( noise2( p.xz.mul( 0.11 ).add( time.mul( 0.12 ) ) ), 0, noise2( p.xz.mul( 0.13 ).sub( time.mul( 0.1 ) ) ) ).mul( 0.03 ), rN = normalize( vec3( 0, 1, 0 ).add( wave ) ), refl = view.sub( rN.mul( dot( view, rN ).mul( 2 ) ) );
-		const fres = pow( view.y.abs().oneMinus(), 4 ).mul( 0.85 ).add( 0.1 ), lakeC = mix( vec3( 0.012, 0.03, 0.035 ).mul( U.farSky ).mul( 2 ), mix( U.skyLow, U.skyUp, smoothstep( 0.02, 0.5, refl.y ) ), fres ).add( U.sunColor.mul( pow( max( dot( refl, U.sunDir ), 0 ), 180 ) ).mul( 5 ).mul( U.night.mul( 0.8 ).oneMinus() ) );
+		const fres = pow( view.y.abs().oneMinus(), 4 ).mul( 0.85 ).add( 0.1 ), lakeC = mix( vec3( 0.012, 0.085, 0.09 ).mul( U.farSky ).mul( 2 ), mix( U.skyLow, U.skyUp, smoothstep( 0.02, 0.5, refl.y ) ), fres ).add( U.sunColor.mul( pow( max( dot( refl, U.sunDir ), 0 ), 180 ) ).mul( 5 ).mul( U.night.mul( 0.8 ).oneMinus() ) );
 		out = mix( mix( lakeC, vec3( 0.5, 0.56, 0.62 ).mul( U.farSky ), U.winter.mul( 0.7 ) ), out, min( smoothstep( 0.12, 0.28, t.g ), pool.oneMinus() ) );
 		out = out.add( vec3( 1, 0.42, 0.1 ).mul( U.fireGlow ).mul( p.xz.sub( vec2( FIRE.x, FIRE.z ) ).length().mul( - 0.28 ).exp() ).mul( 0.5 ) ); // das Lagerfeuer unten
 		mat.colorNode = air( out );
@@ -2619,22 +2637,23 @@ const gipfel = ( () => {
 	const cover = ( x, z, ny = slope( x, z ) ) => {
 		const d = Math.hypot( x - C.x, z - C.z ), n = noise( x * 0.21 + 3, z * 0.21 ), m = noise( x * 0.9, z * 0.9 );
 		let worn = 0; for ( const [ a, b, r ] of dirt ) worn = Math.max( worn, 1 - S( Math.hypot( x - a, z - b ) + 0.5 * m, r * 0.5, r * 1.15 ) );
-		const snow = S( n + 0.25 * m, 0.36, 0.5 ) * S( d, 7.5, 11 ) * S( ny, 0.55, 0.75 );
-		return [ S( ny + 0.16 * m, 0.72, 0.9 ) * S( - n + 0.5 * m, - 0.42, 0.02 ) * ( 1 - worn ) * ( 1 - snow ), snow, worn ];
+		const snow = S( n + 0.25 * m, 0.36, 0.5 ) * S( d, 7.5, 11 ) * S( ny, 0.55, 0.75 ) * ( 1 - S( d, 12, 14 ) * S( C.y - 20 - high( x, z ), 0, 2 ) );
+		return [ - 0.6 * ( 1 - S( ny + 0.1 * m, 0.4, 0.68 ) ) + S( ny + 0.16 * m, 0.72, 0.9 ) * S( - n + 0.5 * m, - 0.42, 0.02 ) * ( 1 - worn ) * ( 1 - snow ), snow, worn ];
 	};
 	const nearMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } );
 	{
-		const p = positionWorld, N = normalWorldGeometry, W = attribute( 'aW', 'vec3' ), w0 = pow( N.abs(), vec3( 5 ) ), w = w0.div( w0.x.add( w0.y ).add( w0.z ) ), k = 1 / 2.9;
-		const tx = texture( stein, p.zy.mul( k ) ), ty = texture( stein, p.xz.mul( k ) ), tz = texture( stein, p.xy.mul( k ) ), t = tx.mul( w.x ).add( ty.mul( w.y ) ).add( tz.mul( w.z ) ), fine = texture( stein, p.xz.add( p.y ).mul( 1.7 ) );
-		const big = noise2( p.xz.mul( 0.4 ).add( p.y.mul( 0.3 ) ) ), soil = natur ? lum( texture( natur.boden, p.xz.div( 1.3 ) ).rgb ).mul( 3.1 ).mul( lum( texture( natur.boden, p.xz.div( 3.1 ).add( 0.3 ) ).rgb ).mul( 2 ).add( 0.6 ) ).clamp( 0, 1.3 ) : fine.b;
+		const p = positionWorld, N = normalWorldGeometry, W = attribute( 'aW', 'vec3' ), w0 = pow( N.abs(), vec3( 5 ) ), w = w0.div( w0.x.add( w0.y ).add( w0.z ) ), k = 1 / 2.9, own = wuv.y.lessThan( - 0.5 ), flat = own.select( wuv, p.xz ), slant = own.select( wuv, p.xz.add( p.y ) );
+		const tx = texture( stein, p.zy.mul( k ) ), ty = texture( stein, p.xz.mul( k ) ), tz = texture( stein, p.xy.mul( k ) ), t = tx.mul( w.x ).add( ty.mul( w.y ) ).add( tz.mul( w.z ) ), fine = texture( stein, slant.mul( 1.7 ) );
+		const big = noise2( own.select( wuv.mul( vec2( 0.35, 0.8 ) ), p.xz.mul( 0.4 ).add( p.y.mul( 0.3 ) ) ) ), soil = natur ? lum( texture( natur.boden, flat.div( 1.3 ) ).rgb ).mul( 3.1 ).mul( lum( texture( natur.boden, flat.div( 3.1 ).add( 0.3 ) ).rgb ).mul( 2 ).add( 0.6 ) ).clamp( 0, 1.3 ) : fine.b;
 		const rock = mix( vec3( 0.06, 0.058, 0.055 ), vec3( 0.25, 0.24, 0.222 ), t.b.mul( 0.8 ).add( fine.b.mul( 0.35 ) ).add( big.mul( 0.12 ) ).sub( 0.06 ).clamp( 0, 1 ) );
-		const lichen = smoothstep( 0.35, 0.6, noise2( p.xz.add( p.y ).mul( 2.1 ) ).add( fine.b.mul( 0.4 ) ).sub( 0.1 ) ).mul( 0.5 );
+		const lichen = smoothstep( 0.35, 0.6, noise2( slant.mul( 2.1 ) ).add( fine.b.mul( 0.4 ) ).sub( 0.1 ) ).mul( own.select( float( 0.2 ), float( 0.5 ) ) );
 		let c = mix( rock, vec3( 0.17, 0.165, 0.07 ).mul( fine.b.mul( 0.8 ).add( 0.6 ) ), lichen );
+		c = mix( c, c.mul( vec3( 1.5, 1.52, 1.58 ) ).mul( noise2( vec2( p.x.add( p.z ).mul( 0.8 ), p.y.mul( 0.16 ) ) ).mul( 0.5 ).add( 0.76 ) ), smoothstep( 0.72, 0.48, N.y ) ); // heller Kletterfels mit Wasserstreifen
 		const turf = mix( vec3( 0.032, 0.045, 0.011 ), vec3( 0.105, 0.125, 0.032 ), soil.add( big.mul( 0.35 ) ).clamp( 0, 1 ) ).mul( soil.mul( 0.5 ).add( 0.62 ) );
 		const gravel = mix( vec3( 0.07, 0.058, 0.044 ), vec3( 0.19, 0.168, 0.138 ), soil ).mul( fine.b.mul( 0.6 ).add( 0.6 ) );
 		const edge = fine.b.add( soil ).sub( 1 ).mul( 0.45 ).add( t.b.sub( 0.5 ).mul( 0.5 ) ), meadow = smoothstep( 0.22, 0.5, W.x.add( edge ) ), worn = smoothstep( 0.3, 0.7, W.z.add( edge ) ), snow = smoothstep( 0.4, 0.55, W.y.add( edge.mul( 0.5 ) ) );
 		c = mix( c, turf, meadow ); c = mix( c, mix( turf, turf.mul( vec3( 1.9, 1.15, 0.7 ) ), U.autumn ), meadow ); c = mix( c, gravel, worn );
-		c = mix( c, texture( colTex, wuv ).rgb.mul( fine.b.mul( 0.5 ).add( 0.75 ) ), smoothstep( 20, 40, p.xz.sub( vec2( C.x, C.z ) ).length() ) );
+		c = mix( c, texture( colTex, wuv ).rgb.mul( fine.b.mul( 0.5 ).add( 0.75 ) ), smoothstep( vOf( 20 ), vOf( 40 ), wuv.y ) ); // wuv.y = Entfernung vom Gipfel; 0 = immer der nahe Fels
 		nearMat.roughnessNode = mix( float( 0.97 ), float( 0.8 ), t.b );
 		nearMat.colorNode = c; wetted( nearMat, 0.4, 0.4 );
 		const white = max( snow, smoothstep( 0.42, 0.72, N.y.add( t.b.mul( 0.25 ) ) ).mul( U.winter ) );
@@ -2647,8 +2666,8 @@ const gipfel = ( () => {
 		const P = [], T = [], A = [], I = [], n = V3( 0, 0, 0 ), Ns = [];
 		rings.forEach( ( d, j ) => { for ( let i = 0; i <= SA; i ++ ) {
 			const a = i / SA * Math.PI * 2, x = C.x + Math.sin( a ) * d, z = C.z + Math.cos( a ) * d, e = Math.max( 0.16, d * 0.02 );
-			P.push( x, high( x, z ), z ); T.push( i / SA, vOf( d ) );
-			n.set( high( x - e, z ) - high( x + e, z ), 2 * e, high( x, z - e ) - high( x, z + e ) ).normalize(); Ns.push( n.x, n.y, n.z ); A.push( ...cover( x, z, n.y ) );
+			P.push( x, high( x, z, false ), z ); T.push( i / SA, vOf( d ) );
+			n.set( high( x - e, z, false ) - high( x + e, z, false ), 2 * e, high( x, z - e, false ) - high( x, z + e, false ) ).normalize(); Ns.push( n.x, n.y, n.z ); A.push( ...cover( x, z, n.y ) );
 			if ( i < SA && j < rings.length - 1 ) { const q = j * ( SA + 1 ) + i; I.push( q, q + SA + 1, q + 1, q + 1, q + SA + 1, q + SA + 2 ); }
 		} } );
 		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'normal', new THREE.Float32BufferAttribute( Ns, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( T, 2 ) ); g.setAttribute( 'aW', new THREE.Float32BufferAttribute( A, 3 ) ); g.setIndex( I );
@@ -2697,7 +2716,7 @@ const gipfel = ( () => {
 		const list = [];
 		for ( let t = 0; t < 900 && list.length < ( LOW ? 12 : 26 ); t ++ ) {
 			const a = q( 0, 6.28 ), d = q( 15, 44 ), x = C.x + Math.sin( a ) * d, z = C.z + Math.cos( a ) * d, y = high( x, z );
-			if ( slope( x, z, 0.8 ) < 0.58 || y > C.y - 5 || list.some( o => Math.hypot( o[ 0 ] - x, o[ 2 ] - z ) < 2 ) ) continue;
+			if ( Math.abs( ( x - C.x ) * Q.x + ( z - C.z ) * Q.z - 3 ) < 9 && ( x - C.x ) * F.x + ( z - C.z ) * F.z > 8 && ( x - C.x ) * F.x + ( z - C.z ) * F.z < 24 || slope( x, z, 0.8 ) < 0.58 || y > C.y - 5 || list.some( o => Math.hypot( o[ 0 ] - x, o[ 2 ] - z ) < 2 ) ) continue;
 			list.push( [ x, y - 0.25, z, q( 0.13, 0.3 ), q0(), q( 0, 6.28 ) ] );
 		}
 		if ( list.length ) {
@@ -2828,6 +2847,10 @@ const gipfel = ( () => {
 	}
 
 	function hold( p ) { // auf dem Gipfel bleiben, nicht durch Kreuz, Bank und Felsen
+		if ( api.zone === 'fuss' ) { // unten auf der Felsstufe
+			const ex = p.x - C.x, ez = p.z - C.z, v = M.clamp( ex * Q.x + ez * Q.z, LEDGE.v - LEDGE.hv + 0.9, LEDGE.v + LEDGE.hv - 0.9 ), u = M.clamp( ex * F.x + ez * F.z, ( api.wall?.( v, LEDGE.y + 0.9 ) ?? 14.4 ) + 0.5, LEDGE.u + LEDGE.hu - 0.75 );
+			[ p.x, p.z ] = at2( u, v ); return;
+		}
 		for ( const [ x, z, r ] of blocks ) pushOut( p, x, z, r );
 		const dx = p.x - C.x, dz = p.z - C.z, d = Math.hypot( dx, dz ), R = rim( p.x, p.z, d ) - 0.35;
 		if ( d > R ) { p.x = C.x + dx * R / d; p.z = C.z + dz * R / d; }
@@ -2836,7 +2859,8 @@ const gipfel = ( () => {
 	const spot = { name: 'Gipfelbank', place: 'gipfel', aim: point( BENCH.u, BENCH.v, 0.55 ), exit: point( BENCH.u + 0.85, BENCH.v, 0 ), poses: {
 		sitzen: { eye: point( BENCH.u + 0.02, BENCH.v, 0 ).setY( seat.y + 0.76 ), yaw, pitch: - 0.16 },
 		liegen: { eye: point( 3.4, 2.2, 0.38 ), yaw: yaw + 0.1, pitch: 0.55, lie: true } } };
-	return { LAKE, Q, birds, cross: point( CROSS.u, CROSS.v, 1.5 ), group, C, F, high, hold, spot, seat, yaw, start: point( 3.2, 0.9, 0 ), update, blocks };
+	const api = { zone: 'oben', wall: null, LEDGE, at2, stoff: nearMat, LAKE, Q, birds, cross: point( CROSS.u, CROSS.v, 1.5 ), group, C, F, high, hold, spot, seat, yaw, start: point( 3.2, 0.9, 0 ), update, blocks };
+	return api;
 } )();
 
 // ---------------------------------------------------------------------------
@@ -2851,12 +2875,12 @@ const waldpfad = ( () => {
 	const post = ( list, group = scene ) => { const m = new THREE.Mesh( mergeGeometries( list ), grauholz ); m.castShadow = m.receiveShadow = true; group.add( m ); return m; };
 
 	// --- Wegweiser: Pfosten und Bretter mit Spitze; die Schrift ist dunkel eingebrannt
-	const words = [ [ 'Gipfel', '10 Min' ], [ 'Baumgrenze', '3 Min' ], [ 'Gipfel', '7 Min' ], [ 'Lichtung', '3 Min' ], [ 'Baumgrenze', '5 Min' ] ], RH = 144;
+	const words = [ [ 'Gipfel', '10 Min' ], [ 'Baumgrenze', '3 Min' ], [ 'Gipfel', '7 Min' ], [ 'Lichtung', '3 Min' ], [ 'Baumgrenze', '5 Min' ], [ 'Klettersteig', '5 Min' ] ], RH = 144;
 	const c = Object.assign( document.createElement( 'canvas' ), { width: 1024, height: RH * words.length } ), g2 = c.getContext( '2d' ), tex = new THREE.CanvasTexture( c );
 	tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
 	words.forEach( ( [ a, b ], i ) => {
 		const y = i * RH + RH / 2 + 4;
-		g2.fillStyle = '#1d130b'; g2.textBaseline = 'middle'; g2.font = ( a.length > 9 ? '700 92px' : '700 104px' ) + ' "Trebuchet MS", "Noto Sans", system-ui, sans-serif'; g2.textAlign = 'left'; g2.fillText( a, 104, y );
+		g2.fillStyle = '#1d130b'; g2.textBaseline = 'middle'; g2.font = ( a.length > 10 ? '700 86px' : a.length > 9 ? '700 92px' : '700 104px' ) + ' "Trebuchet MS", "Noto Sans", system-ui, sans-serif'; g2.textAlign = 'left'; g2.fillText( a, 104, y );
 		g2.font = '700 76px "Trebuchet MS", "Noto Sans", system-ui, sans-serif'; g2.textAlign = 'right'; g2.fillText( b, 916, y + 6 );
 		[ '#a3281c', '#e6ddca', '#a3281c' ].forEach( ( f, k ) => { g2.fillStyle = f; g2.fillRect( 30, y - 40 + k * 24, 46, 24 ); } );
 	} );
@@ -2929,7 +2953,7 @@ const waldpfad = ( () => {
 		for ( let i = 0; i < n; i ++, w *= 0.8 ) { const top = y - ( i ? 0.022 : 0.06 ); y = rock( x + q( - 0.03, 0.03 ), z + q( - 0.03, 0.03 ), w, 0, 0.15, () => top, 0.62 ); }
 	}
 	for ( let i = 0; i < ( LOW ? 12 : 22 ); i ++ ) { const f = q( 0.1, 0.9 ), side = q0() < 0.5 ? - 1 : 1, w = q( 0.35, 1.5 ), [ x, z ] = beside( f, side * ( 1.15 + w * 0.6 + q( 0, 2.5 ) ) ); if ( WEG.dist( x, z ) < 0.8 + w * 0.5 || WEG.taken( x, z, 0.75 ) || treeSpots.some( t => Math.hypot( t.x - x, t.z - z ) < 0.4 + w * 0.5 ) ) continue; rock( x, z, w, 0.22, 1 ); if ( w > 0.6 ) block( x, z, w * 0.5 + 0.25 ); }
-	for ( const [ a, c, w ] of [ [ 110.5, 4.6, 2.4 ], [ 111.5, - 5.4, 2.9 ], [ 97.5, - 5.6, 1.6 ], [ 107.5, 7.4, 1.5 ], [ 113.5, 0.6, 1.3 ], [ 106.6, - 6.8, 1 ], [ 101, 8.2, 0.9 ], [ 108.8, 2.4, 0.5 ], [ 109, - 2.2, 0.45 ] ] ) { const [ x, z ] = WEG.at( a, c ); rock( x, z, w, 0.2, 0.35 ); if ( w > 0.8 ) block( x, z, w * 0.5 + 0.3 ); }
+	for ( const [ a, c, w ] of [ [ 111.5, - 5.4, 2.9 ], [ 97.5, - 5.6, 1.6 ], [ 105.6, 8.4, 1.5 ], [ 113.5, 0.6, 1.3 ], [ 106.6, - 6.8, 1 ], [ 101, 8.2, 0.9 ], [ 109, - 2.2, 0.45 ] ] ) { const [ x, z ] = WEG.at( a, c ); rock( x, z, w, 0.2, 0.35 ); if ( w > 0.8 ) block( x, z, w * 0.5 + 0.3 ); }
 	if ( natur ) for ( const [ f, o ] of [ [ 0.27, 3.1 ], [ 0.68, - 3 ] ] ) { const [ x, z ] = beside( f, o ); if ( treeSpots.every( t => Math.hypot( t.x - x, t.z - z ) > 1 ) ) { stones.push( natur.scan( 'tree_stump_01', x, z, 1.5, 0.34, f * 9, 0.6 ) ); block( x, z, 0.6 ); } }
 
 	// --- Bewuchs in Abschnitten: Farne im Wald, Gras am Wegrand und oben
@@ -2964,7 +2988,7 @@ const waldpfad = ( () => {
 
 	const eyeAt = ( a, c, h ) => { const [ x, z ] = WEG.at( a, c ); return V3( x, ground( x, z ) + h, z ); }, yaw = Math.atan2( - look[ 0 ], - look[ 1 ] );
 	const near = new THREE.Vector3( 1e9, 0, 0 );
-	return { first, second, third, men, signs, top: V3( WEG.top.x, ground( WEG.top.x, WEG.top.z ), WEG.top.z ), arrive: eyeAt( 101.5, 0.6, 0 ), yaw, parts,
+	return { sign, first, second, third, men, signs, top: V3( WEG.top.x, ground( WEG.top.x, WEG.top.z ), WEG.top.z ), arrive: eyeAt( 101.5, 0.6, 0 ), yaw, parts,
 		bank: { name: 'Bank an der Baumgrenze', aim: V3( bx, by + 0.55, bz ), exit: V3( bx + look[ 0 ] * 0.8, ground( bx + look[ 0 ] * 0.8, bz + look[ 1 ] * 0.8 ), bz + look[ 1 ] * 0.8 ), poses: { sitzen: { eye: V3( bx + look[ 0 ] * 0.04, by + 1.22, bz + look[ 1 ] * 0.04 ), yaw, pitch: 0.14 } } },
 		update() { // was weiter als etwa 45 m weg ist, verdeckt ohnehin der Wald
 			const e = U.eye.value; if ( e.distanceToSquared( near ) < 1 ) return; near.copy( e );
@@ -2973,7 +2997,7 @@ const waldpfad = ( () => {
 } )();
 
 // ---------------------------------------------------------------------------
-// Zum Entdecken am Waldpfad: Holzkugelbahn mit Glöckchen, Windspiel, Klanghölzer, Windharfe, Weidenring und Steinspirale
+// Zum Entdecken am Waldpfad: Holzkugelbahn mit Glöckchen, Windspiel, Klanghölzer, Saitenharfe, Steinspirale, Mobile und Weidentor
 //   Die Kugel folgt einer vorberechneten Linie; gerechnet wird nur ihr Tempo. Alles Feste steckt in wenigen Netzen, und was
 //   weiter als etwa 25 m weg ist, wird weder gezeichnet noch bewegt.
 // ---------------------------------------------------------------------------
@@ -3096,7 +3120,7 @@ const klang = ( () => {
 		// Kugeln: liegen oben bereit, rollen, sammeln sich unten; der Eimer bringt sie wieder hinauf
 		const N = LOW ? 3 : 5, FRONT = 0.1 + 0.096 * N, STOP = total - 0.05, mesh = clean( new THREE.SphereGeometry( BR, LOW ? 12 : 20, LOW ? 8 : 14 ).toNonIndexed() ), n = mesh.attributes.position.count, aG = new Float32Array( n * 4 );
 		for ( let i = 0; i < n; i += 3 ) { let m = 0; for ( let k = 0; k < 3; k ++ ) m += Math.abs( mesh.attributes.position.getY( i + k ) ) / 3; for ( let k = 0; k < 3; k ++ ) aG.set( [ mesh.attributes.position.getY( i + k ), mesh.attributes.position.getX( i + k ), mesh.attributes.position.getZ( i + k ), m < 0.011 ? 0.4 : 2.7 ], ( i + k ) * 4 ); } mesh.setAttribute( 'aG', new THREE.BufferAttribute( aG, 4 ) );
-		const balls = Array.from( { length: N }, ( _, k ) => { const m = new THREE.Mesh( mesh, grauholz ); m.castShadow = true; G.add( m ); return { m, mode: 'top', d: FRONT - 0.096 * k, v: 0, i: 1, was: V3( 0, 0, 0 ), from: V3( 0, 0, 0 ) }; } );
+		const balls = Array.from( { length: N }, ( _, k ) => { const m = new THREE.Mesh( mesh, grauholz ); m.castShadow = true; G.add( m ); return { m, mode: 'top', d: FRONT - 0.096 * k, v: 0, i: 1, was: V3( 0, 0, 0 ), from: V3( 0, 0, 0 ), t: 1, hand: - 1, fly: V3( 0, 0, 0 ), rest: 0 }; } );
 		const lift = { on: false, t: 0, phase: 0, u: 1, seat: [] }, at = V3( 0, 0, 0 ), seatOf = ( k, out ) => out.copy( bucket.position ).add( _c.set( Math.cos( k * 2.4 ) * 0.045 * Math.min( 1, k ), - 0.45 + 0.035 * k, Math.sin( k * 2.4 ) * 0.045 * Math.min( 1, k ) ) );
 		rope.getPointAt( 1, bucket.position );
 		const of = m => balls.filter( b => b.mode === m ), full = () => of( 'top' ).length > 0;
@@ -3105,7 +3129,18 @@ const klang = ( () => {
 			b.mode = 'run'; b.v = 0.25; audio.ding?.( 'klack', 0, b.m.position, 0.35 ); return true;
 		}
 		function haul() { if ( lift.on || ! of( 'end' ).length ) return; lift.on = true; lift.t = 0; lift.phase = 0; lift.seat = of( 'end' ); lift.seat.forEach( b => { b.mode = 'lift'; b.from.copy( b.m.position ); } ); }
-		const go = () => full() ? release() : haul();
+		// Kugeln tragen: am PC und Handy liegen sie unten im Blick, in VR in der Hand. Abgelegt wird in die Bahn, auch mittendrin
+		const carried = () => of( 'hand' ).filter( b => b.hand < 0 ), hop = b => { b.from.copy( b.m.position ); b.t = 0; };
+		function pick() { const b = of( 'end' ).sort( ( a, b ) => a.d - b.d )[ 0 ]; if ( ! b ) return false; hop( b ); b.mode = 'hand'; b.hand = - 1; audio.ding?.( 'klack', 2, b.m.position, 0.4 ); return true; }
+		function lay( b ) { b.d = FRONT - 0.096 * of( 'top' ).length; hop( b ); b.mode = 'top'; b.v = 0; audio.ding?.( 'klack', 0, b.m.position, 0.45 ); quests.hit( 'tragen' ); }
+		function put2( b ) { // VR: Hand geht auf
+			if ( b.mode !== 'hand' ) return; b.hand = - 1; let k = 0, e = 0.3 ** 2; route.forEach( ( p, i ) => { const d = p.distanceToSquared( b.m.position ); if ( d < e ) { e = d; k = i; } } );
+			if ( e === 0.3 ** 2 ) { b.mode = 'loose'; b.rest = 0; b.fly.clampLength( 0, 6 ); return; }
+			if ( D[ k ] < FRONT + 0.25 ) return lay( b );
+			b.t = 1; b.v = 0.2; b.i = Math.max( 1, k ); b.d = Math.min( D[ k ], STOP - 0.096 * of( 'end' ).length - 0.01 ); hop( b ); b.mode = 'run'; audio.ding?.( 'klack', 1, b.m.position, 0.4 );
+		}
+		const back = () => balls.forEach( b => { if ( b.mode === 'hand' || b.mode === 'loose' ) { b.mode = 'end'; b.t = 1; b.hand = - 1; b.d = STOP; } } );
+		const go = () => carried().length ? carried().forEach( lay ) : full() ? release() : haul(), low2 = () => pick() || carried().length ? true : go();
 		function fire( b, e ) {
 			const p = b.m.position, k = Math.min( 1, 0.35 + b.v * 0.45 );
 			if ( e.type === 'bell' ) { e.bell.sw.v += 3.2 * k; audio.ding?.( 'glocke', e.bell.note, e.bell.at, 0.5 * k ); }
@@ -3124,6 +3159,7 @@ const klang = ( () => {
 				if ( b.d >= STOP - done * 0.096 - 1e-3 && b === run[ 0 ] ) { b.mode = 'end'; audio.ding?.( 'klack', 1, b.m.position, 0.55 ); if ( here.d < 24 ) quests.hit( 'kugel' ); }
 				ahead = b.d; const d = b.m.position.distanceToSquared( eye ); if ( d < near ) { near = d; src = b; } loud = Math.max( loud, zone === zones[ 0 ] ? 0.1 : b.v );
 			}
+			of( 'end' ).sort( ( a, b ) => b.d - a.d ).forEach( ( b, k ) => { const goal = STOP - 0.096 * k; b.d += M.clamp( goal - b.d, - 0.4 * h, 0.4 * h ); } );
 			if ( lift.on ) {
 				lift.t += h;
 				if ( lift.phase === 0 && lift.t > 0.9 ) { lift.phase = 1; lift.t = 0; }
@@ -3134,10 +3170,17 @@ const klang = ( () => {
 			}
 			for ( const b of balls ) {
 				const k = lift.seat.indexOf( b );
-				if ( k < 0 ) spot( b.d, at, b );
+				if ( b.mode === 'hand' ) {
+					if ( b.hand >= 0 ) { if ( ! pastime.handAt( b.hand, at, _q ) ) at.copy( b.was ); b.fly.lerp( _a.subVectors( at, b.was ).divideScalar( Math.max( h, 1e-3 ) ), 0.35 ); }
+					else { const j = carried().indexOf( b ); at.set( 0.17 + 0.088 * ( j % 3 ) + ( j > 2 ? 0.044 : 0 ), - 0.31 + ( j > 2 ? 0.075 : 0 ), - 0.58 - ( j % 2 ) * 0.03 ).applyQuaternion( camera.quaternion ).add( camera.position ); }
+				} else if ( b.mode === 'loose' ) { // danebengefallen: liegt kurz da, dann ist sie wieder unten in der Bahn
+					b.fly.y -= 9.8 * h; at.copy( b.was ).addScaledVector( b.fly, h ); const g = terrainHeight( at.x, at.z ) + BR; if ( at.y < g ) { at.y = g; if ( b.fly.y < - 0.8 ) audio.ding?.( 'klack', 1, at, 0.12 ); b.fly.y *= - 0.25; if ( Math.abs( b.fly.y ) < 0.3 ) b.fly.y = 0; b.fly.x *= Math.exp( - 3 * h ); b.fly.z *= Math.exp( - 3 * h ); }
+					if ( ( b.rest += h ) > 30 ) { hop( b ); b.mode = 'end'; b.d = STOP - 0.096 * ( of( 'end' ).length - 1 ); }
+				} else if ( k < 0 ) spot( b.d, at, b );
 				else if ( lift.phase === 1 ) seatOf( k, at );
 				else { const t = M.clamp( lift.t / 0.9 * 1.3 - k * 0.06, 0, 1 ); if ( lift.phase ) spot( FRONT - 0.096 * k, _b, b ); else seatOf( k, _b ); at.lerpVectors( b.from, _b, t ); at.y += 1.1 * t * ( 1 - t ); }
-				const way = at.distanceTo( b.was ); if ( way > 1e-4 && way < 0.3 && k < 0 ) b.m.quaternion.premultiply( _q.setFromAxisAngle( _a.subVectors( at, b.was ).cross( UP ).negate().normalize(), way / BR ) );
+				if ( b.t < 1 && k < 0 ) { b.t = Math.min( 1, b.t + h / 0.45 ); const e = M.smoothstep( b.t, 0, 1 ); at.lerpVectors( b.from, at, e ); at.y += 0.25 * Math.sin( Math.PI * e ); }
+				const way = at.distanceTo( b.was ); if ( way > 1e-4 && way < 0.3 && k < 0 && b.mode !== 'hand' && _a.subVectors( at, b.was ).cross( UP ).lengthSq() > 1e-10 ) b.m.quaternion.premultiply( _q.setFromAxisAngle( _a.negate().normalize(), way / BR ) ).normalize(); // beim senkrechten Fallen gibt es keine Rollachse
 				b.was.copy( at ); b.m.position.copy( at );
 			}
 			wheel.w *= Math.exp( - h * 0.7 ); wheel.a -= wheel.w * h; wheel.o.rotation.set( 0, wheel.yaw, wheel.a );
@@ -3145,7 +3188,10 @@ const klang = ( () => {
 		}
 		const start = V3( 0, 0, 0 ), finish = V3( 0, 0, 0 ); spot( FRONT, start ); spot( STOP - 0.2, finish );
 		let low = 9; for ( const p of route ) low = Math.min( low, p.y - terrainHeight( p.x, p.z ) );
-		return { update, go, release, haul, full, balls, lift, route, events, start, finish, busy: () => lift.on || of( 'run' ).length > 0, info: { L, slope, total, low, drop: top - last } };
+		const griffe = balls.map( ( b, k ) => ( { id: 'kugel' + k, // VR: wird bei pastime angemeldet
+			 at: b.m.position, r: 0.09, up: 0.2, free: () => ( b.mode === 'end' || b.mode === 'loose' ) && here.near && ! lift.on && b.m.position.distanceToSquared( eye ) < 5, label: () => 'Holzkugel\naufheben und wieder hinauftragen', take( i ) { hop( b ); b.mode = 'hand'; b.hand = i; b.fly.set( 0, 0, 0 ); audio.ding?.( 'klack', 2, b.m.position, 0.35 ); }, drop: () => put2( b ) } ) );
+		const zug = rope.getPointAt( 0.97 ).clone(); zug.y -= 0.35;
+		return { griffe, update, go, release, haul, full, pick, unten: low2, carried, back, zug, ends: () => of( 'end' ).length, put2, balls, lift, route, events, start, finish, busy: () => lift.on || of( 'run' ).length > 0, info: { L, slope, total, low, drop: top - last } };
 	} )();
 
 	// ======================= Klangstationen =======================
@@ -3180,7 +3226,7 @@ const klang = ( () => {
 		} };
 	} )();
 
-	const harfe = ( () => { // Windharfe: Bogen aus Schwemmholz mit neun Saiten, summt im Wind
+	const harfe = ( () => { // Saitenharfe: Bogen aus Schwemmholz mit neun Saiten, klingt nur, wenn man darüberfährt
 		const s = stand( WEG.HARFE[ 0 ], WEG.HARFE[ 1 ] ), here = site( s.x, s.z ), list = [], arch = new THREE.CatmullRomCurve3( [ foot( s, - 0.78 ), s.at( - 0.86, 0.8 ), s.at( - 0.84, 1.7 ), s.at( - 0.56, 2.42 ), s.at( - 0.1, 2.3 ), s.at( 0.34, 1.62 ), s.at( 0.7, 0.9 ), foot( s, 0.9 ) ] ), SEG = LOW ? 22 : 44;
 		for ( const [ r, tw, off, tone ] of [ [ 0.06, 0, 0, 0.95 ], [ 0.026, 9, 0.062, 1.15 ], [ 0.02, - 7, 0.058, 0.7 ] ] ) { const pts = []; for ( let i = 0; i <= SEG; i ++ ) { const t = i / SEG, p = arch.getPointAt( t ), g = arch.getTangentAt( t ), b = s.face, c = _a.crossVectors( g, b ).normalize(); pts.push( p.clone().addScaledVector( b, Math.sin( t * tw + off * 40 ) * off ).addScaledVector( c, Math.cos( t * tw + off * 40 ) * off ) ); } list.push( wood( new THREE.TubeGeometry( new THREE.CatmullRomCurve3( pts ), SEG, r, LOW ? 5 : 8 ), 1, tone ) ); }
 		const low = [ s.at( - 0.84, 0.42 ), s.at( 0.84, 0.5 ) ]; list.push( stick( low[ 0 ], low[ 1 ], 0.055, 1.1, 1 ) ); put( list, grauholz, here.group );
@@ -3188,43 +3234,66 @@ const klang = ( () => {
 		for ( let k = 0; k < 9; k ++ ) { const u = - 0.66 + k * 0.145, a = s.at( u, 0.46 ), b = top( u ), l = b.y - a.y, c = V3( a.x, 0, a.z ); wires.push( paint( new THREE.CylinderGeometry( LITE ? 0.0045 : 0.0034, LITE ? 0.0045 : 0.0034, l, 4, LOW ? 5 : 9 ), 0.72, 0.58, 0.34, 1, ( p, i ) => [ Math.cos( p.getY( i ) / l * Math.PI ) * 0.022, k * 2.1 ] ).translate( c.x, a.y + l / 2, c.z ) ); }
 		strumDir.value.copy( s.face ); put( wires, stoff, here.group, false );
 		const a = s.at( - 0.84, 0 ), b = s.at( 0.88, 0 ); block( a.x, a.z, 0.3, b.x, b.z );
-		const NOTES = [ 45, 52, 57, 60, 64, 67, 69, 72, 76 ]; let next = 0;
-		return { here, s, aim: s.at( - 0.15, 1.25 ), go() { NOTES.forEach( ( n, k ) => audio.ding?.( 'saite', n, this.aim, 0.3, true, k * 0.085 ) ); strum.value = 1; quests.hit( 'klang', 'harfe' ); },
-			update( dt ) { strum.value = Math.max( 0.06, strum.value * Math.exp( - dt * 1.1 ) ); if ( ( next -= dt ) < 0 ) { next = rnd( 1.6, 4.2 ); const k = Math.floor( rnd( 0, 7 ) ); if ( here.d < 13 ) { audio.ding?.( 'wehen', NOTES[ k ] + ( k < 2 ? 12 : 0 ), this.aim, rnd( 0.1, 0.24 ), true ); strum.value = Math.max( strum.value, 0.25 ); } } } };
+		const NOTES = [ 43, 50, 55, 59, 62, 67, 71, 74, 79 ], U = NOTES.map( ( _, k ) => - 0.66 + k * 0.145 ), o = V3( 0, 0, 0 ), d = V3( 0, 0, 0 ), was = [ null, null, null ]; let held = 0;
+		const pluck = ( k, gain, wait = 0 ) => { audio.ding?.( 'saite', NOTES[ k ], _c.copy( s.at( U[ k ], 1.2 ) ), gain, true, wait ); strum.value = Math.min( 1, strum.value + 0.35 ); };
+		// u = Stelle quer zu den Saiten; jede Saite zwischen der letzten und der neuen Stelle klingt
+		const sweep = ( i, u, dt, near = true ) => { let n = 0; if ( near && was[ i ] !== null ) { const a = Math.min( u, was[ i ] ), b = Math.max( u, was[ i ] ), v = M.clamp( ( b - a ) / Math.max( dt, 0.004 ), 0.2, 2.4 ); U.forEach( ( x, k ) => { if ( x > a && x <= b ) { pluck( k, 0.16 + 0.13 * v, n ++ * 0.012 ); quests.hit( 'klang', 'harfe' ); } } ); } was[ i ] = near ? u : null; return n; };
+		const across = p => ( p.x - s.x ) * s.side.x + ( p.z - s.z ) * s.side.z;
+		return { here, s, aim: s.at( - 0.15, 1.25 ), go() { const back = Math.random() < 0.3; NOTES.forEach( ( _, k ) => pluck( k, rnd( 0.24, 0.32 ), ( back ? 8 - k : k ) * 0.055 ) ); held = - 0.5; quests.hit( 'klang', 'harfe' ); },
+			update( dt ) {
+				strum.value *= Math.exp( - dt * 1.5 ); if ( strum.value < 0.004 ) strum.value = 0;
+				if ( here.d > 3.5 ) { was.fill( null ); return; }
+				if ( inVR ) for ( let i = 0; i < 2; i ++ ) { // mit den Fingern darüberfahren
+					const h = inputs[ i ] && hands[ inputs[ i ].handedness ], t = h?.tip; if ( ! h?.seen ) { was[ i ] = null; continue; }
+					if ( sweep( i, across( t ), dt, Math.abs( ( t.x - s.x ) * s.face.x + ( t.z - s.z ) * s.face.z ) < 0.09 && t.y > s.y + 0.4 && t.y < s.y + 2.3 ) ) touch.buzz?.( i, 0.2, 18 );
+				}
+				held = keys.has( 'KeyE' ) && ! inVR ? held + dt : 0; // am Bildschirm: E halten und umsehen
+				let u = null; if ( held > 0 && api.ray?.( o, d ) ) { const k = _a.copy( s.at( 0, 1.2 ) ).sub( o ).dot( s.face ) / ( d.dot( s.face ) || 1e-6 ); if ( k > 0 && k < 4 ) u = across( _b.copy( o ).addScaledVector( d, k ) ); }
+				if ( u !== null ) sweep( 2, u, dt ); else was[ 2 ] = null;
+			} };
 	} )();
 
-	// ======================= Kunst an der Baumgrenze =======================
+	// ======================= Kunst, über den Weg verteilt =======================
 	const kunst = ( () => {
-		const [ x, z ] = WEG.at( 105.2, 3.1 ), y = terrainHeight( x, z ), here = site( x, z ), n = WEG.at( 0.996, 0.087 ), N = V3( n[ 0 ], 0, n[ 1 ] ), E = V3( N.z, 0, - N.x ), R = 1.12, C = V3( x, y + 1.96, z ), list = [], SEG = LOW ? 36 : 72, twigs = LOW ? 5 : 9;
+		// Weidentor: ein geflochtener Ring, durch den der Weg hindurchführt
+		const [ x, z ] = WEG.side( WEG.TOR, 0 ), [ x2, z2 ] = WEG.side( WEG.TOR, 1 ), y = terrainHeight( x, z ), here = site( x, z ), E = V3( x2 - x, 0, z2 - z ), N = V3( - E.z, 0, E.x ), R = 1.42, C = V3( x, y + 0.98, z ), list = [], SEG = LOW ? 36 : 72, twigs = LOW ? 5 : 10;
 		for ( let k = 0; k < twigs; k ++ ) { // Ring aus geflochtenen Weidenruten
 			const pts = [], ph = k / twigs * 6.2832, w = 3 + k % 3, off = 0.035 + 0.035 * ( k % 3 ); for ( let i = 0; i < SEG; i ++ ) { const a = i / SEG * 6.28318, tw = a * w * ( k % 2 ? 1 : - 1 ) + ph, r = R + Math.cos( tw ) * off + 0.015 * Math.sin( a * 5 + k ); pts.push( V3( 0, C.y + Math.sin( a ) * r, 0 ).add( _a.copy( C ).setY( 0 ) ).addScaledVector( E, Math.cos( a ) * r ).addScaledVector( N, Math.sin( tw ) * off ) ); }
 			list.push( wood( new THREE.TubeGeometry( new THREE.CatmullRomCurve3( pts, true ), SEG, 0.013 + 0.006 * ( k % 2 ), LOW ? 4 : 5, true ), 1, q( 0.75, 1.35 ) ) );
 		}
-		for ( const e of [ - 1, 1 ] ) { const a = V3( x, 0, z ).addScaledVector( E, e * 0.95 ); a.y = terrainHeight( a.x, a.z ); list.push( stick( a.clone().setY( a.y - 0.2 ), a.clone().addScaledVector( E, - e * 0.1 ).setY( C.y - 0.55 ), 0.045, 0.8 ) ); block( a.x, a.z, 0.28 ); }
+		for ( const e of [ - 1, 1 ] ) { const a = V3( x, 0, z ).addScaledVector( E, e * 1.45 ); a.y = terrainHeight( a.x, a.z ); list.push( stick( a.clone().setY( a.y - 0.25 ), a.clone().addScaledVector( E, - e * 0.02 ).setY( C.y + 0.35 ), 0.04, 0.8 ) ); block( a.x, a.z, 0.34 ); }
 		put( list, grauholz, here.group );
 		// Steinspirale: Kiesel von dunkel nach hell, in der Mitte ein weißer
-		const [ px, pz ] = WEG.at( 106.1, - 1.6 ), stones = [], count = LOW ? 60 : 110; let a = 0.9;
+		const [ px, pz ] = WEG.side( ...WEG.SPIRALE ), low = site( px, pz ), stones = [], count = LOW ? 60 : 110; let a = 0.9;
 		for ( let i = 0; i < count; i ++ ) {
 			const r = 0.14 + a * 0.083, k = 1 - i / count, size = 0.05 + 0.028 * ( 1 - k ) + q( - 0.008, 0.008 ), sx = px + Math.cos( a ) * r, sz = pz + Math.sin( a ) * r, g = new THREE.IcosahedronGeometry( size, LOW ? 1 : 2 ), p = g.attributes.position, f = q( 0, 9 );
 			for ( let j = 0; j < p.count; j ++ ) { const v = 1 + 0.13 * Math.sin( p.getX( j ) / size * 2.3 + f ) + 0.1 * Math.cos( p.getZ( j ) / size * 2.9 + f * 2 ); p.setXYZ( j, p.getX( j ) * v * 1.15, p.getY( j ) * 0.62, p.getZ( j ) * v ); } g.computeVertexNormals();
 			const t = 0.07 + 0.52 * k ** 1.3 + q( - 0.025, 0.025 ); stones.push( paint( g, t * 1.03, t, t * 0.94 ).rotateY( f ).translate( sx, terrainHeight( sx, sz ) + size * 0.3, sz ) ); a += ( size * 2.25 ) / r;
 		}
-		stones.push( paint( new THREE.IcosahedronGeometry( 0.1, LOW ? 1 : 3 ).scale( 1.1, 0.68, 1 ), 0.78, 0.76, 0.71 ).translate( px, terrainHeight( px, pz ) + 0.035, pz ) ); put( stones, stoff, here.group );
-		return { here, ring: C, normal: N, spirale: V3( px, terrainHeight( px, pz ), pz ) };
+		stones.push( paint( new THREE.IcosahedronGeometry( 0.1, LOW ? 1 : 3 ).scale( 1.1, 0.68, 1 ), 0.78, 0.76, 0.71 ).translate( px, terrainHeight( px, pz ) + 0.035, pz ) ); put( stones, stoff, low.group );
+		// Mobile: Treibholz an einer Schnur, Stock für Stock ein Stück weitergedreht; es wendet sich langsam im Wind
+		const s = stand( ...WEG.MOBILE ), hang = site( s.x, s.z ), turn = new THREE.Group(), sticks = [], n = LOW ? 13 : 21, top = 2.42;
+		const mast = new THREE.CatmullRomCurve3( [ foot( s, - 0.95 ), s.at( - 1.02, 0.9 ), s.at( - 0.92, 1.9 ), s.at( - 0.5, 2.62 ), s.at( 0.06, 2.78 ) ] );
+		put( [ wood( new THREE.TubeGeometry( mast, LOW ? 12 : 24, 0.05, LOW ? 6 : 8 ), 1, 0.85 ), stick( s.at( - 1, 1.55 ), s.at( - 1.35, 2.05, 0.15 ), 0.022, 0.8, 0.4 ) ], grauholz, hang.group );
+		for ( let k = 0; k < n; k ++ ) { const t = k / ( n - 1 ), l = 0.16 + 0.44 * Math.sin( Math.PI * Math.min( 1, t * 1.08 + 0.04 ) ) ** 0.8, a = k * 0.36, yy = - t * 1.72, c = V3( Math.cos( a ), 0, Math.sin( a ) ); sticks.push( stick( c.clone().multiplyScalar( - l ).setY( yy + q( - 0.02, 0.02 ) ), c.clone().multiplyScalar( l ).setY( yy + q( - 0.02, 0.02 ) ), 0.02 + 0.008 * Math.sin( Math.PI * t ), q( 0.95, 1.45 ), 0.72, LOW ? 5 : 7 ) ); }
+		sticks.push( stick( V3( 0, - 1.8, 0 ), V3( 0, 0.36, 0 ), 0.005, 0.5, 1, 4 ) ); put( sticks, grauholz, turn ); turn.position.copy( s.at( 0.06, top ) ); hang.group.add( turn ); block( s.at( - 0.95, 0 ).x, s.at( - 0.95, 0 ).z, 0.3 ); block( s.x, s.z, 0.45 );
+		let t = 0;
+		return { works: [ [ 'tor', here, C, 4 ], [ 'spirale', low, V3( px, terrainHeight( px, pz ), pz ), 4.5 ], [ 'mobile', hang, s.at( 0.06, 1.5 ), 5 ] ], normal: N, update( dt ) { if ( ! hang.near ) return; t += dt; turn.rotation.y += dt * ( 0.1 + 0.28 * U.windSpeed.value * ( 0.6 + 0.4 * Math.sin( t * 0.31 ) ) ); } };
 	} )();
 
 	let warmed = false;
 	function update( dt ) {
 		let any = false;
 		for ( const s of sites ) { s.d = Math.hypot( s.x - eye.x, s.z - eye.z ); s.near = place.now === 'lichtung' && s.d < s.reach; s.group.visible = s.near; any ||= s.near; }
+		if ( ! sites[ 0 ].near ) bahn.back();
 		if ( ! any ) { audio.roll?.( null, 0 ); return; }
 		if ( ! warmed ) warmed = audio.warm?.() ?? false;
 		if ( sites[ 0 ].near ) bahn.update( dt ); else audio.roll?.( null, 0 );
 		for ( const s of swings ) if ( s.site.near ) sway( s, dt );
-		if ( harfe.here.near ) harfe.update( dt );
+		if ( harfe.here.near ) harfe.update( dt ); kunst.update( dt );
 		if ( spiel.here.near ) { // der Wind schaukelt die Röhren, ab und zu klingt eine
 			const g = U.windSpeed.value; spiel.e *= Math.exp( - dt * 0.55 ); if ( spiel.e < 0.03 ) spiel.e = 0; spiel.sail.v += rnd( - 1, 1 ) * dt * 2.2 * g;
-			if ( ( spiel.next -= dt ) < 0 ) { const k = spiel.e; spiel.next = k ? rnd( 0.09, 0.3 ) / ( 0.25 + k ) : rnd( 1.2, 6 ) / Math.max( 0.3, g ); if ( spiel.here.d < 16 ) hit( spiel.mine[ Math.floor( Math.random() * 6 ) ], k ? 0.35 + 0.65 * k : rnd( 0.12, 0.32 ) ); }
+			if ( ( spiel.next -= dt ) < 0 ) { const k = spiel.e; spiel.next = k ? rnd( 0.09, 0.3 ) / ( 0.25 + k ) : rnd( 5, 14 ) / Math.max( 0.5, g ); if ( spiel.here.d < 10 ) hit( spiel.mine[ Math.floor( Math.random() * 6 ) ], k ? 0.35 + 0.65 * k : rnd( 0.12, 0.32 ) ); }
 		}
 		if ( inVR && ( holz.here.d < 4 || spiel.here.d < 4 || sites[ 0 ].d < 14 ) ) for ( let i = 0; i < 2; i ++ ) { // mit den Händen anschlagen
 			const h = inputs[ i ] && hands[ inputs[ i ].handedness ]; if ( ! h?.seen ) continue;
@@ -3232,10 +3301,303 @@ const klang = ( () => {
 			const b = bahn.balls.find( b => b.mode === 'top' && b.m.position.distanceTo( h.tip ) < 0.075 ); if ( b ) bahn.release();
 		}
 	}
-	const name = () => bahn.full() ? 'Kugel rollen lassen' : bahn.lift.on ? 'Die Kugeln kommen gleich' : 'Kugeln hochziehen', verb = () => bahn.full() ? 'loslassen' : 'am Seil ziehen';
-	const api = { update, audio, sites, bahn, spiel, holz, harfe, kunst, chimes, ray: null, spots: {
-		kugelOben: { get name() { return name(); }, get verb() { return verb(); }, aim: bahn.start, go: bahn.go }, kugelUnten: { get name() { return name(); }, get verb() { return verb(); }, aim: bahn.finish, go: bahn.go },
+	const viele = n => n > 1 ? `${ n } Kugeln` : 'Kugel';
+	const name = () => bahn.carried().length ? `${ viele( bahn.carried().length ) } in die Bahn legen` : bahn.full() ? 'Kugel rollen lassen' : bahn.lift.on ? 'Die Kugeln kommen gleich' : 'Kugeln hochziehen', verb = () => bahn.carried().length ? 'hineinlegen' : bahn.full() ? 'loslassen' : 'am Seil ziehen';
+	const api = { kit: { paint, stoff, stick, wood, holz: grauholz }, update, audio, sites, bahn, spiel, holz, harfe, kunst, chimes, ray: null, spots: {
+		kugelOben: { get name() { return name(); }, get verb() { return verb(); }, aim: bahn.start, go: bahn.go },
+		kugelUnten: { get name() { return bahn.ends() ? bahn.carried().length ? 'Noch eine Kugel aufheben' : 'Kugel aufheben und hinauftragen' : bahn.carried().length ? 'Die Kugeln oben in die Bahn legen' : name(); }, get verb() { return bahn.ends() ? 'aufheben' : bahn.carried().length ? 'weitertragen' : verb(); }, when: () => ! inVR || ! bahn.ends(), aim: bahn.finish, go: bahn.unten },
+		kugelZug: { name: 'Kugeln mit dem Eimer hochziehen', verb: 'am Seil ziehen', when: () => bahn.ends() > 0 && ! bahn.lift.on, aim: bahn.zug, go: bahn.haul },
 		windspiel: { name: 'Windspiel anstupsen', verb: 'anstupsen', wide: 0.5, aim: spiel.aim, go: () => spiel.go() }, klangholz: { name: 'Klangholz anschlagen', verb: 'anschlagen', wide: 1.05, aim: holz.aim, go: () => holz.go() }, windharfe: { name: 'Über die Saiten streichen', verb: 'streichen', wide: 0.8, aim: harfe.aim, go: () => harfe.go() } } };
+	return api;
+} )();
+
+// ---------------------------------------------------------------------------
+// Klettersteig: von der Felsstufe in der Gipfelwand hinauf zum Gipfel. Man hängt an zwei Karabinern am Stahlseil und kann nicht
+//   fallen; an jeder Halterung hängt man erst den einen, dann den anderen um. Die Wand ist ein eigenes, feines Netz vor dem Gelände.
+//   Alles läuft über einen Wert: s = Meter entlang der Route. PC: W/S, Handy: Daumenstick, VR: greifen und ziehen oder linker Stick.
+//   Koordinaten wie am Gipfel: u = talwärts, v = quer (beim Blick in die Wand nach rechts), y = Höhe über der Gipfelmitte
+// ---------------------------------------------------------------------------
+
+const steig = ( () => {
+	const M = THREE.MathUtils, S = M.smoothstep, L = M.lerp, { C, F, Q, at2, high, LEDGE } = gipfel, { noise } = distant, { paint, stoff, stick, wood } = klang.kit, rnd = ( a, b ) => a + Math.random() * ( b - a );
+	const group = new THREE.Group(); gipfel.group.add( group );
+	const V = ( u, v, y ) => { const [ x, z ] = at2( u, v ); return V3( x, C.y + y, z ); };
+
+	// --- Route ( v, y ): Klammern hinauf, Querung nach links, Klammern, schräg hinüber, Ausstieg
+	const turns = [ [ 6.4, - 25.95 ], [ 6.4, - 17.4 ], [ 0.5, - 16.3 ], [ 0.5, - 9 ], [ 1.9, - 7.8 ], [ 1.9, - 1.7 ] ], raw = [];
+	for ( let i = 1; i < turns.length; i ++ ) { const [ a, b ] = turns[ i - 1 ], [ c, d ] = turns[ i ], n = Math.round( Math.hypot( c - a, d - b ) / 0.1 ); for ( let k = i > 1 ? 1 : 0; k <= n; k ++ ) raw.push( [ L( a, c, k / n ), L( b, d, k / n ) ] ); }
+	const line = raw.map( ( _, i ) => { let a = 0, b = 0, n = 0; const w = Math.min( 5, i, raw.length - 1 - i ); for ( let k = i - w; k <= i + w; k ++, n ++ ) { a += raw[ k ][ 0 ]; b += raw[ k ][ 1 ]; } return [ a / n, b / n ]; } );
+	const off = ( v, y ) => { let d = 9; for ( let i = 0; i < line.length; i += 4 ) d = Math.min( d, Math.hypot( line[ i ][ 0 ] - v, line[ i ][ 1 ] - y ) ); return d; };
+
+	// --- Wand: äußerste Stelle des Geländes je Höhe, geglättet, davor ein Felsrelief mit Bändern
+	const V0 = - 9, V1 = 15, Y0 = - 27.2, Y1 = - 1.5, NV = LOW ? 44 : LITE ? 72 : 108, NY = LOW ? 48 : LITE ? 78 : 116, crest = [], rel = new Float32Array( ( NV + 1 ) * ( NY + 1 ) );
+	{
+		const edge = new Float32Array( rel.length ); const box = ( src, rv, ry, max ) => { const out = new Float32Array( src.length ); for ( let j = 0; j <= NY; j ++ ) for ( let i = 0; i <= NV; i ++ ) { let a = max ? - 99 : 0, n = 0; for ( let b = Math.max( 0, j - ry ); b <= Math.min( NY, j + ry ); b ++ ) for ( let c = Math.max( 0, i - rv ); c <= Math.min( NV, i + rv ); c ++, n ++ ) { const e = src[ b * ( NV + 1 ) + c ]; a = max ? Math.max( a, e ) : a + e; } out[ j * ( NV + 1 ) + i ] = max ? a : a / n; } return out; };
+		for ( let i = 0; i <= NV; i ++ ) {
+			const v = L( V0, V1, i / NV ), col = []; let top = - 99; // von außen nach innen: höchste Stelle bis hierher
+			for ( let u = 22; u >= - 4; u -= 0.2 ) { top = Math.max( top, high( ...at2( u, v ), false ) - C.y ); col.push( [ u, top ] ); }
+			crest[ i ] = top;
+			for ( let j = 0, k = 0; j <= NY; j ++ ) { const y = Math.min( L( Y0, Y1, j / NY ), top - 0.25 ); while ( k < col.length - 1 && col[ k ][ 1 ] < y ) k ++; edge[ j * ( NV + 1 ) + i ] = col[ k ][ 0 ]; }
+		}
+		const rv = Math.round( NV * 0.05 ), ry = Math.round( NY * 0.035 ), soft = box( box( edge, rv, ry, true ), rv + 1, ry + 1, false );
+		for ( let j = 0; j <= NY; j ++ ) for ( let i = 0; i <= NV; i ++ ) {
+			const v = L( V0, V1, i / NV ), y = L( Y0, Y1, j / NY ), calm = S( off( v, y ), 0.25, 1.5 ), yy = y + 1.1 * noise( v * 0.21 + 3, y * 0.11 ), band = yy / 2.1 - Math.floor( yy / 2.1 ), out = S( y, - 1.5, - 4 );
+			const rough = 0.5 * ( S( band, 0, 0.8 ) - S( band, 0.86, 1 ) - 0.3 ) + 0.62 * noise( v * 0.42, y * 0.3 + 7 ) + 0.5 * ( 0.35 - Math.abs( noise( v * 0.55 + y * 0.12 + 5, y * 0.16 ) ) ) - 0.5 * S( Math.abs( noise( v * 0.33 + 9, y * 0.07 + 2 ) ), 0.07, 0 ) + 0.3 * Math.abs( noise( v * 1.3, y * 0.8 ) ) + 0.09 * noise( v * 3.1, y * 2.6 );
+			rel[ j * ( NV + 1 ) + i ] = soft[ j * ( NV + 1 ) + i ] + 0.42 * out + 0.06 + Math.max( - 0.35, rough ) * L( 0.22, 1, calm ) * ( 0.3 + 0.7 * out );
+		}
+	}
+	const wall = ( v, y ) => { const a = M.clamp( ( v - V0 ) / ( V1 - V0 ) * NV, 0, NV - 0.001 ), b = M.clamp( ( y - Y0 ) / ( Y1 - Y0 ) * NY, 0, NY - 0.001 ), i = Math.floor( a ), j = Math.floor( b ), W = NV + 1, k = j * W + i; return L( L( rel[ k ], rel[ k + 1 ], a - i ), L( rel[ k + W ], rel[ k + W + 1 ], a - i ), b - j ); };
+	{
+		const P = [], A = [], T = [], I = [], W = NV + 1, rows = NY + 4;
+		for ( let j = 0; j <= rows; j ++ ) for ( let i = 0; i <= NV; i ++ ) {
+			const v = L( V0, V1, i / NV ), side = ( Math.max( 0, v - 8 + 0.9 * noise( j * 0.13, 3 ) ) / 5 ) ** 2 * 5 + ( Math.max( 0, - 1.9 - v + 0.9 * noise( j * 0.11, 8 ) ) / 5 ) ** 2 * 5, over = j - NY; let u, y;
+			if ( over <= 0 ) { y = Math.min( L( Y0, Y1, j / NY ), crest[ i ] - 0.25 ); u = rel[ j * W + i ] - side; }
+			else { u = rel[ NY * W + i ] - side - [ 0, 0.3, 0.75, 1.3, 2.2 ][ over ]; y = high( ...at2( u, v ), false ) - C.y + [ 0, 0.05, 0.03, - 0.01, - 0.3 ][ over ]; if ( over < 3 && crest[ i ] > Y1 + 0.6 ) y = Math.max( y, Y1 + 0.03 * over ); }
+			const p = V( u, v, y ); P.push( p.x, p.y, p.z ); T.push( v, - 2 - ( j > NY ? Y1 - Y0 + ( over * 0.55 ) : y - Y0 ) ); A.push( 0, 0, 0 );
+			if ( i < NV && j < rows ) { const k = j * W + i; I.push( k, k + W, k + 1, k + 1, k + W, k + W + 1 ); }
+		}
+		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( T, 2 ) ); g.setAttribute( 'aW', new THREE.Float32BufferAttribute( A, 3 ) ); g.setIndex( I ); g.computeVertexNormals();
+		const n = g.attributes.normal, w = g.attributes.aW; if ( n.getX( W * 20 + 20 ) * F.x + n.getZ( W * 20 + 20 ) * F.z < 0 ) { for ( let i = 0; i < I.length; i += 3 ) { const t = I[ i ]; I[ i ] = I[ i + 1 ]; I[ i + 1 ] = t; } g.setIndex( I ); g.computeVertexNormals(); }
+		for ( let i = 0; i < w.count; i ++ ) { const ny = g.attributes.normal.getY( i ), m = noise( P[ i * 3 ] * 0.9 + 4, P[ i * 3 + 1 ] * 0.7 + P[ i * 3 + 2 ] * 0.9 ); w.setX( i, S( ny + 0.22 * m, 0.55, 0.8 ) * 1.5 - 0.6 ); } // auf den Bändern wächst Gras
+		const m = new THREE.Mesh( g, gipfel.stoff ); m.castShadow = m.receiveShadow = true; m.renderOrder = 5; group.add( m );
+	}
+	gipfel.wall = wall;
+	{ // Felsstufe: oben Gras, ringsum bricht sie ab
+		const NU = LOW ? 24 : LITE ? 36 : 52, NW = LOW ? 32 : LITE ? 48 : 72, P = [], T = [], A = [], I = [], u0 = 11.4, u1 = LEDGE.u + LEDGE.hu * 1.75, hv = LEDGE.hv * 1.5;
+		for ( let j = 0; j <= NW; j ++ ) for ( let i = 0; i <= NU; i ++ ) {
+			const u = L( u0, u1, i / NU ), v = LEDGE.v + L( - hv, hv, j / NW ), a = ( u - LEDGE.u ) / LEDGE.hu, b = ( v - LEDGE.v ) / LEDGE.hv, s = ( Math.max( 0, a ) ** 4 + b ** 4 ) ** 0.25 + 0.13 * noise( u * 0.7 + 3, v * 0.7 ), d = Math.max( 0, s - 1 );
+			const y = LEDGE.y + 0.1 * noise( ...at2( u, v ).map( e => e * 0.8 ) ) - Math.min( 11, 30 * d ** 1.25 ) * ( 1 + 0.3 * noise( u * 1.9, v * 1.9 ) ) + 0.1 * noise( u * 2.3, v * 2.3 ) * Math.min( 1, d * 9 ), p = V( u, v, y );
+			P.push( p.x, p.y, p.z ); T.push( v, - 2 - ( u - u0 ) - ( LEDGE.y - y + 1 ) ); A.push( 0, 0, 0 );
+			if ( i < NU && j < NW ) { const k = j * ( NU + 1 ) + i; I.push( k, k + NU + 1, k + 1, k + 1, k + NU + 1, k + NU + 2 ); }
+		}
+		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( T, 2 ) ); g.setAttribute( 'aW', new THREE.Float32BufferAttribute( A, 3 ) ); g.setIndex( I ); g.computeVertexNormals();
+		const mid = ( NW >> 1 ) * ( NU + 1 ) + ( NU >> 1 ); if ( g.attributes.normal.getY( mid ) < 0 ) { for ( let i = 0; i < I.length; i += 3 ) { const t = I[ i ]; I[ i ] = I[ i + 1 ]; I[ i + 1 ] = t; } g.setIndex( I ); g.computeVertexNormals(); }
+		for ( let i = 0; i < P.length / 3; i ++ ) { const worn = Math.max( 0, 1 - Math.hypot( P[ i * 3 ] - V( 15.6, 6.4, 0 ).x, P[ i * 3 + 2 ] - V( 15.6, 6.4, 0 ).z ) / 1.9 ); g.attributes.aW.setXYZ( i, S( g.attributes.normal.getY( i ), 0.6, 0.85 ) * 1.5 - 0.6, 0, worn ); }
+		const m = new THREE.Mesh( g, gipfel.stoff ); m.castShadow = m.receiveShadow = true; m.renderOrder = 5; group.add( m );
+	}
+
+	// --- Linie der Füße: P( s ) = Standpunkt des Körpers, footAt = Tritt an der Wand
+	const way = line.map( ( [ v, y ] ) => ( { v, y, wall: wall( v, y ) } ) ), OUT = 0.6;
+	way.forEach( ( p, i ) => { let a = 0, n = 0; for ( let k = Math.max( 0, i - 7 ); k <= Math.min( way.length - 1, i + 7 ); k ++, n ++ ) a += Math.max( way[ k ].wall, k < way.length - 12 ? wall( way[ k ].v, Math.min( Y1, way[ k ].y + 1.4 ) ) - 0.1 : - 99 ); p.u = a / n + OUT; } );
+	{ const e = way.at( - 1 ), u0 = e.u, u1 = 8.1, n = 24; for ( let k = 1; k <= n; k ++ ) { const t = k / n, u = L( u0, u1, t ), g = high( ...at2( u1 + ( u - u1 ) * 0.8, e.v ), false ) - C.y; way.push( { v: e.v, y: L( e.y, Math.max( g, e.y ), S( t, 0, 0.5 ) ), u, wall: u - OUT, flat: true } ); } }
+	way[ 0 ].y = high( ...at2( way[ 0 ].u, way[ 0 ].v ) ) - C.y; for ( let k = 1; k < 4; k ++ ) way[ k ].y = Math.max( way[ k ].y, way[ 0 ].y );
+	way.forEach( ( p, i ) => { p.p = V( p.u, p.v, p.y ); p.s = i ? way[ i - 1 ].s + p.p.distanceTo( way[ i - 1 ].p ) : 0; } );
+	const END = way.at( - 1 ).s, idx = s => { let a = 0, b = way.length - 2; while ( a < b ) { const m = ( a + b + 1 ) >> 1; if ( way[ m ].s <= s ) a = m; else b = m - 1; } return a; };
+	const mix2 = ( s, fn ) => { s = M.clamp( s, 0, END ); const i = idx( s ), a = way[ i ], b = way[ i + 1 ]; return fn( a, b, ( s - a.s ) / Math.max( 1e-6, b.s - a.s ) ); };
+	const P = ( s, out ) => mix2( s, ( a, b, k ) => out.lerpVectors( a.p, b.p, k ) ), steep = s => mix2( s, ( a, b ) => Math.min( 1, Math.abs( b.y - a.y ) / Math.max( 1e-6, b.s - a.s ) ) );
+	const T = ( s, out ) => out.subVectors( P( s + 0.15, _b ), P( s - 0.15, _c ) ).normalize();
+	const _a = V3( 0, 0, 0 ), _b = V3( 0, 0, 0 ), _c = V3( 0, 0, 0 ), _d = V3( 0, 0, 0 );
+
+	// --- Eisen: Klammern, Halterungen, Stahlseil
+	const iron = [ 0.2, 0.19, 0.185, 0.85 ], steel = [ 0.46, 0.47, 0.48, 1 ], parts = [], bar = ( a, b, r, col = iron, n = LOW ? 4 : 6 ) => { const d = _d.subVectors( b, a ), l = d.length(); parts.push( paint( new THREE.CylinderGeometry( r, r, l, n, 1 ), ...col ).applyQuaternion( new THREE.Quaternion().setFromUnitVectors( V3( 0, 1, 0 ), d.normalize() ) ).translate( ( a.x + b.x ) / 2, ( a.y + b.y ) / 2, ( a.z + b.z ) / 2 ) ); };
+	const climbEnd = way[ line.length - 1 ].s, STEP = 0.3, treads = [];
+	for ( let s = STEP; s < climbEnd + 0.1; s += STEP ) {
+		const t = mix2( s, ( a, b, k ) => ( { v: L( a.v, b.v, k ), y: L( a.y, b.y, k ), up: Math.abs( b.y - a.y ) / ( b.s - a.s ) } ) ), w = t.up > 0.6 ? 0.18 : 0.13, u = Math.max( wall( t.v - w, t.y ), wall( t.v + w, t.y ), wall( t.v, t.y ) ) + 0.12;
+		for ( const e of [ - 1, 1 ] ) bar( V( wall( t.v + e * w, t.y ) - 0.1, t.v + e * w, t.y ), V( u, t.v + e * w, t.y ), 0.0095 );
+		bar( V( u, t.v - w - 0.005, t.y ), V( u, t.v + w + 0.005, t.y ), 0.0105 ); treads.push( { s, u, v: t.v, y: t.y } );
+	}
+	for ( let s = 1.5; s < climbEnd; s += 1.1 ) { const t = mix2( s, ( a, b, k ) => ( { v: L( a.v, b.v, k ), y: L( a.y, b.y, k ) + 1.72, up: Math.abs( b.y - a.y ) / ( b.s - a.s ) } ) ); if ( t.up > 0.6 || t.y > Y1 - 0.2 ) continue; const w = 0.11, u = Math.max( wall( t.v - w, t.y ), wall( t.v + w, t.y ) ) + 0.1; for ( const e of [ - 1, 1 ] ) bar( V( wall( t.v + e * w, t.y ) - 0.1, t.v + e * w, t.y ), V( u, t.v + e * w, t.y ), 0.0095 ); bar( V( u, t.v - w, t.y ), V( u, t.v + w, t.y ), 0.0105 ); }
+	// Seilverlauf: bei den Klammern rechts daneben, in der Querung in Brusthöhe; anchors = Halterungen
+	const SPAN = 4.35, N = Math.round( END / SPAN ), anchors = Array.from( { length: N + 1 }, ( _, i ) => i / N * END );
+	const ropeRaw = s => mix2( s, ( a, b, k ) => { const up = S( steep( s ), 0.25, 0.85 ), v = L( a.v, b.v, k ) + 0.44 * up, y = L( a.y, b.y, k ) + 1.18 + 0.36 * ( 1 - up ), end = S( s, climbEnd - 1.3, END ), f = Math.min( y, Y1 ); return { v, y: L( y > Y1 - 0.15 && s < climbEnd ? Y1 - 0.15 : y, L( a.y, b.y, k ) + 0.6, end ), u: y > Y1 ? L( wall( v, Y1 ), L( a.u, b.u, k ) - 0.15, S( y, Y1, 0.4 ) ) : wall( v, f ) }; } );
+	const pins = anchors.map( s => { const r = ropeRaw( s ); return V( r.u + 0.15, r.v, r.y ); } ), cable = ( s, out ) => { const k = M.clamp( s / END * N, 0, N ), i = Math.min( N - 1, Math.floor( k ) ), t = k - i, r = ropeRaw( s ); if ( i === N - 1 ) { out.lerpVectors( pins[ i ], pins[ N ], t ); out.y += 0.16 * Math.sin( Math.PI * t ); return out; } out.copy( V( r.u + 0.15, r.v, r.y ) ); out.y -= 0.05 * 4 * t * ( 1 - t ); return out; };
+	pins.forEach( ( p, i ) => { const r = ropeRaw( anchors[ i ] ), last = i === N; bar( last ? p.clone().setY( p.y - 1 ) : V( r.u - 0.15, r.v, r.y - 0.03 ), p.clone(), last ? 0.02 : 0.013, iron, 7 ); parts.push( paint( new THREE.TorusGeometry( 0.026, 0.008, 5, LOW ? 8 : 12 ), ...iron ).rotateX( Math.PI / 2 ).translate( p.x, p.y, p.z ) ); } );
+	{ const pts = [], n = Math.round( END / 0.3 ); for ( let i = 0; i <= n; i ++ ) pts.push( cable( i / n * END, V3( 0, 0, 0 ) ) ); for ( let r = 0; r < 2; r ++ ) for ( let i = 1; i < n; i ++ ) pts[ i ].lerp( _a.copy( pts[ i - 1 ] ).add( pts[ i + 1 ] ).multiplyScalar( 0.5 ), 0.5 ); parts.push( paint( new THREE.TubeGeometry( new THREE.CatmullRomCurve3( pts ), n * ( LOW ? 1 : 2 ), 0.0075, LOW ? 4 : 6 ), ...steel ) ); }
+
+	// --- Zwei Karabiner mit Bandschlingen zum Gurt
+	const RED = [ 0.62, 0.07, 0.04, 0.35 ], BLUE = [ 0.05, 0.2, 0.5, 0.35 ], ROPE = 10;
+	const clips = [ RED, BLUE ].map( ( col, i ) => {
+		const pts = [ [ 0, 0.058 ], [ 0.022, 0.05 ], [ 0.03, 0.025 ], [ 0.026, - 0.025 ], [ 0.015, - 0.05 ], [ - 0.004, - 0.056 ], [ - 0.019, - 0.042 ], [ - 0.022, 0.02 ], [ - 0.018, 0.048 ] ].map( ( [ x, y ] ) => V3( x, y - 0.05, 0 ) ), list = [ paint( new THREE.TubeGeometry( new THREE.CatmullRomCurve3( pts, true ), LOW ? 18 : 36, 0.0058, 6, true ), ...col ), paint( new THREE.CylinderGeometry( 0.0078, 0.0078, 0.034, 8 ).translate( - 0.0215, - 0.06, 0 ), 0.5, 0.5, 0.5, 1 ) ];
+		const m = new THREE.Mesh( mergeGeometries( list ), stoff ); m.castShadow = true; m.frustumCulled = false; group.add( m );
+		const g = new THREE.BufferGeometry(), R = 5, n = ( ROPE + 1 ) * R, pos = new THREE.BufferAttribute( new Float32Array( n * 3 ), 3 ), nor = new THREE.BufferAttribute( new Float32Array( n * 3 ), 3 ), I = []; pos.usage = nor.usage = THREE.DynamicDrawUsage;
+		for ( let a = 0; a < ROPE; a ++ ) for ( let b = 0; b < R; b ++ ) { const c = a * R + b, d = a * R + ( b + 1 ) % R; I.push( c, d, c + R, d, d + R, c + R ); } g.setAttribute( 'position', pos ); g.setAttribute( 'normal', nor ); g.setIndex( I ); paint( g, col[ 0 ] * 0.9, col[ 1 ] * 0.9, col[ 2 ] * 0.9, 0 );
+		const sling = new THREE.Mesh( g, stoff ); sling.frustumCulled = false; sling.castShadow = true; group.add( sling );
+		return { m, sling, pos, nor, seg: 0, at: V3( 0, 0, 0 ), from: V3( 0, 0, 0 ), t: 1, hand: - 1, R };
+	} );
+	{ const m = new THREE.Mesh( mergeGeometries( parts.map( g => { const o = g.index ? g.toNonIndexed() : g; for ( const k of Object.keys( o.attributes ) ) if ( ! [ 'position', 'normal', 'aC', 'aS' ].includes( k ) ) o.deleteAttribute( k ); return o; } ) ), stoff ); m.castShadow = ! LITE; m.receiveShadow = true; group.add( m ); }
+
+	// --- Wegweiser und Einstieg: unten auf der Stufe und an der Baumgrenze
+	{ const [ x, z ] = at2( LEDGE.u + 0.9, LEDGE.v + 2.6 ); waldpfad.sign( x, z, high( x, z ), [ [ 4, Q.x * 0.9 + F.x * 0.3, Q.z * 0.9 + F.z * 0.3 ] ], group ); }
+	const entry = ( () => { // Felsen an der Baumgrenze mit den ersten Klammern
+		const [ x, z ] = WEG.at( ...WEG.FELS ), [ ex, ez ] = WEG.at( ...WEG.EINSTIEG ), y0 = terrainHeight( x, z ) - 0.5, turn = Math.atan2( ex - x, ez - z ), H = 6.4, NA = LOW ? 26 : LITE ? 40 : 60, NH = LOW ? 16 : LITE ? 24 : 36, P = [], A = [], T = [], I = [];
+		const rad = ( a, h ) => { const t = h / H, yy = h + 0.5 * noise( Math.cos( a ) * 1.3 + 7, Math.sin( a ) * 1.3 ), band = yy / 1.5 - Math.floor( yy / 1.5 ), calm = S( Math.abs( Math.atan2( Math.sin( a - turn ), Math.cos( a - turn ) ) ), 0.12, 0.6 ); return ( 2.5 * ( 1 - 0.3 * t ) * Math.sqrt( Math.max( 0, 1 - Math.max( 0, ( t - 0.72 ) / 0.28 ) ** 2.4 ) ) + ( 0.3 * ( S( band, 0, 0.75 ) - S( band, 0.82, 1 ) ) + 0.75 * noise( Math.cos( a ) * 1.1 + 3, Math.sin( a ) * 1.1 + h * 0.16 ) + 0.28 * noise( Math.cos( a ) * 3.4, Math.sin( a ) * 3.4 + h * 0.7 ) ) * L( 0.35, 1, calm ) * ( 1 - t * t * 0.75 ) ); };
+		for ( let j = 0; j <= NH; j ++ ) for ( let i = 0; i <= NA; i ++ ) { const a = i / NA * Math.PI * 2, h = j / NH * H, r = j === NH ? 0 : rad( a, h ); P.push( x + Math.sin( a ) * r, y0 + h + ( j > NH * 0.8 ? 0.25 * noise( Math.sin( a ) * 2, Math.cos( a ) * 2 ) * ( r > 0 ? 1 : 0 ) : 0 ), z + Math.cos( a ) * r ); T.push( a * 2.4, - 2 - h ); A.push( 0, 0, 0 ); if ( i < NA && j < NH ) { const k = j * ( NA + 1 ) + i; I.push( k, k + 1, k + NA + 1, k + 1, k + NA + 2, k + NA + 1 ); } }
+		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( T, 2 ) ); g.setAttribute( 'aW', new THREE.Float32BufferAttribute( A, 3 ) ); g.setIndex( I ); g.computeVertexNormals();
+		for ( let j = 0; j <= NH; j ++ ) { const n = g.attributes.normal, a = j * ( NA + 1 ), b = a + NA; _a.set( n.getX( a ) + n.getX( b ), n.getY( a ) + n.getY( b ), n.getZ( a ) + n.getZ( b ) ).normalize(); n.setXYZ( a, _a.x, _a.y, _a.z ); n.setXYZ( b, _a.x, _a.y, _a.z ); }
+		for ( let i = 0; i < A.length / 3; i ++ ) g.attributes.aW.setX( i, S( g.attributes.normal.getY( i ), 0.6, 0.85 ) * 1.5 - 0.6 );
+		const m = new THREE.Mesh( g, gipfel.stoff ); m.castShadow = m.receiveShadow = true; scene.add( m ); obstacles.push( { ax: x, az: z, bx: x, bz: z, r: 2.95 } );
+		parts.length = 0; const dx = Math.sin( turn ), dz = Math.cos( turn ), pt = ( h, side, o ) => { const a = turn + side / 2.4, r = rad( a, h ) + o; return V3( x + Math.sin( a ) * r, y0 + h, z + Math.cos( a ) * r ); };
+		for ( let h = 0.95; h < 4.7; h += 0.31 ) { const a = pt( h, - 0.18, 0.13 ), b = pt( h, 0.18, 0.13 ); bar( pt( h, - 0.18, - 0.1 ), a, 0.0095 ); bar( pt( h, 0.18, - 0.1 ), b, 0.0095 ); bar( a, b, 0.0105 ); }
+		const rope = []; for ( let h = 1.3; h < 5; h += 0.4 ) rope.push( pt( h, 0.46, 0.14 ) ); for ( const i of [ 0, 4, 8 ] ) { bar( pt( 1.3 + i * 0.4, 0.46, - 0.12 ), rope[ i ].clone(), 0.013, iron, 7 ); } parts.push( paint( new THREE.TubeGeometry( new THREE.CatmullRomCurve3( rope ), 20, 0.0075, 5 ), ...steel ) );
+		const e = new THREE.Mesh( mergeGeometries( parts.map( g => { const o = g.index ? g.toNonIndexed() : g; for ( const k of Object.keys( o.attributes ) ) if ( ! [ 'position', 'normal', 'aC', 'aS' ].includes( k ) ) o.deleteAttribute( k ); return o; } ) ), stoff ); e.castShadow = true; scene.add( e );
+		for ( const o of [ m, e ] ) { o.geometry.computeBoundingSphere(); waldpfad.parts.push( o ); } // verschwindet mit dem Wegrand, wenn man weit weg ist
+		const sx = ex + dz * 1.5 - dx * 0.5, sz = ez - dx * 1.5 - dz * 0.5; waldpfad.sign( sx, sz, terrainHeight( sx, sz ), [ [ 5, - dx * 0.55 - dz * 0.83, - dz * 0.55 + dx * 0.83 ] ], scene ); obstacles.push( { ax: sx, az: sz, bx: sx, bz: sz, r: 0.4 } );
+		return pt( 1.75, 0, 0.15 );
+	} )();
+
+	// ======================= Klettern =======================
+	const face = Math.atan2( F.x, F.z ), audio = { ding: ( ...a ) => klang.audio.ding?.( ...a ), surren: null }; // face = Blick in die Wand
+	const api = { audio, on: false, s: 0, eye: V3( 0, 0, 0 ), here: V3( 0, 0, 0 ), END, N, anchors, pins, clips, way, treads, entry, face, dir: 1, wait: - 1 };
+	let drift = 0, over = 0, speed = 0, tap = 0, was = 0, sway = 0;
+	const grips = [ 0, 1 ].map( () => ( { shut: false, on: false, clip: - 1, last: V3( 0, 0, 0 ) } ) );
+	const range = () => { const a = Math.max( ...clips.map( c => c.seg ) ), b = Math.min( ...clips.map( c => c.seg ) ); return [ a === 0 ? 0 : anchors[ a ] - 0.14, b === N - 1 ? END : anchors[ b + 1 ] + 0.14 ]; };
+	// welcher Karabiner als Nächstes umgehängt werden muss, um weiterzukommen (–1 = keiner)
+	const pending = () => { if ( api.mode === 'seil' ) return - 1; const [ lo, hi ] = range(); if ( api.dir > 0 && api.s > hi - 0.06 && hi < END ) return clips[ 0 ].seg <= clips[ 1 ].seg ? 0 : 1; if ( api.dir < 0 && api.s < lo + 0.06 && lo > 0 ) return clips[ 0 ].seg >= clips[ 1 ].seg ? 0 : 1; return - 1; };
+	function hook( i = pending() ) { // umhängen: aufschnappen, hinüber, zuschnappen
+		if ( i < 0 || ! api.on ) return false;
+		const c = clips[ i ]; c.from.copy( c.at ); c.seg += api.dir; c.t = 0; c.hand = - 1; audio.ding( 'haken', 0, c.at, 0.3 ); setTimeout( () => { if ( api.on ) audio.ding( 'haken', 1, c.at, 0.42 ); }, 380 ); return true;
+	}
+	function place2() { P( api.s, api.here ); api.eye.copy( api.here ).setY( api.here.y + EYE ); }
+	function begin( fromTop ) {
+		if ( api.on || transition.t >= 0 ) return;
+		api.mode = 'steig'; api.s = fromTop ? END : 0; api.dir = fromTop ? - 1 : 1; speed = drift = over = 0; api.started = fromTop ? 'oben' : 'fuss'; place2();
+		for ( const c of clips ) { c.seg = fromTop ? N - 1 : 0; c.t = 1; c.hand = - 1; c.at.copy( pins[ fromTop ? N : 0 ] ); }
+		for ( const g of grips ) { g.on = false; g.clip = - 1; }
+		for ( const v of [ 0, 1, 2 ] ) sfx( 'haken', v );
+		runGlide( [ from => { api.on = true; for ( const k of [ 0, 1 ] ) setTimeout( () => audio.ding( 'haken', 1, clips[ k ].at, 0.4 ), 700 + k * 420 ); const to = api.here.clone().setY( api.here.y + eyeHeight() ); glide.floor = api.here.y; return { dur: 1.5, path: bow( from, from.clone().lerp( to, 0.5 ), to ), yaw: face, pitch: fromTop ? - 0.5 : 0.12 }; } ] );
+		if ( inVR ) { labelHint = true; showVRLabel( usingHands() ? 'Festhalten und hochziehen\nan jeder Halterung beide Karabiner umhängen' : 'Griff halten und hochziehen\noder linker Stick · Karabiner an jeder Halterung umhängen', 9 ); }
+	}
+	function finish() { // oben oder unten angekommen
+		const top = api.s > END / 2; api.on = false; gipfel.zone = top ? 'oben' : 'fuss'; audio.ding( 'haken', 0, clips[ 0 ].at, 0.35 ); setTimeout( () => audio.ding( 'haken', 0, clips[ 1 ].at, 0.3 ), 260 );
+		player.pos.set( api.here.x, 0, api.here.z ); player.y = walkHeight( api.here.x, api.here.z ); player.vel.set( 0, 0, 0 ); player.vy = 0; player.onGround = true;
+		if ( top && api.started === 'fuss' ) quests.hit( 'aufstieg' );
+	}
+	function stop() { api.on = false; zip.car.visible = false; audio.surren?.( 0 ); for ( const g of grips ) { g.on = false; g.clip = - 1; } }
+	function go( want, pull, dt ) { // want = –1 … 1 Tempo, pull = Meter aus eigener Kraft ( VR )
+		speed += ( want * 0.85 - speed ) * Math.min( 1, dt * 7 ); let ds = speed * dt + pull;
+		drift = M.clamp( drift + ds, - 0.07, 0.07 ); if ( Math.abs( drift ) > 0.05 ) api.dir = Math.sign( drift ); // kleines Zittern der Hand dreht die Richtung nicht um
+		const [ lo, hi ] = range(), s = M.clamp( api.s + ds, lo, hi ), end = api.s >= END - 1e-3 ? 1 : api.s <= 1e-3 ? - 1 : 0; over = end && ds * end > 0 ? over + Math.abs( ds ) : end && Math.abs( ds ) < 0.002 ? over : 0; if ( s !== api.s + ds ) speed = 0; ds = s - api.s; api.s = s;
+		tap += Math.abs( ds ); if ( tap > STEP ) { tap -= STEP; audio.ding( 'haken', 2, api.here, rnd( 0.07, 0.13 ) ); sway = - Math.sign( sway || 1 ); }
+		place2(); api.wait = pending();
+		if ( end && ( want * end > 0.3 && api.dir === end || over > 0.25 ) ) finish();
+	}
+	// Am PC und Handy: vor = weiter hinauf, zurück = hinunter; in der Querung zählt auch links und rechts
+	function desk( f, r, dt ) {
+		if ( glide.on ) return;
+		if ( api.mode === 'seil' ) { zip.go( f, dt ); player.pos.set( api.here.x, 0, api.here.z ); player.y = api.here.y; return; }
+		T( api.s, _a ); const across = _a.dot( Q ) * ( Math.cos( player.yaw - face ) > - 0.2 ? 1 : - 1 );
+		go( M.clamp( f + ( Math.abs( across ) > 0.3 ? r * Math.sign( across ) : 0 ), - 1, 1 ), 0, dt );
+		player.pos.set( api.here.x, 0, api.here.z ); player.y = api.here.y; player.vel.set( 0, 0, 0 ); player.vy = 0; player.onGround = true;
+	}
+	// VR: Hand schließt sich an der Wand = Griff; der Körper bewegt sich entgegengesetzt zur Hand, aber immer entlang der Route
+	const palm = ( h, out ) => out.copy( h.bones[ 'middle-finger-phalanx-proximal' ].position ), world = V3( 0, 0, 0 ), before = V3( 0, 0, 0 );
+	const near = p => { const x = p.x - C.x, z = p.z - C.z, v = x * Q.x + z * Q.z, y = Math.min( p.y - C.y, Y1 ); return x * F.x + z * F.z - wall( v, y ) < 0.9; }; // großzügig: die Hand muss nur vor der Brust zugreifen
+	function grab( i ) { // true = die Hand hat etwas zu fassen
+		const h = inputs[ i ] && hands[ inputs[ i ].handedness ], g = grips[ i ]; if ( ! api.on || api.mode === 'seil' || ! h?.seen || g.on || g.clip >= 0 ) return g.on || g.clip >= 0;
+		palm( h, g.last ); world.copy( g.last ).applyMatrix4( rig.matrixWorld );
+		const k = pending();
+		if ( k >= 0 && clips[ k ].hand < 0 && clips[ k ].t >= 1 ) {
+			if ( clips[ k ].at.distanceTo( world ) < 0.2 ) { g.clip = k; g.shut = true; clips[ k ].hand = i; audio.ding( 'haken', 0, world, 0.3 ); touch.buzz?.( i, 0.4, 30 ); return true; }
+			if ( pointer( i, _a, _b ) && _c.copy( pins[ pin() ] ).sub( _a ).cross( _b ).length() < 0.22 && world.distanceTo( pins[ pin() ] ) > 0.3 ) { hook( k ); return true; }
+		}
+		if ( ! near( world ) ) return false;
+		g.on = g.shut = true; touch.buzz?.( i, 0.35, 25 ); audio.ding( 'haken', 2, world, 0.12 ); return true;
+	}
+	const pin = () => { let b = 0, e = 1e9; anchors.forEach( ( a, i ) => { if ( Math.abs( a - api.s ) < e ) { e = Math.abs( a - api.s ); b = i; } } ); return b; };
+	function drop( i ) {
+		const g = grips[ i ]; g.on = false; if ( g.clip < 0 ) return;
+		const c = clips[ g.clip ], k = g.clip; g.clip = - 1; c.hand = - 1; T( anchors[ pin() ], _a );
+		if ( _d.copy( c.at ).sub( pins[ pin() ] ).dot( _a ) * api.dir > - 0.02 && k === pending() ) { hook( k ); } else { c.from.copy( c.at ); c.t = 0; } // daneben: rutscht zurück ans alte Seilstück
+	}
+	function vr( move, dt ) {
+		if ( api.mode === 'seil' ) { if ( glide.on ) return; before.copy( api.here ); zip.go( - dead( move[ 1 ] ), dt ); rig.position.add( _a.subVectors( api.here, before ) ); rig.updateMatrixWorld(); return; }
+		if ( transition.t >= 0 ) return;
+		let pull = 0, n = 0;
+		for ( let i = 0; i < 2; i ++ ) {
+			const src = inputs[ i ], h = src && hands[ src.handedness ], g = grips[ i ]; if ( ! h?.seen ) { drop( i ); g.shut = false; continue; }
+			const b = src.gamepad?.buttons, shut = src.hand ? ( g.shut ? h.pinch < 0.038 || h.fist < 1.5 : h.pinch < 0.02 || h.fist < 1.28 ) : Math.max( b?.[ 0 ]?.value || 0, b?.[ 1 ]?.value || 0 ) > ( g.shut ? 0.3 : 0.55 );
+			if ( shut && ! g.shut && ! knobs[ i ].on ) grab( i ); if ( ! shut && g.shut ) drop( i ); g.shut = shut;
+			if ( g.on ) { T( api.s, _d ); _d.y = Math.max( _d.y, 0.55 ); palm( h, _a ); _b.subVectors( _a, g.last ).applyQuaternion( rig.quaternion ); g.last.copy( _a ); pull -= _b.dot( _d ); n ++; } // erst T: es benutzt _b und _c selbst; auch in den Querungen zieht man sich nach unten weiter
+			if ( g.clip >= 0 ) { palm( h, _a ); clips[ g.clip ].at.copy( _a ).applyMatrix4( rig.matrixWorld ); }
+		}
+		before.copy( api.here ); const stick2 = dead( move[ 1 ] ) ? - move[ 1 ] : 0;
+		go( M.clamp( stick2, - 1, 1 ), n ? M.clamp( pull / n * 1.2, - 0.12, 0.12 ) : 0, dt );
+		rig.position.add( _a.subVectors( api.here, before ) ); rig.updateMatrixWorld();
+	}
+	function update( dt ) { // Karabiner und Schlingen; nur am Gipfel
+		const show = api.on && api.mode === 'steig'; for ( const c of clips ) c.m.visible = c.sling.visible = show; if ( ! show ) return;
+		const eye = U.eye.value, gurt = _d.copy( api.here ).setY( Math.min( eye.y - 0.72, api.here.y + 1.05 ) ).addScaledVector( F, - 0.14 ).clone();
+		clips.forEach( ( c, i ) => {
+			const goal = cable( M.clamp( api.s + 0.1 + i * 0.11, anchors[ c.seg ] + 0.07, anchors[ c.seg + 1 ] - 0.07 ), _a );
+			if ( c.hand < 0 ) { if ( c.t < 1 ) { c.t = Math.min( 1, c.t + dt / 0.42 ); const e = S( c.t, 0, 1 ); c.at.lerpVectors( c.from, goal, e ).addScaledVector( F, 0.13 * Math.sin( Math.PI * e ) ); } else c.at.copy( goal ); }
+			c.m.position.copy( c.at ); c.m.rotation.set( 0, face + Math.PI / 2 + ( i ? 0.5 : - 0.4 ), 0 );
+			const a = _b.copy( c.at ).setY( c.at.y - 0.105 ), sag = Math.max( 0.04, 0.95 - a.distanceTo( gurt ) ) * 0.55, mid = _c.copy( a ).add( gurt ).multiplyScalar( 0.5 ); mid.y -= sag; mid.addScaledVector( Q, i ? 0.07 : - 0.05 ).addScaledVector( F, 0.06 );
+			const { pos, nor, R } = c; for ( let k = 0; k <= ROPE; k ++ ) { const t = k / ROPE, x = a.x * ( 1 - t ) ** 2 + 2 * mid.x * t * ( 1 - t ) + gurt.x * t * t, y = a.y * ( 1 - t ) ** 2 + 2 * mid.y * t * ( 1 - t ) + gurt.y * t * t, z = a.z * ( 1 - t ) ** 2 + 2 * mid.z * t * ( 1 - t ) + gurt.z * t * t, r = k > 7 ? 0.011 : 0.0075; for ( let b = 0; b < R; b ++ ) { const w = b / R * 6.2832, cx = Math.cos( w ), sn = Math.sin( w ), nx = Q.x * cx + F.x * sn * 0.7, ny = sn * 0.7, nz = Q.z * cx + F.z * sn * 0.7; pos.setXYZ( k * R + b, x + nx * r, y + ny * r, z + nz * r ); nor.setXYZ( k * R + b, nx, ny, nz ); } }
+			pos.needsUpdate = nor.needsUpdate = true;
+		} );
+	}
+	// Füße für den eigenen Körper: abwechselnd von Klammer zu Klammer
+	function footAt( side, out ) {
+		const k = api.s / STEP / 2 + ( side > 0 ? 0.5 : 0 ), i = Math.floor( k ), e = S( k - i, 0.55, 1 ), s0 = ( i * 2 - ( side > 0 ? 1 : 0 ) ) * STEP, at = ( s, o ) => { const t = treads[ Math.round( s / STEP ) - 1 ]; if ( ! t || s > climbEnd - 0.1 ) return P( s, o ).addScaledVector( Q, side * 0.11 ); return o.copy( V( t.u + 0.05, t.v + side * 0.1, t.y + 0.01 ) ); };
+		at( s0, out ); if ( e > 0 ) { at( s0 + STEP * 2, _a ); out.lerp( _a, e ).addScaledVector( F, 0.09 * Math.sin( Math.PI * e ) ); } return out;
+	}
+	// ======================= Seilrutsche: vom Gipfel über den Wald bis ans hintere Ende der Lichtung =======================
+	//   Läuft über denselben Schalter ( on ), mode = 'seil'. Unterwegs wird einmal kurz abgeblendet und vom Gipfel zur Lichtung gewechselt
+	const zip = ( () => {
+		const HIGH = 3.05, SAG = 14, [ ax, az ] = at2( 8.5, - 4.9 ), LAND = [ 5.3, - 6.9 ], a = V3( ax, high( ax, az ) + HIGH, az ), b = V3( LAND[ 0 ], terrainHeight( ...LAND ) + HIGH, LAND[ 1 ] ), flat = Math.hypot( b.x - a.x, b.z - a.z ), dir = V3( ( b.x - a.x ) / flat, 0, ( b.z - a.z ) / flat ), side = V3( dir.z, 0, - dir.x );
+		const at = ( k, out ) => { out.lerpVectors( a, b, k ); out.y -= 4 * SAG * k * ( 1 - k ); return out; };
+		// Seil: so dünn wie echt, in der Ferne aber nie schmaler als ein halber Bildpunkt, sonst flimmert es
+		const pts = []; for ( let i = 0; i <= 90; i ++ ) pts.push( at( ( i / 90 ) ** 1.15, V3( 0, 0, 0 ) ) );
+		const cord = new THREE.BufferGeometry(), R = 5, Pp = [], Nn = [], Ii = []; pts.forEach( ( p, i ) => { for ( let r = 0; r < R; r ++ ) { const w = r / R * 6.2832; Pp.push( p.x, p.y, p.z ); Nn.push( side.x * Math.cos( w ), Math.sin( w ), side.z * Math.cos( w ) ); if ( i < 90 ) { const c = i * R + r, d = i * R + ( r + 1 ) % R; Ii.push( c, d, c + R, d, d + R, c + R ); } } } );
+		cord.setAttribute( 'position', new THREE.Float32BufferAttribute( Pp, 3 ) ); cord.setAttribute( 'normal', new THREE.Float32BufferAttribute( Nn, 3 ) ); cord.setIndex( Ii );
+		const mat = new THREE.MeshStandardNodeMaterial( { color: 0x2e3032, roughness: 0.5, metalness: 0.4, side: THREE.DoubleSide } ); mat.positionNode = positionGeometry.add( normalGeometry.mul( positionGeometry.sub( cameraPosition ).length().mul( 0.0006 ).max( 0.0085 ) ) );
+		for ( const parent of [ group, scene ] ) { const m = new THREE.Mesh( cord, mat ); m.frustumCulled = false; parent.add( m ); }
+		// Gestelle aus Rundholz an beiden Enden, das Seil läuft über den Querbalken zu einem Bodenanker
+		const frame = ( p, parent, out, ground ) => {
+			const list = [], y0 = p.y - HIGH, e = s => [ p.x + side.x * s, p.z + side.z * s ], foot = ( s, o ) => { const x = p.x + side.x * s + dir.x * o, z = p.z + side.z * s + dir.z * o; return V3( x, ground( x, z ) - 0.35, z ); };
+			for ( const s of [ - 1, 1 ] ) { const [ x, z ] = e( s * 0.82 ); list.push( stick( foot( s * 1.05, 0 ), V3( x, p.y + 0.14, z ), 0.085 ) ); list.push( stick( foot( s * 1.05, out * 1.7 ), V3( x, p.y - 0.35, z ), 0.06 ) ); }
+			{ const [ x, z ] = e( - 1.1 ), [ x2, z2 ] = e( 1.1 ); list.push( stick( V3( x, p.y - 0.06, z ), V3( x2, p.y - 0.06, z2 ), 0.075, 0.9, 1 ) ); }
+			const end = foot( 0, out * 3.4 ); end.y += 0.38; parts.length = 0; bar( p.clone(), end, 0.0085, steel, 5 ); bar( end.clone().setY( end.y - 0.5 ), end.clone().setY( end.y + 0.12 ), 0.022, iron, 6 );
+			const tidy = l => mergeGeometries( l.map( g => { const o = g.index ? g.toNonIndexed() : g; for ( const k of Object.keys( o.attributes ) ) if ( ! [ 'position', 'normal', 'aC', 'aS' ].includes( k ) ) o.deleteAttribute( k ); return o; } ) );
+			for ( const m of [ new THREE.Mesh( mergeGeometries( list ), klang.kit.holz ), new THREE.Mesh( tidy( parts ), stoff ) ] ) { m.castShadow = m.receiveShadow = true; parent.add( m ); }
+			return [ - 1, 1 ].map( s => foot( s * 1.05, 0 ) );
+		};
+		for ( const f of frame( a, group, - 1, ( x, z ) => high( x, z ) ) ) gipfel.blocks.push( [ f.x, f.z, 0.4 ] );
+		for ( const f of frame( b, scene, 1, terrainHeight ) ) obstacles.push( { ax: f.x, az: f.z, bx: f.x, bz: f.z, r: 0.25 } );
+		// Laufrolle mit Haltebügel und Sitzgurt
+		const car = new THREE.Group(); car.visible = false; car.userData.everywhere = true; scene.add( car );
+		{
+			parts.length = 0; const p = ( x, y, z ) => V3( x, y, z ), web = [ 0.045, 0.05, 0.055, 0.1 ]; // z = Fahrtrichtung
+			for ( const z of [ - 0.09, 0.09 ] ) parts.push( paint( new THREE.CylinderGeometry( 0.038, 0.038, 0.02, 14 ).rotateZ( Math.PI / 2 ).translate( 0, 0.04, z ), ...steel ) );
+			for ( const x of [ - 0.018, 0.018 ] ) parts.push( paint( new THREE.BoxGeometry( 0.006, 0.13, 0.27 ).translate( x, 0.005, 0 ), ...RED ) );
+			for ( const x of [ - 1, 1 ] ) { bar( p( 0, - 0.05, 0 ), p( x * 0.3, - 0.85, 0.06 ), 0.0055, web, 6 ); bar( p( x * 0.3, - 0.85, 0.06 ), p( x * 0.2, - 2, - 0.1 ), 0.0055, web, 6 ); }
+			bar( p( - 0.34, - 0.85, 0.06 ), p( 0.34, - 0.85, 0.06 ), 0.014, [ 0.03, 0.03, 0.03, 0.2 ], 8 );
+			const m = new THREE.Mesh( mergeGeometries( parts.map( g => { const o = g.index ? g.toNonIndexed() : g; for ( const k of Object.keys( o.attributes ) ) if ( ! [ 'position', 'normal', 'aC', 'aS' ].includes( k ) ) o.deleteAttribute( k ); return o; } ) ), stoff ); m.frustumCulled = false; car.add( m );
+		}
+		const LEN = flat * 1.13, SWITCH = 1 - 62 / flat, yaw = Math.atan2( - dir.x, - dir.z ), tilt = Math.atan2( a.y - b.y, flat );
+		const z = { a, b, at, dir, side, car, yaw, k: 0, v: 0, t: 0, LEN, SWITCH, LAND, moved: false, sound: null,
+			place() { // Standpunkt ( Füße ) und Laufrolle
+				at( z.k, car.position ); const calm = S( z.k, 0, 0.02 ) * S( z.k, 1, 0.96 ), sw = ( inVR ? 0.03 : 0.1 ) * Math.sin( z.t * 1.1 ) * calm;
+				api.here.copy( car.position ).addScaledVector( side, sw ).setY( car.position.y - HIGH - ( inVR ? 0 : 0.03 * Math.sin( z.t * 1.9 ) * calm ) ); api.eye.copy( api.here ).setY( api.here.y + EYE );
+				car.rotation.set( 0, yaw + Math.PI, - sw * 0.5 ); car.position.addScaledVector( dir, 0.24 );
+				car.visible = api.on && api.mode === 'seil';
+			},
+			go( want, dt ) { // want > 0 schneller, < 0 bremsen und in Ruhe schauen
+				dt = Math.min( dt, 0.05 ); z.t += dt; const left = ( 1 - z.k ) * LEN, top = ( want > 0.2 ? 15 : want < - 0.2 ? 0.7 : 9 ), goal = Math.min( top, 0.5 + Math.sqrt( left * 3.2 ) );
+				z.v += M.clamp( goal - z.v, - 5 * dt, 2 * dt ); z.k = Math.min( 1, z.k + z.v * dt / LEN );
+				if ( z.k > SWITCH && ! z.moved ) { z.moved = true; fadeTo( () => { if ( ! api.on || api.mode !== 'seil' ) return; goPlace( 'lichtung' ); api.on = true; api.mode = 'seil'; z.place(); refreshMenus(); } ); }
+				audio.surren?.( z.v, api.eye ); z.place();
+				if ( z.k >= 1 ) { quests.hit( 'seil' ); api.stop(); audio.ding( 'haken', 0, car.position, 0.35 ); player.pos.set( api.here.x, 0, api.here.z ); player.y = walkHeight( api.here.x, api.here.z ); player.vel.set( 0, 0, 0 ); player.vy = 0; player.onGround = true; }
+			},
+			begin() {
+				if ( api.on || transition.t >= 0 || place.now !== 'gipfel' ) return;
+				z.k = z.v = z.t = 0; z.moved = false; api.mode = 'seil'; z.place(); for ( const v of [ 0, 1 ] ) sfx( 'haken', v ); sfx( 'rollen', 1 );
+				runGlide( [ from => { api.on = true; z.place(); setTimeout( () => audio.ding( 'haken', 1, car.position, 0.4 ), 900 ); glide.floor = api.here.y; const to = api.here.clone().setY( api.here.y + eyeHeight() ); return { dur: 1.7, path: bow( from, from.clone().lerp( to, 0.5 ), to ), yaw, pitch: - 0.2 }; } ] );
+				if ( inVR ) { labelHint = true; showVRLabel( 'Einfach sitzen und schauen\nlinker Stick nach hinten bremst', 6 ); }
+			},
+			pose( s, ankle ) { return ankle.copy( api.eye ).setY( U.eye.value.y - 1.42 ).addScaledVector( dir, 0.5 + 0.05 * Math.sin( z.t * 1.3 + s ) ).addScaledVector( side, - s * 0.12 ); } };
+		return z;
+	} )();
+	Object.assign( api, { mode: 'steig', zip } );
+	const [ fx, fz ] = at2( LEDGE.u + 0.5, LEDGE.v + 0.3 ), rung = mix2( 1.3, a => V( a.wall + 0.1, a.v, a.y ) ), exit = P( END, V3( 0, 0, 0 ) );
+	const arrive = () => { travel( 'gipfel', V3( fx, 0, fz ), face, 'fuss' ); };
+	Object.assign( api, { begin, hook, stop, desk, vr, grab, drop, update, footAt, pending, range, place: place2, pinNow: () => pins[ pin() ], foot: V3( fx, high( fx, fz ), fz ), grips, spots: {
+		klettersteig: { name: 'Klettersteig zum Gipfel', verb: 'einsteigen', wide: 1.3, aim: entry, go: arrive },
+		losklettern: { name: 'Karabiner einhängen und losklettern', verb: 'losklettern', place: 'gipfel', when: () => ! api.on && gipfel.zone === 'fuss', wide: 1.2, aim: rung, go: () => begin( false ) },
+		zurueck: { name: 'Zurück zur Baumgrenze', verb: 'zurückgehen', place: 'gipfel', when: () => ! api.on && gipfel.zone === 'fuss', aim: ( () => { const [ x, z ] = at2( LEDGE.u + 0.9, LEDGE.v + 2.6 ); return V3( x, high( x, z ) + 1.95, z ); } )(), go: () => travel( 'lichtung', waldpfad.arrive, waldpfad.yaw + Math.PI ) },
+		seilrutsche: { name: 'Seilrutsche zur Lichtung', verb: 'einhängen und losfahren', place: 'gipfel', when: () => ! api.on && gipfel.zone === 'oben', wide: 1, aim: zip.a.clone().setY( zip.a.y - 1.3 ), go: zip.begin },
+		abstieg: { name: 'Klettersteig hinunter', verb: 'absteigen', place: 'gipfel', when: () => ! api.on && gipfel.zone === 'oben', wide: 0.7, aim: V3( exit.x, exit.y + 0.5, exit.z ).addScaledVector( F, 0.7 ), go: () => begin( true ) },
+		karabiner: { get name() { return `Karabiner umhängen (${ clips[ 0 ].seg === clips[ 1 ].seg ? 1 : 2 } von 2)`; }, verb: 'umhängen', place: 'gipfel', climb: true, when: () => api.on && pending() >= 0, wide: 0.6, get aim() { return pins[ pin() ]; }, go: () => hook() } } } );
 	return api;
 } )();
 
@@ -4872,6 +5234,7 @@ function vrLocomotion( dt ) {
 	pastime.grips( dt );
 	updateVRRest( dt );
 	if ( rest && Math.hypot( ...move ) > 0.8 ) standUp(); // kräftig drücken = aufstehen
+	if ( steig.on ) { bendOff(); steig.vr( move, dt ); vrMove( dt, [ 0, 0 ], turn, swing ); return; }
 	bendOff(); // Gehen, Drehen und Augenhöhe rechnen mit aufrechtem Körper
 	vrMove( dt, move, turn, swing );
 	bendOn( dt, bend );
@@ -4972,7 +5335,7 @@ window.addEventListener( 'keydown', e => {
 	if ( ! renderer.xr.isPresenting && e.code === 'KeyQ' && rest ) switchPose();
 	if ( e.code === 'KeyF' ) pastime.act();
 	if ( e.code === 'Space' && rest && ! renderer.xr.isPresenting ) standUp();
-	else if ( e.code === 'Space' && player.onGround && ! renderer.xr.isPresenting ) { player.vy = JUMP; player.onGround = false; }
+	else if ( e.code === 'Space' && player.onGround && ! steig.on && ! renderer.xr.isPresenting ) { player.vy = JUMP; player.onGround = false; }
 	if ( [ 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight' ].includes( e.code ) ) e.preventDefault();
 } );
 window.addEventListener( 'keyup', e => keys.delete( e.code ) );
@@ -5009,6 +5372,7 @@ function applyPlayerCamera( dt ) {
 		camera.rotation.set( player.pitch, player.yaw, 0 );
 		return;
 	}
+	if ( steig.on ) { camera.position.copy( steig.eye ); camera.rotation.set( player.pitch, player.yaw, 0 ); return; }
 	// leichtes Kopfwippen beim Gehen
 	const speed = Math.hypot( player.vel.x, player.vel.z );
 	if ( player.onGround && speed > 0.3 ) player.bob += dt * speed * 2.2;
@@ -5054,7 +5418,7 @@ if ( MOBILE ) {
 	};
 	el.addEventListener( 'touchend', end );
 	el.addEventListener( 'touchcancel', end );
-	jump.addEventListener( 'touchstart', e => { e.preventDefault(); if ( player.onGround ) { player.vy = JUMP; player.onGround = false; } }, { passive: false } );
+	jump.addEventListener( 'touchstart', e => { e.preventDefault(); if ( player.onGround && ! steig.on ) { player.vy = JUMP; player.onGround = false; } }, { passive: false } );
 }
 
 // --- Vollbild am Handy: echtes Vollbild, wo der Browser es kann, sonst Anleitung für den Home-Bildschirm
@@ -5080,6 +5444,7 @@ function desktopMove( dt ) {
 	if ( keys.has( 'KeyD' ) || keys.has( 'ArrowRight' ) ) r += 1;
 	if ( keys.has( 'KeyA' ) || keys.has( 'ArrowLeft' ) ) r -= 1;
 	if ( glide.on ) { camera.position.copy( glide.eye ); camera.rotation.set( player.pitch, player.yaw, 0 ); return; }
+	if ( steig.on ) { steig.desk( f, r, dt ); applyPlayerCamera( dt ); return; }
 	if ( rest ) { // Laufen = aufstehen
 		if ( Math.hypot( f, r ) > 0.5 ) standUp();
 		applyPlayerCamera( dt );
@@ -5154,9 +5519,9 @@ const SPOTS = ( () => {
 		} )(),
 		gipfel: gipfel.spot,
 		grenze: waldpfad.bank,
-		...klang.spots,
-		hinauf: { name: 'Weiter zum Gipfel', verb: 'hinaufgehen', aim: waldpfad.second.at, go: () => { quests.hit( 'aufstieg' ); travel( 'gipfel' ); } },
-		hinab: { name: 'Zurück zur Baumgrenze', verb: 'hinuntergehen', place: 'gipfel', aim: waldpfad.third.at, go: () => travel( 'lichtung', waldpfad.arrive, waldpfad.yaw + Math.PI ) },
+		...klang.spots, ...steig.spots,
+		hinauf: { name: 'Weiter zum Klettersteig', verb: 'hingehen', aim: waldpfad.second.at, go: steig.spots.klettersteig.go },
+		hinab: { name: 'Zurück zur Baumgrenze', verb: 'hinuntergehen', place: 'gipfel', when: () => gipfel.zone === 'oben', aim: waldpfad.third.at, go: () => travel( 'lichtung', waldpfad.arrive, waldpfad.yaw + Math.PI ) },
 		matte: { name: 'Hängematte', aim: at( HAMMOCK.x, HAMMOCK.z, 0.8 ), exit: at( HAMMOCK.x - 1.1 * hc, HAMMOCK.z + 1.1 * hs, 0 ), poses: {
 			liegen: { eye: at( HAMMOCK.x + 0.75 * hs, HAMMOCK.z + 0.75 * hc, 1.04 ), yaw: HAMMOCK.yaw + 0.35, pitch: 0.5, lie: true } } }
 	};
@@ -5297,7 +5662,7 @@ function sitDown( key, poseName ) {
 		restChanged();
 		return { dur: pose.lie ? 2.6 : 1.9, path: bow( from, mid, pose.eye ), yaw: pose.yaw, pitch: pose.pitch, lie: pose.lie };
 	};
-	if ( transition.t < 0 ) {
+	if ( transition.t < 0 && ! steig.on && gipfel.zone === 'oben' ) {
 		if ( rest?.spot === spot ) return runGlide( [ lower ] ); // nur aufsetzen oder hinlegen
 		const from = headNow(), d = Math.hypot( exit.x - from.x, exit.z - from.z );
 		if ( ! rest && d < 14 && freeWay( from, exit ) ) return runGlide( d > 0.4 ? [ walkTo( exit, 2.4 ), lower ] : [ lower ] );
@@ -5353,7 +5718,7 @@ const _d = new THREE.Vector3();
 function spotOnRay( origin, dir, reach, wide = 0.9 ) {
 	let best = null, bestT = reach;
 	for ( const [ key, s ] of Object.entries( SPOTS ) ) {
-		if ( ( s.place ?? 'lichtung' ) !== place.now ) continue;
+		if ( ( s.place ?? 'lichtung' ) !== place.now || steig.on !== !! s.climb || s.when && ! s.when() ) continue;
 		_d.copy( s.aim ).sub( origin );
 		const t = _d.dot( dir );
 		if ( t > 0 && t < bestT && _d.addScaledVector( dir, - t ).length() < ( s.wide ?? wide ) ) { best = key; bestT = t; }
@@ -5391,7 +5756,7 @@ function updateRestUI() {
 	const act = pastime.offer(), text = act && pastime.offerText( act );
 	if ( text !== offered ) { offered = text; if ( text ) actBtn.textContent = text; refreshBar(); }
 	if ( rest ) return;
-	const key = transition.t >= 0 ? null : spotOnRay( camera.position, _d2.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ), 8 );
+	const key = transition.t >= 0 ? null : steig.on ? steig.pending() >= 0 ? 'karabiner' : null : spotOnRay( camera.position, _d2.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ), 8 );
 	const label = key && SPOTS[ key ].name;
 	if ( key === aimed && label === aimedName ) return;
 	aimed = key; aimedName = label;
@@ -5520,17 +5885,18 @@ function updateVRRest( dt ) {
 	let key = null;
 	// Kein Strahl im Alltag: Zeigt eine leere Hand kurz auf einen Platz, erscheint nur dessen Schild
 	if ( ! vrMenuOpen && transition.t < 0 ) for ( const i of [ pointHand, 1 - pointHand ] ) {
-		const a = pastime.holding( i ) ? null : aimRay( i );
+		const a = pastime.holding( i ) || steig.on ? null : aimRay( i );
 		if ( a?.key && SPOTS[ a.key ].aim.distanceTo( _head ) < 5 ) { key = a.key; break; } // nur Plätze in der Nähe
 	}
+	if ( steig.on && steig.pending() >= 0 && transition.t < 0 ) { key = 'karabiner'; seatFor = 1; seatAim = key; }
 	seatFor = key && key === seatAim ? seatFor + dt : 0; seatAim = key;
 	if ( seatFor < 0.3 || knobs.some( n => n.on && n.age > 0.6 ) ) key = null;
 	vrAim = key;
 	if ( key ) {
 		const verb = SPOTS[ key ].verb ?? ( key === 'matte' ? 'hinlegen' : 'hinsetzen' );
-		showVRLabel( `${ SPOTS[ key ].name }\n${ usingHands() ? 'Finger kurz zusammentippen' : 'Trigger' }: ${ verb }`, 0.05 );
+		showVRLabel( key === 'karabiner' ? `${ SPOTS[ key ].name }\nanfassen und über die Halterung heben, oder darauf zeigen` : `${ SPOTS[ key ].name }\n${ usingHands() ? 'Finger kurz zusammentippen' : 'Trigger' }: ${ verb }`, 0.05 );
 		labelHint = false;
-		vrLabel.position.copy( SPOTS[ key ].aim ); vrLabel.position.y += 0.75;
+		vrLabel.position.copy( SPOTS[ key ].aim ); vrLabel.position.y += key === 'karabiner' ? 0.3 : 0.75;
 		const d = vrLabel.position.distanceTo( _head );
 		vrLabel.scale.setScalar( THREE.MathUtils.clamp( d * 0.32, 0.6, 3 ) );
 		vrLabel.lookAt( _head );
@@ -5599,6 +5965,7 @@ for ( let i = 0; i < 2; i ++ ) {
 		if ( ! inVR || sleep.k > 0 || performance.now() - wokeAt < 600 ) return;
 		if ( vrMenuOpen ) { if ( ( tiles3D.parent || questPage.group.parent ) && hover[ i ] ) runTile( hover[ i ] ); return; }
 		const free = !! inputs[ i ]?.hand;
+		if ( steig.on ) { if ( transition.t < 0 && ! steig.grab( i ) && free ) startKnob( i, null ); return; }
 		if ( free ? pastime.closeHand( i ) : pastime.grab( i, 'trigger' ) ) return;
 		if ( transition.t >= 0 ) return;
 		if ( rest ) { if ( free ) startKnob( i, null ); else alignSoft(); return; }
@@ -6139,14 +6506,21 @@ const body = ( () => {
 		}
 		draw( scale, hipC, topC, F, false );
 	}
+	function climbPose() { // in der Wand: Füße auf den Klammern, Knie nach außen
+		const scale = inVR ? stature.tall / 1.7 : 1; eyeW.copy( inVR ? U.eye.value : camera.position ); const down = inVR ? 0.5 : Math.max( 0, - Math.sin( player.pitch ) );
+		const ride = steig.mode === 'seil'; if ( ride ) { F.copy( steig.zip.dir ); RT.copy( steig.zip.side ).negate(); } else { F.copy( gipfel.F ).negate(); RT.copy( gipfel.Q ); }
+		hipC.copy( eyeW ).addScaledVector( F, - 0.16 - 0.12 * down ).setY( eyeW.y - 0.74 * scale ); topC.copy( eyeW ).addScaledVector( F, - 0.1 - 0.16 * down ).setY( eyeW.y - 0.29 * scale );
+		for ( const l of legs ) { const s = l.side; l.hip.copy( hipC ).addScaledVector( RT, s * 0.088 * scale ); if ( ride ) steig.zip.pose( s, l.ankle ); else { steig.footAt( s, l.ankle ); l.ankle.y += ANKLE; l.ankle.addScaledVector( F, - 0.05 ); } l.pitch = 0.08; l.roll = 0; l.yaw = Math.atan2( - F.x, - F.z ); l.pole.copy( F ).addScaledVector( RT, s * ( ride ? 0.12 : 0.75 ) ); if ( ride ) l.pole.y += 0.8; l.shade = 0; }
+		draw( scale, hipC, topC, F, false ); { const e = camera.matrixWorld.elements; torso.visible = - e[ 8 ] * F.x - e[ 10 ] * F.z > - 0.25; } // über die Schulter geblickt: der eigene Rücken bleibt weg
+	}
 	return { opts, legs, torso, inner, dt: 0, get yaw() { return yaw; },
 		set( on ) { opts.on = on; try { localStorage.setItem( 'waldlichtung-koerper', on ? 'an' : 'aus' ); } catch { /* Speicher gesperrt */ } },
 		update( dt ) {
 			inner.visible = opts.on && ! sleep.asleep;
 			if ( ! inner.visible ) return;
-			this.dt = dt;
+			this.dt = dt; torso.visible = true;
 			if ( rest !== lastRest ) { lastRest = rest; still = null; if ( glide.on ) startBlend(); else from.k = 1; }
-			if ( rest ) { restPose( performance.now() / 1000 ); yaw = null; } else { still = null; stand( dt ); }
+			if ( rest ) { restPose( performance.now() / 1000 ); yaw = null; } else if ( steig.on ) { climbPose(); yaw = null; } else { still = null; stand( dt ); }
 		} };
 } )();
 
@@ -7259,6 +7633,7 @@ const ritual = ( () => {
 		{ id: 'stock', at: at( - 0.05, 0.05, 0.15 ), r: 0.085, up: 0.2, label: () => say( 'Marshmallow', 'über die Glut halten, dann essen' ), go() { if ( ! params.campfire ) { params.campfire = true; refreshMenus(); } fresh(); } }
 	] ) pastime.extras.push( { ...x, free: () => st[ x.id ].where === 'tisch' && transition.t < 0, take( i ) { x.go?.(); pick( x.id, i ); }, drop: () => home( x.id ) } );
 	const inHand = [ null, null ];
+	pastime.extras.push( ...klang.bahn.griffe );
 	pastime.extras.push( { id: 'laterne', at: spare.clone().setY( spare.y + 0.18 ), r: 0.17, up: 0.28, free: () => true, label: () => say( 'Wasserlaterne', season.now === 'winter' ? 'aufs Eis stellen' : 'aufs Wasser setzen' ),
 		take( i ) { inHand[ i ] = lantern( spare ); }, drop( i ) { const b = inHand[ i ]; inHand[ i ] = null; if ( b ) launch( b, b.p.x, b.p.z ); } } );
 	const fresh = () => { toast.value = 0; glow.value = 0; eaten = 0; bitten.value = 0; munch.on = false; munch.k = munch.snap = munch.bites = 0; };
@@ -8880,10 +9255,7 @@ const watchQuests = ( () => {
 				waldpfad.men.forEach( ( p, i ) => { if ( p.distanceTo( eye ) < 6 && sees( p, 28 ) ) quests.hit( 'mann', i ); } );
 				stay( 'grenze', Math.hypot( eye.x - WEG.top.x, eye.z - WEG.top.z ) < 6, 1 );
 				stay( 'rast', at( 'grenze' ), 6 );
-				if ( klang.kunst.here.d < 9 ) {
-					const { ring, normal, spirale } = klang.kunst; if ( eye.distanceTo( ring ) < 6 && sees( ring, 20 ) && Math.abs( to.dot( normal ) ) > 0.75 ) quests.hit( 'kunst', 'ring' );
-					if ( eye.distanceTo( spirale ) < 5 && sees( spirale, 24 ) ) quests.hit( 'kunst', 'spirale' );
-				}
+				for ( const [ id, here, p, far ] of klang.kunst.works ) if ( here.d < far && sees( p, 26 ) ) quests.hit( 'kunst', id );
 			}
 			stay( 'reh', wild.deer.busy && wild.deer.root.visible && sees( to.copy( wild.deer.root.position ).setY( wild.deer.root.position.y + 0.8 ), 12 ), 1.2 );
 			return;
@@ -9389,19 +9761,39 @@ const RECIPES = {
 		knock( a, 0.001, [ f * 0.55 ], 0.007, 0.6, 0.9 );
 		return a;
 	},
-	// Klangstationen am Waldpfad, v = MIDI-Note: Holzstab, Bronzeröhre, Glöckchen, gezupfte Saite, Saite im Wind
+	// Klangstationen am Waldpfad, v = MIDI-Note: Holzstab, Bronzeröhre, Glöckchen, gezupfte Saite
 	holz( v ) { const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ), a = tones( 1.4, [ [ f, 0.3, 1 ], [ f * 3.93, 0.075, 0.28 ], [ f * 9.3, 0.025, 0.1 ] ], 0.002 ); knock( a, 0, [ f * 0.5, 410 ], 0.008, 0.25, 0.25 ); return a; },
 	rohr( v ) { const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ); return tones( 5, [ [ f, 1.9, 0.75 ], [ f * 1.0016, 1.7, 0.3 ], [ f * 2.756, 0.9, 0.3 ], [ f * 5.404, 0.32, 0.12 ] ], 0.003 ); },
 	glocke( v ) { const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ); return tones( 2.6, [ [ f, 0.8, 0.8 ], [ f * 1.004, 0.7, 0.35 ], [ f * 2.02, 0.42, 0.34 ], [ f * 2.98, 0.2, 0.18 ], [ f * 4.2, 0.09, 0.1 ] ], 0.0015 ); },
-	saite( v ) { const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ); return tones( 4, Array.from( { length: 8 }, ( _, h ) => [ f * ( h + 1 ) * ( 1 + 0.00025 * h * h ), 1.5 / ( h + 1 ) ** 0.8, Math.sin( ( h + 1 ) * 0.9 ) ** 2 / ( h + 1 ) ** 1.25 ] ), 0.0025 ); },
-	wehen( v ) {
-		const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ), n = 5, a = secs( n ), H = [ 1, 2, 3, 4, 5, 6 ].map( h => [ h, rnd( 0, 6 ), rnd( 0.5, 1.3 ), 1 / h ** 1.1 ] );
-		for ( let i = 0; i < a.length; i ++ ) { const s = i / SR, e = Math.sin( Math.PI * s / n ) ** 1.6; for ( const [ h, p, w, g ] of H ) a[ i ] += Math.sin( 6.2832 * f * h * s + p ) * g * e * ( 0.55 + 0.45 * Math.sin( w * s * 2 + p ) ); }
-		return a;
+	saite( v ) { // gezupfte Gitarrensaite: Rauschen kreist in einer Verzögerung von der Länge einer Schwingung und wird dabei immer weicher
+		const f = 440 * Math.pow( 2, ( v - 69 ) / 12 ), a = secs( 4.2 ), T = SR / f, N = Math.floor( T - 0.8 ), D = T - N - 0.5, c = ( 1 - D ) / ( 1 + D ), g = Math.pow( 0.001, T / SR / ( 5.2 - 0.045 * ( v - 43 ) ) ), P = Math.round( N * 0.17 ), x = new Float32Array( N );
+		let l = 0, mean = 0; for ( let i = 0; i < N; i ++ ) { l += ( Math.random() * 2 - 1 - l ) * 0.42; x[ i ] = l; mean += l / N; }
+		let px = 0, py = 0;
+		for ( let i = 0; i < a.length; i ++ ) { const z = i < N + 1 ? 0 : g * 0.5 * ( a[ i - N ] + a[ i - N - 1 ] ), y = c * z + px - c * py; px = z; py = y; a[ i ] = y + ( i < N ? x[ i ] - mean : 0 ) - ( i >= P && i < N + P ? 0.8 * ( x[ i - P ] - mean ) : 0 ); }
+		const o = new Float32Array( a.length ); let b1 = 0, b2 = 0, e1 = 0, e2 = 0; // Klangkörper: zwei breite Resonanzen
+		for ( let i = 0; i < a.length; i ++ ) { b1 += 0.0155 * e1; e1 += 0.0155 * ( a[ i ] - b1 - 0.35 * e1 ); b2 += 0.031 * e2; e2 += 0.031 * ( a[ i ] - b2 - 0.4 * e2 ); o[ i ] = ( a[ i ] * 0.75 + e1 * 0.5 + e2 * 0.35 ) * Math.min( 1, ( a.length - i ) / ( 0.5 * SR ) ); }
+		a.set( o ); return a;
+	},
+	haken( v ) { // Karabiner auf und zu, Tritt auf Eisen
+		if ( v === 2 ) return tones( 0.5, [ [ 410, 0.05, 0.6 ], [ 1130, 0.09, 0.3 ], [ 1870, 0.06, 0.2 ] ], 0.002 );
+		const a = tones( 0.5, [ [ 2350, 0.03, 0.4 ], [ 3910, 0.045, 0.3 ], [ 6100, 0.02, 0.2 ] ], 0.0006 ); knock( a, 0, [ 1500, 3300 ], 0.006, 0.6, 0.6 ); if ( v ) knock( a, 0.055, [ 1900, 4300 ], 0.009, 0.8, 0.5 ); return a;
 	},
 	klack( v ) { const a = secs( 0.3 ), f = [ 620, 480, 760 ][ v ]; knock( a, 0.001, [ f, f * 2.4, f * 4.3 ], 0.011, 0.8, 0.25 ); knock( a, 0.045, [ f * 1.1, f * 2.5 ], 0.008, 0.18, 0.1 ); return a; },
-	rollen() { // Holzkugel in hölzerner Rinne: dumpfes Grollen mit feinem Rattern
-		const a = pinkLoop( 3 ); let l = 0, l2 = 0, b = 0, c = 0;
+	rollen( v ) { // Holzkugel in hölzerner Rinne: viele kleine Stöße bringen das Holz zum Klopfen, kaum Rauschen
+		if ( ! v ) {
+			const a = secs( 3 ), n = a.length, e = new Float32Array( n ), W = Math.round( SR * 0.0007 );
+			for ( let t = 0; t < n; t += SR * ( 0.006 - 0.021 * Math.log( 1 - Math.random() * 0.97 ) ) ) { // unregelmäßige Stöße, stärker, wenn die Kugel über eine Unebenheit läuft
+				const i = Math.floor( t ), amp = ( 0.12 + 0.88 * Math.random() ** 2.6 ) * ( 0.7 + 0.3 * Math.sin( t / SR * 6.28319 * 5 ) ); for ( let k = 0; k < W; k ++ ) e[ ( i + k ) % n ] += amp * Math.sin( Math.PI * k / W );
+			}
+			for ( const [ f, tau, g ] of [ [ 235, 0.02, 0.75 ], [ 418, 0.015, 1 ], [ 705, 0.01, 0.8 ], [ 1190, 0.006, 0.45 ], [ 1980, 0.0035, 0.2 ] ] ) { // Eigentöne der Rinne und der Kugel
+				const r = Math.exp( - 1 / ( tau * SR ) ), c = 2 * r * Math.cos( 6.28319 * f / SR ), g1 = g * Math.sin( 6.28319 * f / SR ); let y1 = 0, y2 = 0;
+				for ( let i = - n; i < n; i ++ ) { const y = e[ i < 0 ? i + n : i ] * g1 + c * y1 - r * r * y2; y2 = y1; y1 = y; if ( i >= 0 ) a[ i ] += y; } // zweimal herum, damit die Schleife nahtlos schließt
+			}
+			let pk = 0; for ( const x of a ) pk = Math.max( pk, Math.abs( x ) ); for ( let i = 0; i < n; i ++ ) a[ i ] = Math.tanh( a[ i ] / pk * 1.8 ) * 0.8;
+			return a;
+		}
+		const a = pinkLoop( 3 ); // v = 1: Laufrolle der Seilrutsche, gleichmäßiges Surren
+ let l = 0, l2 = 0, b = 0, c = 0;
 		for ( let i = 0; i < a.length; i ++ ) { const x = a[ i ]; l += ( x - l ) * 0.09; l2 += ( l - l2 ) * 0.012; b += 0.06 * ( x - b - c * 0.25 ); c += 0.06 * b; a[ i ] = ( l - l2 ) * ( 0.75 + 0.25 * Math.sin( i / SR * 6.2832 * 11 ) * Math.sin( i / SR * 6.2832 * 3 ) ) + b * 0.25; }
 		return a;
 	},
@@ -9672,6 +10064,7 @@ function footstep( vol, x, z ) {
 	if ( name === 'waldboden' && Math.random() < 0.045 ) play( sfx( 'ast', v % 2 ), busSteps, { t: t + 0.03, gain: vol * 0.7, rate: rnd( 0.8, 1.2 ) } ); // selten bricht ein Zweig
 }
 function updateSteps() {
+	if ( steig.on ) { lastRigPos.copy( rigBase() ); return; } // die Tritte auf Eisen macht der Klettersteig
 	if ( renderer.xr.isPresenting ) {
 		const at = rigBase(), d = Math.hypot( at.x - lastRigPos.x, at.z - lastRigPos.z ); // Beugen ist kein Schritt
 		if ( d < 1 ) vrStepDist += d; // große Sprünge (Snap-Turn/Start) nicht zählen
@@ -9826,11 +10219,18 @@ pastime.audio.wood = () => {
 // Klangstationen am Waldpfad: eine Stimme fürs Rollen, eine für Glöckchen und Klacken, eine für die Station, an der man steht
 {
 	const rollAt = spatial( new THREE.Vector3(), 1.5, 1.2 ), dingAt = spatial( new THREE.Vector3(), 2, 1.1 ), stationAt = spatial( new THREE.Vector3(), 2.6, 1 ); let rolling = null;
-	klang.audio.warm = () => { if ( actx.state !== 'running' ) return false; sfx( 'rollen' ); for ( const v of [ 0, 1, 2 ] ) sfx( 'klack', v ); for ( const v of [ 91, 88, 84, 79 ] ) sfx( 'glocke', v ); for ( const v of [ 60, 62, 64, 67, 69, 72, 74, 76, 79, 81 ] ) sfx( 'holz', v ); for ( const v of [ 72, 74, 76, 79, 81, 84 ] ) sfx( 'rohr', v ); for ( const v of [ 45, 52, 57, 60, 64, 67, 69, 72, 76 ] ) sfx( 'saite', v ); for ( const v of [ 57, 64, 60, 67, 69 ] ) sfx( 'wehen', v ); return true; };
+	const fahrtAt = spatial( new THREE.Vector3(), 2, 0.6 ); let fahrt = null;
+	steig.audio.surren = ( v, pos ) => { // die Laufrolle singt mit dem Tempo
+		if ( ! fahrt ) { if ( ! pos || v < 0.1 || actx.state !== 'running' || ! sfx( 'rollen', 1 ) ) return; fahrt = play( sfx( 'rollen', 1 ), fahrtAt.input, { loop: true, gain: 0 } ); }
+		const now = actx.currentTime, k = Math.min( 1.5, v / 9 ); if ( pos ) { fahrtAt.pa.position.copy( pos ); fahrtAt.pa.position.y += 1.2; fahrtAt.setVolume( sound.klang, 0.05 ); }
+		fahrt.src.playbackRate.setTargetAtTime( 1.3 + 1.1 * k, now, 0.1 ); fahrt.gain.gain.setTargetAtTime( sound.on ? 0.3 * k : 0, now, 0.15 );
+		if ( ! v ) { fahrt.src.stop( now + 1 ); fahrt = null; }
+	};
+	klang.audio.warm = () => { if ( actx.state !== 'running' ) return false; sfx( 'rollen' ); for ( const v of [ 0, 1, 2 ] ) sfx( 'klack', v ); for ( const v of [ 91, 88, 84, 79 ] ) sfx( 'glocke', v ); for ( const v of [ 60, 62, 64, 67, 69, 72, 74, 76, 79, 81 ] ) sfx( 'holz', v ); for ( const v of [ 72, 74, 76, 79, 81, 84 ] ) sfx( 'rohr', v ); for ( const v of [ 43, 50, 55, 59, 62, 67, 71, 74, 79 ] ) sfx( 'saite', v ); return true; };
 	klang.audio.ding = ( name, v, pos, gain, station = false, wait = 0 ) => {
 		if ( ! sound.on || actx.state !== 'running' ) return;
 		const o = station ? stationAt : dingAt; o.pa.position.copy( pos ); o.setVolume( sound.klang, 0.35 );
-		play( sfx( name, v ), o.input, { t: actx.currentTime + wait, gain, rate: name === 'klack' ? rnd( 0.92, 1.1 ) : 1 } );
+		play( sfx( name, v ), o.input, { t: actx.currentTime + wait, gain, rate: name === 'klack' || name === 'haken' ? rnd( 0.92, 1.1 ) : 1 } );
 	};
 	klang.audio.roll = ( pos, speed ) => {
 		if ( ! rolling ) { if ( ! pos || actx.state !== 'running' || ! sfx( 'rollen' ) ) return; rolling = play( sfx( 'rollen' ), rollAt.input, { loop: true, gain: 0 } ); rollAt.setVolume( 1, 0.15 ); }
@@ -9975,6 +10375,7 @@ renderer.xr.addEventListener( 'sessionstart', unlockAudio );
 const parked = new THREE.Group(); parked.visible = false; scene.add( parked );
 const everywhere = new Set( [ rig, sky, hemi, sun, sun.target, shadowHelper, stars, moon, sunDisc, overcast, distant.hut, campfire.group, gipfel.group, parked, vrLabel, vrMenuAnchor, ...spots3D.map( s => s.m ), ...beams.flatMap( b => [ b, b.userData.dot ] ) ] );
 function goPlace( to ) { // nur im Dunkeln aufrufen
+	steig.stop(); gipfel.zone = 'oben';
 	if ( place.now === to ) return;
 	const up = to === 'gipfel';
 	if ( up ) { if ( pastime.breath.on ) pastime.breathe( false ); for ( const o of [ ...scene.children ] ) if ( ! everywhere.has( o ) && ! o.userData.everywhere ) parked.add( o ); }
@@ -9984,12 +10385,12 @@ function goPlace( to ) { // nur im Dunkeln aufrufen
 	updateSun(); eye.k = 0; sun.shadow.needsUpdate = true;
 	if ( ! up && place.stale ) { place.stale = false; natur?.capture(); }
 }
-function travel( to, where, yaw ) {
+function travel( to, where, yaw, zone = 'oben' ) {
 	if ( place.now === to ) return;
 	fadeTo( () => {
 		if ( rest ) { rest = null; restChanged(); }
 		stopGlide(); goPlace( to );
-		if ( to === 'gipfel' ) standAt( gipfel.start, gipfel.yaw ); else standAt( where ?? V3( 0, 0, 11 ), yaw ?? 0 );
+		gipfel.zone = zone; if ( to === 'gipfel' ) standAt( where ?? gipfel.start, yaw ?? gipfel.yaw ); else standAt( where ?? V3( 0, 0, 11 ), yaw ?? 0 );
 		refreshMenus();
 	} );
 }
@@ -10051,6 +10452,7 @@ let slow = 0, fast = 0, shadowTick = 0;
 let loadedAt = performance.now();
 function adaptResolution() {
 	if ( ! settings.autoRes || document.hidden || performance.now() - loadedAt < 12000 || fps < 8 ) return; // Start/verdecktes Fenster ignorieren
+	if ( steig.on ) { slow = fast = 0; return; } // nicht mitten in der Seilfahrt: das Umschalten hakt kurz
 	slow = fps < 33 ? slow + 1 : 0;
 	fast = fps > 55 ? fast + 1 : 0;
 	let r = settings.pixelRatio;
@@ -10099,7 +10501,7 @@ function animateNow() {
 	rain.update( dt );
 	const down = place.now === 'lichtung'; // am Gipfel ruhen die Tiere und Dinge der Lichtung
 	if ( ! sleep.asleep && down ) frogs.update( dt );
-	if ( ! down ) gipfel.update( dt );
+	if ( ! down ) { gipfel.update( dt ); steig.update( dt ); }
 	watchQuests( dt ); questNote.update( dt );
 	applyBloom();
 	// Schattenkarte nur jedes 2. (VR: 3.) Bild neu zeichnen: Sonne und Wind bewegen sich langsam
@@ -10241,7 +10643,7 @@ function setSeason( name ) {
 }
 natur?.capture();
 if ( query.has( 'gipfel' ) || place.first === 'gipfel' ) { goPlace( 'gipfel' ); if ( place.first ) applyPlayerCamera( 0 ); else standAt( gipfel.start, gipfel.yaw ); }
-window.__demo = { place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
