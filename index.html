@@ -257,10 +257,10 @@
 import * as THREE from 'three/webgpu';
 import {
 	Fn, uniform, attribute, uv, time, vec2, vec3, vec4, float, sin, cos, mix, smoothstep, pow, max, dot, normalize,
-	positionLocal, normalLocal, tangentLocal, sqrt, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
+	positionLocal, normalLocal, tangentLocal, sqrt, floor, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
 	atan, asin, cross, step, min, hash, instanceIndex, pass, mrt, output, velocity, renderOutput, texture, screenUV,
 	normalViewGeometry, positionGeometry, normalGeometry, transformNormalToView, varying, select, positionView, fog, reference,
-	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix, specularColor, specularColorBlended, specularF90, context
+	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix, specularColor, specularColorBlended, specularF90, context, sign, uniformArray
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
@@ -667,6 +667,7 @@ const rundbild = async ( name, color, aniso, both = false ) => { // vorab gerech
 const sternLader = rundbild( LOW ? 'sterne_klein' : 'sterne', false, 1 );
 const bergLader = Promise.all( [ 'berge', 'berge_n' ].map( ( name, i ) => rundbild( name + ( LOW ? '_klein' : '' ), ! i, LOW ? 2 : 4 ) ) );
 const gipfelLader = Promise.all( [ 'gipfel', 'gipfel_n', 'gipfel_fels' ].map( ( name, i ) => rundbild( name + ( LITE && i < 2 ? '_klein' : '' ), ! i, LITE ? 2 : 6, i === 2 ) ) );
+const talwaldLader = new THREE.TextureLoader().loadAsync( `natur/talwald${ LITE ? '_klein' : '' }.webp` ).then( t => { t.flipY = false; t.anisotropy = LITE ? 1 : 4; return t; } ).catch( () => null ); // Baumbilder, siehe werkzeug/talwald
 const natur = ! plainNature ? await ( async () => {
 	const T = new THREE.TextureLoader().setPath( 'natur/' ), G = new GLTFLoader().setPath( 'natur/' );
 	const tex = async ( name, color, flip = true ) => { const t = await T.loadAsync( name ); if ( color ) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.flipY = flip; t.anisotropy = LOW ? 4 : 8; return t; };
@@ -1773,7 +1774,7 @@ const SEIL = { x: - 24, z: 15.5, HIGH: 3.05, SAG: 10, top: [ - 197.905, 151.47, 
 	const barkMat = forest.bark = barkMaterial( false, true ), birchMat = barkMaterial( true, true );
 	forest.needle = needleMat;
 
-	const tpl = {};
+	const tpl = forest.tpl = {};
 	const real = ( key, L, near, size ) => { tpl[ key + 'nah' ][ 0 ] = sprayTemplate( L.blobs, near, size ); tpl[ key + 'fern' ][ 0 ] = sprayTemplate( L.blobs, LOW ? 5 : MID ? 6 : 9, size * 1.55 ); };
 	for ( let v = 0; v < 3; v ++ ) {
 		const wood = trunkGeo( CONIFER_H * 0.93, 0.24, 0.03, LOW ? 6 : 9, 0.12 );
@@ -2421,7 +2422,7 @@ const campfire = ( () => {
 // ---------------------------------------------------------------------------
 
 const bergBilder = await bergLader;
-const gipfelBilder = await gipfelLader;
+const gipfelBilder = await gipfelLader, talwaldBild = await talwaldLader;
 const distant = ( () => {
 	const M = THREE.MathUtils, S = M.smoothstep, R0 = 170, R1 = 336, NA = LOW ? 1024 : 2048, NR = LOW ? 160 : 320, rp = mulberry32( 4711 );
 	const perm = new Uint8Array( 512 ); { const p = Array.from( { length: 256 }, ( _, i ) => i ); for ( let i = 255; i > 0; i -- ) { const j = Math.floor( rp() * ( i + 1 ) ); [ p[ i ], p[ j ] ] = [ p[ j ], p[ i ] ]; } for ( let i = 0; i < 512; i ++ ) perm[ i ] = p[ i & 255 ]; }
@@ -2613,7 +2614,7 @@ const gipfel = ( () => {
 
 	// --- Licht und Luft für alles Ferne. Morgens liegt Nebel im Tal: alles unter seiner Oberkante verschwindet darin
 	U.meer = uniform( 0 );
-	const lit = ( c, N, ao ) => c.mul( U.farSun.div( 1.6 ).mul( max( dot( N, U.sunDir ), 0 ) ).mul( ao.mul( 0.6 ).add( 0.4 ) )
+	const lit = ( c, N, ao, sunny = float( 1 ) ) => c.mul( U.farSun.div( 1.6 ).mul( max( dot( N, U.sunDir ), 0 ) ).mul( ao.mul( 0.6 ).add( 0.4 ) ).mul( sunny )
 		.add( U.farSky.div( 1.25 ).mul( mix( U.skyFrom, U.skyTo, dot( N, U.skyDir ).mul( 0.5 ).add( 0.5 ) ) ).mul( N.y.mul( 0.4 ).add( 0.6 ) ).mul( ao ) )
 		.add( U.alpen.mul( max( dot( N, U.sunTrue ), 0 ) ).mul( smoothstep( 60, 170, positionWorld.y ) ).mul( 0.8 ) ) );
 	const air = ( c, billow = true ) => {
@@ -2627,7 +2628,22 @@ const gipfel = ( () => {
 		out = mix( out, mix( fogC, U.sunColor.mul( 0.8 ), 0.22 ).mul( puff ), in_.mul( haze.mul( 0.55 ).oneMinus() ) );
 		return mix( out, fogC, veil );
 	};
+	const dunst = () => { const a = varying( air( vec3( 0 ), false ) ), k = varying( air( vec3( 1 ), false ).x.sub( air( vec3( 0 ), false ).x ) ); return c => c.mul( k ).add( a ); }; // Luft je Ecke statt je Bildpunkt
 	const wuv = uv();
+
+	// Kronendach von oben als kleine Karte: so liegt unter den Bäumen des Talwalds Schatten, ohne dass jemand ihn beim Spielen rechnet
+	const dach = ( () => {
+		const S = LOW ? 512 : 1024, span = 820, mx = C.x * 0.62, mz = C.z * 0.62, f = new Float32Array( S * S ).fill( 1 ), data = new Uint8Array( S * S ).fill( 255 ), t = new THREE.DataTexture( data, S, S, THREE.RedFormat );
+		t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.unpackAlignment = 1;
+		return {
+			blob( x, z, r, dark ) {
+				const c = span / S, px = ( x - mx ) / c + S / 2, pz = ( z - mz ) / c + S / 2, R = r / c;
+				for ( let j = Math.max( 0, Math.ceil( pz - R - 0.5 ) ); j <= Math.min( S - 1, pz + R - 0.5 ); j ++ ) for ( let i = Math.max( 0, Math.ceil( px - R - 0.5 ) ); i <= Math.min( S - 1, px + R - 0.5 ); i ++ ) { const d = ( ( i + 0.5 - px ) ** 2 + ( j + 0.5 - pz ) ** 2 ) / ( R * R ); if ( d < 1 ) f[ j * S + i ] *= 1 - dark * ( 1 - d * d ); }
+			},
+			bake() { for ( let i = 0; i < data.length; i ++ ) data[ i ] = f[ i ] * 255; t.needsUpdate = true; },
+			at: xz => { const q = xz.sub( vec2( mx, mz ) ).div( span ); return mix( texture( t, q.add( 0.5 ) ).r, float( 1 ), smoothstep( 0.44, 0.5, max( q.x.abs(), q.y.abs() ) ) ); }
+		};
+	} )();
 
 	// --- Ferne
 	{
@@ -2639,13 +2655,18 @@ const gipfel = ( () => {
 		const kluft = texture( stein, N0.x.abs().greaterThan( N0.z.abs() ).select( p.zy, p.xy ).div( 37 ) ), grain = kluft.b, bare = smoothstep( 0.86, 0.62, N0.y ).mul( near ).mul( green.oneMinus() ); // Klüfte und Bänder im Fels, je steiler, desto deutlicher
 		a = a.mul( mix( float( 1 ), grain.mul( 1.5 ).add( 0.3 ), smoothstep( 0.92, 0.6, N0.y ).mul( smoothstep( 500, 2600, d ).oneMinus().mul( 0.8 ).add( 0.2 ) ) ) );
 		a = mix( a, vec3( 0.245, 0.24, 0.23 ).mul( grain.mul( 1.45 ).add( 0.2 ) ).mul( n2.mul( 0.25 ).add( 1 ) ), bare.mul( 0.7 ) ); // nahe Wände: klarer Fels statt verwaschener Farbe
+		const boden = smoothstep( 90, 420, d ).oneMinus().mul( green ), under = dach.at( p.xz ), beam = LITE ? under : dach.at( p.xz.add( U.sunDir.xz.div( max( U.sunDir.y, 0.3 ) ).mul( 4.5 ) ) );
+		if ( natur ) { // Waldboden: aus der Nähe Nadelstreu und Moos statt einer verwaschenen Farbe
+			const s1 = LITE ? float( 0.251 ) : lum( texture( natur.boden, p.xz.div( 3.7 ) ).rgb ), s2 = lum( texture( natur.boden, p.xz.div( LITE ? 15 : 23 ).add( 0.37 ) ).rgb ), g = s1.div( 0.251 ).mul( 0.7 ).add( 0.3 ).mul( pow( s2.div( 0.251 ), 2.2 ) ).clamp( 0.15, 2.6 );
+			a = mix( a, mix( vec3( 0.088, 0.064, 0.036 ), vec3( 0.066, 0.092, 0.024 ), smoothstep( - 0.25, 0.3, n1.add( n2.mul( 0.5 ) ).add( under.mul( 0.25 ) ) ) ).mul( g ), boden.mul( open.oneMinus() ).mul( 0.85 ) );
+		}
 		a = mix( a, a.mul( vec3( 1.55, 0.98, 0.6 ) ), U.autumn.mul( green ).mul( n1.mul( 0.5 ).add( 0.55 ) ) );
-		a = mix( a, mix( vec3( 0.3, 0.34, 0.38 ), vec3( 0.68, 0.73, 0.8 ), smoothstep( 0.05, 0.14, tone.add( n2.mul( 0.02 ) ) ) ), U.winter.mul( smoothstep( 0.35, 0.72, N0.y ) ) );
+		a = mix( a, mix( vec3( 0.3, 0.34, 0.38 ), vec3( 0.68, 0.73, 0.8 ), smoothstep( 0.05, 0.14, tone.add( n2.mul( 0.02 ) ).add( talwaldBild ? boden.mul( 0.1 ) : 0 ) ) ), U.winter.mul( smoothstep( 0.35, 0.72, N0.y ) ) );
 		const N = normalize( N0.add( vec3( n2, 0, n1 ).mul( near.mul( 0.22 ) ) ).add( kluft.xyx.mul( 2 ).sub( 1 ).mul( bare.mul( 0.75 ) ) ) );
-		let out = lit( a, N, t.g );
+		let out = lit( a, N, t.g.mul( under.mul( 0.65 ).add( 0.35 ) ), beam.mul( 0.8 ).add( 0.2 ) );
 		const view = normalize( p.sub( cameraPosition ) ), wave = vec3( noise2( p.xz.mul( 0.11 ).add( time.mul( 0.12 ) ) ), 0, noise2( p.xz.mul( 0.13 ).sub( time.mul( 0.1 ) ) ) ).mul( 0.03 ), rN = normalize( vec3( 0, 1, 0 ).add( wave ) ), refl = view.sub( rN.mul( dot( view, rN ).mul( 2 ) ) );
 		const fres = pow( view.y.abs().oneMinus(), 4 ).mul( 0.85 ).add( 0.1 ), lakeC = mix( vec3( 0.012, 0.085, 0.09 ).mul( U.farSky ).mul( 2 ), mix( U.skyLow, U.skyUp, smoothstep( 0.02, 0.5, refl.y ) ), fres ).add( U.sunColor.mul( pow( max( dot( refl, U.sunDir ), 0 ), 180 ) ).mul( 5 ).mul( U.night.mul( 0.8 ).oneMinus() ) );
-		out = mix( mix( lakeC, vec3( 0.5, 0.56, 0.62 ).mul( U.farSky ), U.winter.mul( 0.7 ) ), out, min( smoothstep( 0.12, 0.28, t.g ), pool.oneMinus() ) );
+		out = mix( mix( lakeC, vec3( 0.5, 0.56, 0.62 ).mul( U.farSky ), U.winter.mul( 0.7 ) ), out, min( max( smoothstep( 0.12, 0.28, t.g ), smoothstep( 0.985, 0.95, N0.y ) ), pool.oneMinus() ) ); // Wasser ist immer eben: dunkle Felsspalten sind keins
 		out = out.add( vec3( 1, 0.42, 0.1 ).mul( U.fireGlow ).mul( p.xz.sub( vec2( FIRE.x, FIRE.z ) ).length().mul( - 0.28 ).exp() ).mul( 0.5 ) ); // das Lagerfeuer unten
 		mat.colorNode = air( out );
 		const SECT = 8, SA = LOW ? 30 : LITE ? 42 : MID ? 54 : 72, SR = LOW ? 84 : LITE ? 104 : 150, D = 43;
@@ -2705,7 +2726,76 @@ const gipfel = ( () => {
 		const m = new THREE.Mesh( g, nearMat ); m.receiveShadow = true; m.renderOrder = 5; group.add( m );
 	}
 
-	// --- Bergwald und Talwald: einfache Bäume, aus dieser Entfernung zählt nur die Form
+	// Ein Baum = ein Bild, das sich dem Betrachter zuwendet; der Höhenwinkel wählt die passende Aufnahme
+	const baumton = ( B, rnd, leafy, birch, hart = 1.45 ) => { // Farbe aus der Aufnahme: B = Helligkeit, unter 0.22 Holz
+		const leaf = smoothstep( 0.19, 0.27, B ), k = B.sub( 0.28 ).div( 0.72 ).max( 0 ), tone = pow( k.mul( k ).mul( 3.3 ), hart );
+		let c = mix( mix( vec3( 0.03, 0.058, 0.02 ), vec3( 0.062, 0.096, 0.027 ), rnd ), mix( vec3( 0.05, 0.085, 0.018 ), vec3( 0.1, 0.13, 0.027 ), rnd ), leafy );
+		c = mix( c, mix( vec3( 0.36, 0.215, 0.03 ), vec3( 0.29, 0.088, 0.024 ), smoothstep( 0.55, 0.7, rnd ).mul( birch.oneMinus() ) ), U.autumn.mul( leafy ).mul( smoothstep( 0.06, 0.16, rnd ) ) );
+		c = mix( c, c.mul( vec3( 1.25, 1.4, 0.9 ) ), U.spring.mul( leafy ) );
+		return { leaf, tone, c: mix( mix( vec3( 0.06, 0.046, 0.034 ), vec3( 0.42, 0.4, 0.36 ).mul( B.mul( 5 ).clamp( 0.1, 1 ) ), birch ), c.mul( tone ), leaf ) };
+	};
+	const NAH = LITE ? 42 : 56; // ab hier erkennt man Einzelheiten: näher wachsen nach und nach die echten Zweige aus dem Baumbild heraus, danach vergeht das Bild dahinter
+	const waechst = d => smoothstep( NAH, NAH * 0.74, d ), vergeht = d => smoothstep( NAH * 0.8, NAH * 0.55, d );
+	const amSeil = t => { // kleinster Abstand des Baums zur Fahrt an der Seilrutsche; t[ 7 ] = Richtung, aus der man auf ihn zukommt
+		let best = 1e9; t[ 7 ] = null;
+		for ( let k = 0.1; k < 0.78; k += 0.02 ) { const x = L( SEIL.top[ 0 ], SEIL.x, k ), z = L( SEIL.top[ 2 ], SEIL.z, k ), y = L( SEIL.top[ 1 ], terrainHeight( SEIL.x, SEIL.z ) + SEIL.HIGH, k ) - 4 * SEIL.SAG * k * ( 1 - k ) - 1.5; best = Math.min( best, Math.hypot( t[ 0 ] - x, THREE.MathUtils.clamp( y, t[ 1 ], t[ 1 ] + t[ 3 ] ) - y, t[ 2 ] - z ) ); if ( best < NAH * 0.8 ) t[ 7 ] ??= Math.atan2( x - t[ 0 ], z - t[ 2 ] ); }
+		return best;
+	};
+	const schnee = ( b, N ) => mix( b.c, vec3( 0.5, 0.55, 0.62 ).mul( b.tone.mul( 0.4 ).add( 0.55 ) ), U.winter.mul( smoothstep( 0.42, 1.05, N.y.mul( 0.5 ).add( b.tone.min( 1.3 ).mul( 0.5 ) ) ) ).mul( 0.92 ).mul( b.leaf ) ); // Schnee liegt außen auf den Zweigen, innen bleibt es dunkel
+	function seilwald( list ) { // die Bäume dicht am Seil stehen dort als echte 3D-Bäume: aus der Nähe wirken Bilder flach
+		if ( ! list.length || ! natur || ! forest.tpl ) return;
+		const grove = new THREE.Group(), m4 = new THREE.Matrix4(), qu = new THREE.Quaternion(), mitte = new THREE.Box3().setFromPoints( list.map( t => V3( t[ 0 ], t[ 1 ], t[ 2 ] ) ) ).getBoundingSphere( new THREE.Sphere() );
+		const P = attribute( 'aP', 'vec4' ), K = attribute( 'aK', 'vec4' ), d = varying( P.xyz.add( vec3( 0, P.w.mul( 0.5 ), 0 ) ).sub( U.eye ).length() ), h = varying( positionWorld.y.sub( P.y ).div( P.w ) ).clamp( 0, 1 ), rnd = varying( K.y );
+		const make = ( tex, leafy, birch ) => {
+			const m = new THREE.MeshBasicNodeMaterial( { fog: false, side: tex ? THREE.DoubleSide : THREE.FrontSide } ), px = tex ? texture( tex, uv() ).bias( - 0.5 ) : null, N = normalWorldGeometry;
+			const B = tex ? sqrt( lum( px.rgb ).mul( 4 ).mul( smoothstep( 0.45, 1, px.a ).mul( 0.5 ).add( 0.68 ) ).mul( attribute( 'aShade', 'float' ) ).clamp( 0, 1 ) ).mul( 0.72 ).add( 0.28 ) : birch ? smoothstep( 0.28, 0.42, noise3( positionWorld.mul( vec3( 5, 11, 5 ) ) ) ).oneMinus().mul( 0.15 ).add( 0.03 ) : float( 0.09 );
+			m.colorNode = vec4( dunst()( lit( schnee( baumton( B, rnd, float( leafy ), float( birch ), 1.15 ), N ), N, h.mul( 0.68 ).add( 0.37 ), h.mul( 0.5 ).add( 0.5 ) ) ), 1 );
+			m.opacityNode = ( tex ? px.a.mul( U.winter.mul( leafy * 0.35 ).oneMinus() ) : float( 1 ) ).mul( tex ? mix( B.mul( 0.5 ).add( 0.1 ), float( 1 ), waechst( d ) ) : float( 1 ) ); m.alphaTest = 0.45;
+			m.positionNode = select( d.greaterThan( NAH ), vec3( 0, - 999, 0 ), positionLocal ); // weit weg: gar nicht zeichnen
+			return m;
+		};
+		const F = make( natur.tanne, 0, 0 ), LB = make( natur.laub, 1, 0 ), BB = make( natur.laub, 1, 1 ), W = make( null, 0, 0 ), WB = make( null, 0, 1 );
+		for ( let c = 0; c < 6; c ++ ) {
+			const own = list.filter( t => art( t ) === c ); if ( ! own.length ) continue;
+			const [ crown, wood, , , H ] = forest.tpl[ [ 'fichte0', 'fichte1', 'laub0', 'laub1', 'birke0', 'birke1' ][ c ] + ( MID || LOW ? 'fern' : 'nah' ) ], aP = new THREE.InstancedBufferAttribute( Float32Array.from( own.flatMap( t => t.slice( 0, 4 ) ) ), 4 ), aK = new THREE.InstancedBufferAttribute( Float32Array.from( own.flatMap( t => [ c, t[ 4 ], 1, 1 ] ) ), 4 );
+			for ( const [ geo, mat ] of [ [ crown, c < 2 ? F : c < 4 ? LB : BB ], [ wood, c < 4 ? W : WB ] ] ) {
+				const g = new THREE.BufferGeometry(); g.index = geo.index; for ( const k in geo.attributes ) g.setAttribute( k, geo.attributes[ k ] ); g.setAttribute( 'aP', aP ); g.setAttribute( 'aK', aK );
+				const m = new THREE.InstancedMesh( g, mat, own.length ); own.forEach( ( t, i ) => m.setMatrixAt( i, m4.compose( V3( t[ 0 ], t[ 1 ], t[ 2 ] ), qu.setFromAxisAngle( V3( 0, 1, 0 ), ( t[ 7 ] ?? 0 ) + [ 0, 2, 0, 1.3, 0, 2.2 ][ c ] ), V3( 1, 1, 1 ).multiplyScalar( t[ 3 ] / H ) ) ) );
+				m.frustumCulled = false; m.renderOrder = 3; grove.add( m );
+			}
+		}
+		group.add( grove ); seilwald.update = eye => { grove.visible = eye.distanceTo( mitte.center ) < mitte.radius + NAH; };
+	}
+	const art = t => { const v = Math.floor( t[ 6 ] * 100 ); return t[ 5 ] ? v % 10 < 6 ? 2 + v % 2 : 4 + v % 2 : v % 2; };
+	const UMRISS = [ -1.02, -.23, .87, .49, .48, .15, -1.02, .54, .85, .61, .28, .06, -.97, -.06, .84, .08, .7, .34, -.97, .42, .88, .1, .64, .35, -.97, -.22, .83, .06, .4, .31, -.97, .07, .82, .06, .48, .23, -1.02, -.24, .84, .49, .5, .14, -1.02, -.71, .82, .44, .56, .21, -.95, -.04, .86, .07, .76, .26, -.95, .44, .9, .1, .68, .16, -.94, -.2, .83, .05, .42, .3, -.94, .19, .75, .05, .5, .22, -1.01, -.14, .74, .5, .48, .14, -1.02, -.59, .71, .38, .58, .2, -.83, -.13, .86, .05, .78, .27, -.83, .33, .9, .08, .72, .16, -.82, -.17, .74, .04, .42, .3, -.82, .18, .67, .05, .5, .23, -.87, -.02, .58, .47, .52, .08, -1.02, -.11, .54, .36, .6, .13, -.64, -.15, .83, .43, .74, .29, -.64, .11, .85, .09, .74, .19, -.62, -.11, .61, .05, .4, .29, -.62, .09, .6, .03, .48, .19, -.71, -.32, .46, .23, .54, .42, -.82, -.03, .53, .29, .62, .29, -.67, -.19, .75, .38, .78, .28, -.46, -.07, .71, .39, .66, .38, -.37, -.02, .46, .22, .4, .25, -.45, .1, .48, .16, .52, .11, -.52, -.19, .46, .14, .54, .4, -.53, -0, .53, .22, .6, .29, -.67, -.14, .61, .4, .78, .26, -.46, -.18, .66, .35, .62, .42, -.37, .02, .4, .23, .38, .23, -.45, .07, .45, .15, .52, .12 ]; // knapper Umriss jeder Aufnahme: Höhen und halbe Breiten von sechs Ecken, aus werkzeug/talwald/umriss.py
+	function talwald( lists ) {
+		const near = new Set( natur ? lists.flat().filter( t => amSeil( t ) < ( LITE ? 22 : MID ? 28 : 32 ) ) : [] ); seilwald( [ ...near ] );
+		const mat = new THREE.MeshBasicNodeMaterial( { fog: false, side: THREE.DoubleSide } ), P = attribute( 'aP', 'vec4' ), K = attribute( 'aK', 'vec4' ); // Fuß + Höhe; Spalte, Farbton, gespiegelt, Breite
+		const R = P.w.mul( 0.56 ), mid = P.xyz.add( vec3( 0, P.w.mul( 0.53 ), 0 ) ), to = U.eye.sub( mid ), flat = to.xz.length().max( 0.01 ), dir = to.normalize(), right = vec3( to.z.div( flat ), 0, to.x.div( flat ).negate() ), up = cross( dir, right );
+		const steil = atan( to.y, flat ).mul( 57.2958 / 18 ).clamp( 0, 4.999 ), el = varying( steil ), pick = o => uniformArray( Array.from( { length: 36 }, ( _, i ) => V3( ...UMRISS.slice( i * 6 + o, i * 6 + o + 3 ) ) ), 'vec3' ).element( floor( steil ).mul( 6 ).add( K.x ).add( 0.5 ).toInt() );
+		const ecke = positionGeometry.y.add( 1 ).toInt(), wahl = v => select( ecke.equal( 0 ), v.x, select( ecke.equal( 1 ), v.y, v.z ) ), q = vec2( positionGeometry.x.mul( wahl( pick( 3 ) ) ), wahl( pick( 0 ) ) ), at = varying( vec2( q.x.mul( sign( K.z ) ), q.y ).mul( 0.496 ).add( 0.5 ) ), col = varying( K.x ), vR = varying( right ), vU = varying( up ), vD = varying( dir ), flip = varying( sign( K.z ) ), rnd = varying( K.y );
+		mat.positionNode = mid.add( right.mul( q.x.mul( R ) ) ).add( up.mul( q.y.mul( R ) ) );
+		const row = floor( el ), shot = r => texture( talwaldBild, vec2( col.add( at.x ), r.add( at.y ) ).div( 6 ) ), s = mix( shot( row ), shot( row.add( 1 ) ), smoothstep( 0.2, 0.8, el.sub( row ) ) );
+		const leafy = step( 1.5, col ), birch = step( 3.5, col ), b = baumton( s.b, rnd, leafy, birch ), d = positionWorld.sub( cameraPosition ).length();
+		const nx = s.r.mul( 2 ).sub( 1 ).mul( flip ), ny = s.g.mul( 2 ).sub( 1 ), N = normalize( vR.mul( nx ).add( vU.mul( ny ) ).add( vD.mul( nx.mul( nx ).add( ny.mul( ny ) ).oneMinus().max( 0.04 ).sqrt() ) ) );
+		const h = varying( positionWorld.y.sub( P.y ).div( P.w ) ).clamp( 0, 1 ), ao = mix( h.mul( 0.75 ).add( 0.3 ), float( 1 ), 0.1 );
+		const c = schnee( b, N ), weg = varying( select( K.z.abs().greaterThan( 1.5 ), vergeht( to.length() ), float( 0 ) ) );
+		mat.opacityNode = s.a.mul( smoothstep( 40, 300, d ).mul( 0.7 ).add( 1 ) ).mul( U.winter.mul( leafy ).mul( b.leaf ).mul( 0.35 ).oneMinus() ).mul( weg.mul( s.b.mul( 0.7 ).oneMinus().add( 0.25 ) ).mul( 1.3 ).oneMinus() ); mat.alphaTest = 0.45; // in der Ferne großzügiger, sonst dünnen die Kronen aus
+		mat.colorNode = vec4( dunst()( lit( c, N, ao, h.mul( 0.5 ).add( 0.5 ) ) ), 1 );
+		const quad = new THREE.PlaneGeometry( 2, 2, 1, 2 );
+		for ( let i = 0; i < lists.length; i += 2 ) {
+			const list = [ ...lists[ i ], ...lists[ i + 1 ] ]; if ( ! list.length ) continue;
+			list.sort( ( a, b ) => Math.hypot( a[ 0 ] - C.x, a[ 2 ] - C.z ) - Math.hypot( b[ 0 ] - C.x, b[ 2 ] - C.z ) );
+			const g = new THREE.InstancedBufferGeometry(); g.index = quad.index; g.setAttribute( 'position', quad.attributes.position ); g.instanceCount = list.length;
+			const aP = new Float32Array( list.length * 4 ), aK = new Float32Array( list.length * 4 ), box = new THREE.Box3();
+			list.forEach( ( t, k ) => { const v = Math.floor( t[ 6 ] * 100 ), c = art( t ); aP.set( t.slice( 0, 4 ), k * 4 ); aK.set( [ c, t[ 4 ], near.has( t ) ? 2 : v % 3 ? 1 : - 1, c < 2 ? 0.6 : c < 4 ? 0.78 : 0.5 ], k * 4 ); box.expandByPoint( V3( t[ 0 ], t[ 1 ], t[ 2 ] ) ).expandByPoint( V3( t[ 0 ], t[ 1 ] + t[ 3 ], t[ 2 ] ) ); } );
+			g.setAttribute( 'aP', new THREE.InstancedBufferAttribute( aP, 4 ) ); g.setAttribute( 'aK', new THREE.InstancedBufferAttribute( aK, 4 ) );
+			g.boundingBox = box; g.boundingSphere = box.getBoundingSphere( new THREE.Sphere() ); g.boundingSphere.radius += 8;
+			const m = new THREE.Mesh( g, mat ); m.renderOrder = 4; group.add( m );
+		}
+	}
+
+	// --- Bergwald und Talwald: Bilder der echten Bäume aus sechs Höhenwinkeln, je Baum nur vier Dreiecke. Ohne das Bild einfache Kegel und Kugeln
 	{
 		const cone = ( y0, y1, r, n, seed ) => { const g = new THREE.ConeGeometry( r, y1 - y0, n, 1, true ).translate( 0, ( y0 + y1 ) / 2, 0 ), p = g.attributes.position; for ( let i = 0; i < p.count; i ++ ) if ( p.getY( i ) < y0 + 0.01 ) { const k = 1 + ( ( i * 7 + seed ) % 3 - 1 ) * 0.16; p.setXYZ( i, p.getX( i ) * k, p.getY( i ) - 0.02 * ( ( i + seed ) % 2 ), p.getZ( i ) * k ); } return g; };
 		const fir = mergeGeometries( [ cone( 0, 0.5, 0.19, LOW ? 5 : 7, 0 ), cone( 0.28, 0.78, 0.14, LOW ? 5 : 7, 1 ), cone( 0.55, 1, 0.085, LOW ? 4 : 6, 2 ) ] ), round = ( () => { const g = new THREE.IcosahedronGeometry( 0.3, LITE ? 1 : 2 ), p = g.attributes.position; for ( let i = 0; i < p.count; i ++ ) { const x = p.getX( i ), y = p.getY( i ), z = p.getZ( i ), k = 1 + 0.3 * noise( x * 5.5 + y * 4 + 3, z * 5.5 - y * 4 ) + 0.16 * noise( x * 13 - y * 9, z * 13 + y * 8 ); p.setXYZ( i, x * k, y * k * 1.12 + 0.5, z * k ); } return g; } )();
@@ -2717,18 +2807,29 @@ const gipfel = ( () => {
 		c = mix( c, vec3( 0.5, 0.55, 0.62 ), U.winter.mul( smoothstep( 0.15, 0.8, N.y.add( T.x.mul( 0.25 ) ) ) ).mul( 0.85 ) );
 		c = mix( c, mix( vec3( 0.16, 0.12, 0.085 ), vec3( 0.6, 0.65, 0.72 ), U.winter ), step( 1.5, T.x ) );
 		mat.colorNode = air( lit( c.mul( h.mul( 0.9 ).add( 0.5 ) ).mul( clump.mul( 0.75 ).add( 1 ).max( 0.3 ) ), N, h.mul( 0.5 ).add( 0.5 ) ), false );
-		const want = LOW ? 3000 : LITE ? 5000 : MID ? 9000 : 13000, SECT = 8, lists = Array.from( { length: SECT * 2 }, () => [] ), cell = new Set();
-		for ( let t = 0, n = 0; n < want && t < want * 14; t ++ ) {
-			const a = q0() * Math.PI * 2, d = 38 + 560 * Math.pow( q0(), 0.9 ), x = C.x + Math.sin( a ) * d, z = C.z + Math.cos( a ) * d, y = high( x, z ), key = Math.round( x / 3.6 ) + ':' + Math.round( z / 3.6 );
+		const want = ! talwaldBild ? LOW ? 3000 : LITE ? 5000 : MID ? 9000 : 13000 : LOW ? 5500 : LITE ? 7500 : MID ? 15000 : 20000, SECT = 8, lists = Array.from( { length: SECT * 2 }, () => [] ), cell = new Set(), sx = SEIL.x - SEIL.top[ 0 ], sz = SEIL.z - SEIL.top[ 2 ], sl = Math.hypot( sx, sz ), eng = []; // eng: Bäume, die man von der Seilrutsche aus nah sieht
+		const extra = talwaldBild ? LITE ? 6000 : 9000 : 0; // zuerst dicht an der Seilrutsche, damit dort trotz Abstand ein geschlossener Wald steht
+		for ( let t = - extra, n = 0; n < want && t < want * 14; t ++ ) {
+			let a = q0() * Math.PI * 2, d = 38 + 560 * Math.pow( q0(), talwaldBild ? 0.66 : 0.9 );
+			if ( t < 0 ) { const k = q( 0.08, 1.25 ), o = q( - 50, 50 ) / sl, u = SEIL.top[ 0 ] + sx * k + sz * o - C.x, v = SEIL.top[ 2 ] + sz * k - sx * o - C.z; a = ( Math.atan2( u, v ) + Math.PI * 2 ) % ( Math.PI * 2 ); d = Math.hypot( u, v ); if ( d < 38 ) continue; }
+			const x = C.x + Math.sin( a ) * d, z = C.z + Math.cos( a ) * d, y = high( x, z ), key = Math.round( x / 3.6 ) + ':' + Math.round( z / 3.6 );
 			if ( cell.has( key ) ) continue;
 			const ny = slope( x, z, 1.5 ), n1 = noise( x * 0.05, z * 0.05 ), n2 = noise( x * 0.35, z * 0.35 + y * 0.2 ), k = woodAt( x, z, y, ny, d, n1, n2 );
 			if ( k < 0.15 || q0() > k * 1.3 || Math.hypot( x - distant.hut?.position.x, z - distant.hut?.position.z ) < 12 ) continue;
+			const leafy = y < 42 && q0() < 0.12 + 0.45 * S( noise( x / 55, z / 55 ), 0, 0.35 ) ? 1 : 0;
+			const H = L( 4.5, 13, 1 - S( y, 45, 100 ) ) * q( 0.72, 1.3 ) * ( LITE ? 1.15 : 1 ); // zur Baumgrenze hin kleiner
+			if ( talwaldBild && Math.abs( ( x - SEIL.top[ 0 ] ) * sz - ( z - SEIL.top[ 2 ] ) * sx ) / sl < 50 ) { // dort Abstand halten: ineinander stehende Kronen ergäben gerade Schnittkanten
+				const r = H * ( leafy ? 0.36 : 0.28 ); if ( eng.some( o => ( o[ 0 ] - x ) ** 2 + ( o[ 1 ] - z ) ** 2 < ( ( o[ 2 ] + r ) * 0.74 ) ** 2 ) ) continue;
+				eng.push( [ x, z, r ] );
+			}
 			cell.add( key ); n ++;
-			const leafy = y < 42 && q0() < 0.12 + 0.45 * S( noise( x / 55, z / 55 ), 0, 0.35 ) ? 1 : 0, grow = S( y, 105, 40 ); // zur Baumgrenze hin kleiner
-			lists[ Math.floor( a / Math.PI / 2 * SECT ) * 2 + leafy ].push( [ x, y - 0.4, z, L( 4.5, 13, 1 - S( y, 45, 100 ) ) * q( 0.72, 1.3 ) * ( LITE ? 1.15 : 1 ), q0(), leafy, q( 0, 6.28 ) ] );
+			lists[ Math.floor( a / Math.PI / 2 * SECT ) * 2 + leafy ].push( [ x, y - 0.4, z, H, q0(), leafy, q( 0, 6.28 ) ] );
 		}
+		for ( const t of lists.flat() ) { const r = t[ 3 ] * ( t[ 5 ] ? 0.36 : 0.3 ); dach.blob( t[ 0 ], t[ 2 ], r * 1.5, 0.35 ); dach.blob( t[ 0 ], t[ 2 ], r, 0.5 ); }
+		dach.bake();
 		const m4 = new THREE.Matrix4(), qu = new THREE.Quaternion();
-		lists.forEach( ( list, i ) => {
+		if ( talwaldBild ) talwald( lists );
+		else lists.forEach( ( list, i ) => {
 			if ( ! list.length ) return;
 			const g = ( i % 2 ? round : fir ).clone(), m = new THREE.InstancedMesh( g, mat, list.length );
 			g.setAttribute( 'aT', new THREE.InstancedBufferAttribute( Float32Array.from( list.flatMap( t => [ t[ 4 ], t[ 5 ] ] ) ), 2 ) );
@@ -2865,7 +2966,7 @@ const gipfel = ( () => {
 	} )();
 	let clock = 0;
 	function update( dt ) {
-		clock += dt;
+		clock += dt; seilwald.update?.( U.eye.value );
 		const day = U.night.value < 0.5 && weather.k < 0.6;
 		for ( const b of birds ) {
 			b.o.visible = day; if ( ! day ) continue;
