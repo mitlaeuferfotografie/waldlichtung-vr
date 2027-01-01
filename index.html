@@ -534,6 +534,8 @@ const quests = ( () => {
 		[ 'see', 'hin', 'Zum Bergsee gehen', 'Der Wegweiser steht rechts am Waldrand' ],
 		[ 'see', 'kanu', 'Eine Runde mit dem Kanu paddeln', 'Es liegt neben dem Steg (nicht im Winter)' ],
 		[ 'see', 'angeln', 'Einen Fisch fangen und wieder freilassen', 'Die Angel lehnt am Stegende, im Winter liegt sie am Eisloch' ],
+		[ 'see', 'tauchen', 'Im Bergsee tauchen', 'An der Badeleiter am Steg ins Wasser steigen' ],
+		[ 'see', 'hecht', 'Den Hecht im Laichkraut entdecken', 'Er steht ganz still zwischen den hohen Wasserpflanzen' ],
 		[ 'see', 'eis', 'Schlittschuh laufen', 'Im Winter stehen die Schlittschuhe am Anfang des Stegs' ],
 		[ 'spiel', 'schneeball', 'Schnee von einem Baum schütteln', 'Im Winter mit einem Schneeball auf Stamm oder Zweige werfen' ],
 		[ 'spiel', 'schneemann', 'Einen Schneemann bauen', 'Drei Kugeln rollen, dann Äste, Steine und den Zapfen anstecken, die ringsum liegen' ],
@@ -1003,7 +1005,7 @@ const overcast = ( () => {
 } )();
 
 // --- Nebel: Ferndunst + Bodennebel in den Senken (morgens/abends/nachts), Dunst leuchtet zur Sonne hin
-U.mist = uniform( 0.2 );
+U.mist = uniform( 0.2 ); U.nass = uniform( 0 ); U.nassFarbe = uniform( new THREE.Color( 0.03, 0.2, 0.2 ) ); // nass = 1: das Auge ist unter Wasser
 {
 	const d = positionView.z.negate();
 	const far = d.mul( reference( 'density', 'float', scene.fog ).add( U.rain.mul( 0.008 ) ) );
@@ -1012,7 +1014,7 @@ U.mist = uniform( 0.2 );
 	const drift = LOW || MID ? float( 1 ) : mx_noise_float( vec3( positionWorld.xz.mul( 0.06 ).add( time.mul( 0.04 ) ), 0 ) ).mul( 0.6 ).add( 0.8 );
 	const f2 = d.mul( - 0.045 ).exp().oneMinus().mul( low ).mul( drift ).mul( U.mist ).clamp( 0, 0.9 ).oneMinus();
 	const glow = pow( max( dot( normalize( positionWorld.sub( cameraPosition ) ), U.sunDir ), 0 ), 8 ).mul( U.night.oneMinus() ).mul( 0.28 );
-	scene.fogNode = fog( mix( U.fogColor, U.sunColor.mul( 0.95 ), glow ), f1.mul( f2 ).oneMinus() );
+	scene.fogNode = fog( mix( mix( U.fogColor, U.sunColor.mul( 0.95 ), glow ), U.nassFarbe, U.nass ), mix( f1.mul( f2 ).oneMinus(), d.mul( - 0.085 ).sub( 0.12 ).exp().oneMinus(), U.nass ) );
 }
 
 // Licht für die Ferne: Sonne, Himmelslicht, Alpenglühen
@@ -4568,7 +4570,7 @@ const bergsee = ( () => {
 			const weiss = smoothstep( 0.5, 0.72, N.y.add( korn.mul( 0.2 ) ) ).mul( smoothstep( - 0.02, 0.05, tief.negate() ) ).mul( U.winter ); stoffe.colorNode = mix( stoffe.colorNode, SNOW.mul( n2.mul( 0.05 ).add( korn.mul( 0.08 ) ).add( 0.96 ) ), weiss );
 			stoffe.roughnessNode = mix( float( 0.95 ), float( 0.5 ), nass.mul( weiss.oneMinus() ) );
 			const bu = st.xy.sub( 0.5 ).mul( max( gras, inWald ).oneMinus() ); stoffe.normalNode = normalize( N.add( vec3( bu.x, 0, bu.y ).mul( 1.7 ).mul( weiss.mul( 0.8 ).oneMinus() ).mul( nahe ) ) ).transformDirection( cameraViewMatrix );
-			stoffe.outputNode = vec4( air( output.rgb, false ), 1 );
+			stoffe.outputNode = vec4( air( mix( output.rgb, vec3( 0.0006, 0.0024, 0.003 ), smoothstep( 1.2, 7, tief ) ), false ), 1 ); // in der Tiefe verliert sich der Grund, sonst glänzt er durch
 		}
 		const CH = LOW ? 60 : 72, hoehe = ( x, z ) => boden( x, z );
 		for ( let c = 0; c < strahlen.length - 1; c += CH ) {
@@ -4622,7 +4624,7 @@ const bergsee = ( () => {
 		for ( const a of [ 2.2, 5.1, 8, 10.9, 13.9 ] ) for ( const b of [ - 0.76, 0.76 ] ) pfahl( a, b, b > 0 && a > 5 ? 0.46 : - 0.05 ); for ( const a of [ 10.9, 13.9 ] ) pfahl( a, STEG.pb + 0.12, 0.5 );
 		{ for ( const b of [ 1.02, 1.42 ] ) { const u = sw( 12.5, b, - 2.1 ), o = sw( 12.5, b - 0.03, 0.85 ); list.push( stick( u, o, 0.028 ) ); } for ( let y = - 1.9; y < 0.1; y += 0.29 ) list.push( stick( sw( 12.5, 1, y ), sw( 12.5, 1.44, y ), 0.021 ) ); } // Badeleiter
 		for ( const g of list ) for ( const k of Object.keys( g.attributes ) ) if ( ! [ 'position', 'normal', 'aG' ].includes( k ) ) g.deleteAttribute( k );
-		const m = new THREE.Mesh( mergeGeometries( list.map( g => g.index ? g.toNonIndexed() : g ) ), grauholz ); m.castShadow = m.receiveShadow = true; group.add( m );
+		const m = new THREE.Mesh( mergeGeometries( list.map( g => g.index ? g.toNonIndexed() : g ) ), grauholz ); m.castShadow = m.receiveShadow = true; m.userData.nass = true; group.add( m );
 	}
 	// --- Felsblöcke am Ufer und im Flachen
 	const felsen = [];
@@ -4631,7 +4633,7 @@ const bergsee = ( () => {
 		const block = ( s, e, v ) => { ort( s / R0, e, p ); const { x, z } = p; if ( aufSteg( x, z, 0.5 + v * 0.4 ) ) return; const w = q( 0, 6.28 ); list.push( natur ? natur.scan( 'rock_moss_set_' + names[ n ++ % 6 ], x, z, v, 0.22, w, e > 1 ? 0.5 : 0.1, undefined, boden ) : rockGeo( n ++, 2 ).scale( v * 0.5, v * 0.36, v * 0.42 ).translate( x, boden( x, z ) + v * 0.08, z ) ); felsen.push( [ x, z, v * 0.45 ] ); };
 		for ( const [ s, e, v ] of [ [ - 9, - 2.2, 1.9 ], [ - 10.6, - 0.6, 1.1 ], [ - 7.4, - 1, 0.7 ], [ 8.5, - 3.4, 1.4 ], [ 10.5, - 1.2, 2.3 ], [ 12.6, 0.6, 1.3 ], [ - 13.5, 3.5, 1.5 ], [ 6.2, 4.5, 0.8 ], [ - 5.4, 9.5, 1.1 ] ] ) block( s, e, v );
 		for ( let i = 0; i < ( LOW ? 30 : 70 ); i ++ ) { const s = q( 12, 60 ) * ( q0() < 0.5 ? - 1 : 1 ); block( s, q( - 4, 2.5 ), q( 0.35, 1.5 ) ); } for ( let i = 0; i < ( LOW ? 24 : 60 ); i ++ ) block( q( - 17, 17 ), q( - 6, 6 ), q( 0.12, 0.4 ) );
-		const m = new THREE.Mesh( mergeGeometries( list ), natur ? natur.steinMat : rockMat ); m.receiveShadow = true; group.add( m );
+		const m = new THREE.Mesh( mergeGeometries( list ), natur ? natur.steinMat : rockMat ); m.receiveShadow = true; m.userData.nass = true; group.add( m );
 	}
 	// --- Gras am Ufer und Schilf im Flachen: dasselbe Halm-Material wie am Gipfel
 	{
@@ -4653,7 +4655,7 @@ const bergsee = ( () => {
 	blocks.push( [ schild.x, schild.z, 0.35 ] );
 
 	const sicher = V3( 0, 0, 0 );
-	const api = { group, LV, F, T, O, sw, STEG, boden, hoch, wo, ort, R0, kreis, start, yaw, da, eisig, aufSteg, felsen,
+	const api = { group, LV, F, T, O, sw, STEG, boden, hoch, wo, ort, R0, kreis, start, yaw, da, eisig, aufSteg, felsen, kies,
 		hold( p ) { // am Ufer, auf dem Steg und ein paar Schritte ins Wasser; im Winter trägt das Eis
 			for ( const [ x, z, r ] of blocks ) pushOut( p, x, z, r ); for ( const [ x, z, r ] of felsen ) if ( r > 0.3 ) pushOut( p, x, z, r ); for ( const t of hain.nah( p.x, p.z, 2 ) ) pushOut( p, t[ 0 ], t[ 2 ], 0.5 );
 			const { e, s } = wo( p.x, p.z ), ok = aufSteg( p.x, p.z ) || e < 30 && Math.abs( s ) < 52 && ( eisig() ? e > - 60 : e > - 2.6 );
@@ -4939,6 +4941,179 @@ const seefahrt = ( () => {
 	const _k = V3( 0, 0, 0 ), _k2 = V3( 0, 0, 0 ), _k3 = V3( 0, 0, 0 );
 	{ const alt = kahn.grab; kahn.grab = i => { if ( angel.an && inputs[ i ]?.handedness === 'left' && ! glide.on ) { angel.weg(); return true; } return alt( i ); }; const vr = kahn.vr; kahn.vr = ( move, dt ) => { const w = [ ...zu ]; vr( move, dt ); for ( const i of [ 0, 1 ] ) if ( w[ i ] && ! zu[ i ] && angel.an ) lass( i ); }; }
 	return api;
+} )();
+
+// ---------------------------------------------------------------------------
+// Tauchen im Bergsee. Unter Wasser wird eine eigene, kleine Welt gezeichnet: Grund, Armleuchteralgen,
+//   Laichkraut, versunkene Stämme, Fische. Alles andere ruht so lange, das Wasser lässt ja nur gut 30 m Sicht.
+// ---------------------------------------------------------------------------
+const tauchgang = ( () => {
+	const M = THREE.MathUtils, S = M.smoothstep, L = M.lerp, { noise } = distant, { LV, sw, STEG, F, T, wo, ort, R0, boden, kreis, da, eisig, aufSteg, group, kies } = bergsee, q0 = mulberry32( 771 ), q = ( a, b ) => a + ( b - a ) * q0(), rnd = ( a, b ) => a + Math.random() * ( b - a );
+	const ding = ( n, v, p, g ) => klang.audio.ding?.( n, v, p, g ), _a = V3( 0, 0, 0 ), _b = V3( 0, 0, 0 ), _c = V3( 0, 0, 0 ), _f = V3( 0, 0, 0 ), _m = new THREE.Matrix4(), exp = n => n.exp();
+	const sagen = ( t, sec = 7 ) => { if ( inVR ) { labelHint = true; showVRLabel( t, sec ); } else { steig.gleit.hilfe( t.replace( '\n', ' · ' ), sec ); document.getElementById( 'flughilfe' ).style.bottom = 'calc(122px + env(safe-area-inset-bottom))'; } };
+	const welt = new THREE.Group(); welt.visible = false; group.add( welt );
+
+	// ======================= Licht unter Wasser =======================
+	const sicht = 0.072, lampe = uniform( 0 ), tagL = U.farSky.mul( 0.95 ).add( U.farSun.mul( 0.5 ).mul( max( U.sunDir.y, 0 ) ) ), tiefAuge = float( LV ).sub( cameraPosition.y ).max( 0 );
+	const wasser = dir => mix( vec3( 0.005, 0.052, 0.062 ), vec3( 0.055, 0.25, 0.27 ), smoothstep( - 0.55, 0.95, dir.y ) ).mul( tagL ).mul( exp( tiefAuge.mul( - 0.045 ) ) );
+	const trueb = ( c, pos ) => { const to = pos.sub( cameraPosition ), d = to.length(); return mix( wasser( to.div( d ) ), c, exp( d.mul( - sicht ) ) ); };
+	const wz = ( p, k, a, b ) => natur ? texture( natur.wave, p.mul( k ).add( vec2( time.mul( a ), time.mul( b ) ) ) ).z : noise2( p.mul( k * 6 ).add( time.mul( a * 6 ) ) );
+	const netz = pos => { const tief = float( LV ).sub( pos.y ), p = pos.xz.sub( U.sunDir.xz.mul( tief.mul( 0.6 ) ) ); return pow( wz( p, 0.37, 0.03, 0.021 ).sub( wz( p.add( 3.1 ), 0.43, - 0.026, 0.017 ) ).abs().mul( 3.4 ).oneMinus().max( 0 ), 3 ).mul( wz( p, 0.11, - 0.012, 0.009 ).mul( 1.5 ).add( 0.1 ) ).mul( exp( tief.mul( - 0.17 ) ) ).mul( smoothstep( 0, 0.5, tief ) ); }; // Lichtnetz der Wellen
+	const licht = ( albedo, N, pos, kraft = 1 ) => { // ungefähr, aber günstig: Himmel von oben, Sonne durchs Wellennetz, Farben verblassen mit der Tiefe
+		const tief = float( LV ).sub( pos.y ).max( 0 ), filt = exp( tief.mul( vec3( - 0.13, - 0.036, - 0.032 ) ) ), oben = N.y.mul( 0.5 ).add( 0.5 ), sonne = U.farSun.mul( max( dot( N, normalize( vec3( U.sunDir.x, 1.2, U.sunDir.z ) ) ), 0 ) ).mul( max( U.sunDir.y, 0 ) ).mul( netz( pos ).mul( 2.6 * kraft ).add( 0.3 ) ), to = pos.sub( cameraPosition ), d = to.length();
+		return trueb( albedo.mul( U.farSky.mul( oben.mul( 0.85 ).add( 0.25 ) ).add( sonne ) ).mul( filt ).add( albedo.mul( vec3( 1.5, 1.35, 1 ) ).mul( lampe ).mul( exp( d.mul( - 0.24 ) ) ) ), pos );
+	};
+	const stoffU = ( farbe, opt = {} ) => { const m = new THREE.MeshBasicNodeMaterial( { fog: false, side: opt.zwei ? THREE.DoubleSide : THREE.FrontSide } ); m.colorNode = licht( farbe, opt.N ?? normalWorldGeometry, positionWorld, opt.netz ?? 1 ); return m; };
+
+	// ======================= Grund =======================
+	// wo wächst was: Armleuchteralgen in Teppichen zwischen 4 und 12 m, Laichkraut in Gruppen
+	const wiese = ( x, z ) => { const { e } = wo( x, z ), d = - e; return S( noise( x * 0.055 + 3, z * 0.055 ) + 0.35 * noise( x * 0.2, z * 0.2 ), - 0.12, 0.22 ) * S( d, 9, 16 ) * ( 1 - S( d, 58, 78 ) ); };
+	{
+		const ds = LOW ? 2.6 : LITE ? 1.8 : 1.25, SS = [], EE = []; for ( let s = - 88; s <= 88; s += ds ) SS.push( s ); for ( let e = 1.2; e > - 108; e -= LOW ? 2.2 : L( 0.6, 1.9, S( - e, 2, 50 ) ) * ( LITE ? 1.4 : 1 ) ) EE.push( e );
+		const P = [], N = [], A = [], I = [], p = {}, W = EE.length, n = V3( 0, 0, 0 ); SS.forEach( ( s, i ) => EE.forEach( ( e, j ) => { ort( s / R0, e, p ); const { x, z } = p, h = 0.5; P.push( x, boden( x, z ) + 0.16 * noise( x * 0.35, z * 0.35 ) * S( - e, 8, 20 ), z ); n.set( boden( x - h, z ) - boden( x + h, z ), 2 * h, boden( x, z - h ) - boden( x, z + h ) ).normalize(); N.push( n.x, n.y, n.z ); A.push( wiese( x, z ), - e ); if ( i && j ) { const k = i * W + j; I.push( k - W - 1, k - W, k - 1, k - 1, k - W, k ); } } ) );
+		{ const a = V3( ...P.slice( I[ 0 ] * 3, I[ 0 ] * 3 + 3 ) ), b = V3( ...P.slice( I[ 1 ] * 3, I[ 1 ] * 3 + 3 ) ).sub( a ), c = V3( ...P.slice( I[ 2 ] * 3, I[ 2 ] * 3 + 3 ) ).sub( a ); if ( b.cross( c ).y < 0 ) for ( let k = 0; k < I.length; k += 3 ) [ I[ k ], I[ k + 1 ] ] = [ I[ k + 1 ], I[ k ] ]; }
+		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'normal', new THREE.Float32BufferAttribute( N, 3 ) ); g.setAttribute( 'aW', new THREE.Float32BufferAttribute( A, 2 ) ); g.setIndex( I );
+		const w = attribute( 'aW', 'vec2' ), xz = positionWorld.xz, st = texture( kies, xz.div( 0.95 ) ), st2 = texture( kies, vec2( xz.y, xz.x.negate() ).div( 2.7 ) ), n1 = noise2( xz.mul( 0.23 ) ), n2 = noise2( xz.mul( 1.7 ) ), schlamm = smoothstep( 0.05, 0.75, w.y.mul( 0.05 ).sub( 0.3 ).add( n1.mul( 0.75 ) ).sub( st2.a.mul( 0.35 ) ) );
+		const stein = mix( vec3( 0.07, 0.068, 0.055 ), vec3( 0.38, 0.37, 0.32 ), st.b ).mul( st.a.mul( 0.6 ).add( 0.4 ) ).mul( mix( vec3( 1 ), vec3( 0.72, 0.8, 0.42 ), smoothstep( - 0.3, 0.5, n1.add( n2.mul( 0.5 ) ) ).mul( smoothstep( 1.5, 6, w.y ) ) ) ), sand = mix( vec3( 0.27, 0.25, 0.19 ), vec3( 0.37, 0.35, 0.27 ), n2.mul( 0.5 ).add( 0.5 ) ).mul( n1.mul( 0.14 ).add( 0.95 ) ), c = mix( mix( stein, sand, schlamm ), mix( vec3( 0.03, 0.05, 0.015 ), vec3( 0.1, 0.15, 0.04 ), natur ? lum( texture( natur.boden, xz.mul( 0.9 ) ).rgb ).mul( 2.6 ).mul( lum( texture( natur.boden, xz.mul( 0.23 ) ).rgb ).mul( 3 ) ).clamp( 0, 1 ) : n2.mul( 0.5 ).add( 0.5 ) ), w.x.mul( 0.88 ) );
+		const bu = st.xy.sub( 0.5 ).mul( schlamm.mul( 0.85 ).oneMinus() ).add( vec2( n2, noise2( xz.mul( 1.7 ).add( 9 ) ) ).mul( 0.05 ) ), NN = normalize( normalWorldGeometry.add( vec3( bu.x, 0, bu.y ).mul( 1.5 ) ) ), m = new THREE.Mesh( g, stoffU( c, { N: NN } ) ); m.frustumCulled = false; welt.add( m );
+	}
+
+	// ======================= Pflanzen =======================
+	const zellen = new Map(), CELL = 15, felder = []; // Zellen, damit nur gezeichnet wird, was man sehen kann
+	const inZelle = ( x, z ) => { const k = Math.floor( x / CELL ) + ':' + Math.floor( z / CELL ); let c = zellen.get( k ); if ( ! c ) { zellen.set( k, c = { x: ( Math.floor( x / CELL ) + 0.5 ) * CELL, z: ( Math.floor( z / CELL ) + 0.5 ) * CELL, P: [], A: [], C: [], N: [], I: [] } ); } return c; };
+	const punkt = ( c, x, y, z, t, ph, f, n ) => { c.P.push( x, y, z ); c.A.push( t, ph ); c.C.push( ...f ); c.N.push( ...n ); return c.P.length / 3 - 1; };
+	{
+		const p = {}, CH = LOW ? 800 : LITE ? 1700 : MID ? 3000 : 4600, mitte = {}; // Armleuchteralgen: niedrige, struppige Büschel
+		for ( let i = 0, n = 0; i < CH * 9 && n < CH; i ++ ) {
+			if ( i % 7 === 0 ) ort( q( - 62, 62 ) / R0, - 9 - 65 * Math.pow( q0(), 1.25 ), mitte ); const x = mitte.x + q( - 1, 1 ) * q( 0, 0.9 ), z = mitte.z + q( - 1, 1 ) * q( 0, 0.9 ); if ( wiese( x, z ) < q( 0.2, 0.75 ) ) continue; n ++; const y = boden( x, z ) + 0.16 * noise( x * 0.35, z * 0.35 ) - 0.03, c = inZelle( x, z ), H = q( 0.22, 0.52 ), gr = q( 0.75, 1.25 );
+			for ( let k = 0; k < ( LITE ? 9 : 13 ); k ++ ) { const w = q( 0, 6.28 ), lean = q( 0.05, 0.42 ) * H / 0.35, cx = Math.cos( w ), sz = Math.sin( w ), bx = x + cx * 0.05 * q( 0, 2 ), bz = z + sz * 0.05 * q( 0, 3 ), h = H * q( 0.55, 1.1 ), br = q( 0.005, 0.0105 ) * ( LITE ? 1.35 : 1 ); let v = []; for ( let j = 0; j < 3; j ++ ) { const t = j / 2, b = br * [ 0.7, 1, 0.25 ][ j ], f = [ 0.055 + 0.13 * t, 0.085 + 0.2 * t, 0.018 + 0.05 * t ].map( a => a * gr ), mx = bx + cx * lean * t * t, mz = bz + sz * lean * t * t; v.push( punkt( c, mx - sz * b, y + h * t, mz + cx * b, t * 0.35, x * 0.7 + z, f, [ cx * 0.5, 0.85, sz * 0.5 ] ), punkt( c, mx + sz * b, y + h * t, mz - cx * b, t * 0.35, x * 0.7 + z, f, [ cx * 0.5, 0.85, sz * 0.5 ] ) ); } for ( let j = 0; j < 2; j ++ ) c.I.push( v[ j * 2 ], v[ j * 2 + 1 ], v[ j * 2 + 2 ], v[ j * 2 + 1 ], v[ j * 2 + 3 ], v[ j * 2 + 2 ] ); }
+		}
+		// Laichkraut: hohe Stängel mit Blättern, in lichten Wäldchen; eines davon ist das Versteck des Hechts
+		for ( const [ s0, e0, r, n ] of [ [ - 17, - 24, 6, 26 ], [ 21, - 21, 5.5, 22 ], [ 3, - 33, 4, 11 ], [ - 36, - 30, 7, 22 ], [ 40, - 33, 7, 20 ], [ - 27, - 14, 4, 12 ] ] ) {
+			felder.push( [ s0, e0 ] ); for ( let i = 0; i < ( LOW ? n * 0.4 : LITE ? n * 0.65 : n ); i ++ ) {
+				const a = q( 0, 6.28 ), R = r * Math.sqrt( q0() ); ort( ( s0 + Math.cos( a ) * R ) / R0, e0 + Math.sin( a ) * R, p ); const y = boden( p.x, p.z ), tief = LV - y; if ( tief < 1.6 ) continue; const c = inZelle( p.x, p.z );
+				for ( let k = 0; k < 3; k ++ ) { const x = p.x + q( - 0.3, 0.3 ), z = p.z + q( - 0.3, 0.3 ), H = Math.min( tief - 0.35, q( 1.6, 5.2 ) ), ph = x * 0.35 + z * 0.3, bx = q( - 0.4, 0.4 ), bz = q( - 0.4, 0.4 ), N = Math.round( H / ( LITE ? 0.2 : 0.125 ) ), mitte = t => [ x + bx * t * t, y + H * t, z + bz * t * t ]; let alt = null;
+					for ( let j = 0; j <= N; j ++ ) { const t = j / N, [ mx, my, mz ] = mitte( t ), f = [ 0.1 + 0.1 * t, 0.12 + 0.17 * t, 0.03 + 0.03 * t ], v = [ punkt( c, mx - 0.009, my, mz, t * H * 0.3, ph, [ 0.16, 0.13, 0.05 ], [ 0, 0.7, 0.7 ] ), punkt( c, mx + 0.009, my, mz, t * H * 0.3, ph, [ 0.16, 0.13, 0.05 ], [ 0, 0.7, 0.7 ] ) ]; if ( alt ) c.I.push( alt[ 0 ], alt[ 1 ], v[ 0 ], alt[ 1 ], v[ 1 ], v[ 0 ] ); alt = v;
+						for ( let b = 0; b < 2; b ++ ) { const w = j * 1.9 + b * 3.14 + k, l = q( 0.13, 0.23 ) * ( 1 - 0.4 * t ), cx = Math.cos( w ), sz = Math.sin( w ), br = l * 0.16, n2 = [ - cx * 0.4, 0.9, - sz * 0.4 ], u = [ punkt( c, mx, my, mz, t * H * 0.3, ph, f.map( v => v * 0.7 ), n2 ), punkt( c, mx + cx * l * 0.5 - sz * br, my + 0.03, mz + sz * l * 0.5 + cx * br, t * H * 0.3, ph, f, n2 ), punkt( c, mx + cx * l * 0.5 + sz * br, my + 0.03, mz + sz * l * 0.5 - cx * br, t * H * 0.3, ph, f, n2 ), punkt( c, mx + cx * l, my - 0.005, mz + sz * l, t * H * 0.3, ph, f.map( v => v * 1.2 ), n2 ) ]; c.I.push( u[ 0 ], u[ 1 ], u[ 2 ], u[ 1 ], u[ 3 ], u[ 2 ] ); }
+					}
+				}
+			}
+		}
+		const a = attribute( 'aA', 'vec2' ), mat = stoffU( attribute( 'color', 'vec3' ), { zwei: true, netz: 0.7, N: normalize( attribute( 'aN', 'vec3' ) ) } ), wieg = a.x.mul( a.x ).mul( 0.35 ).add( a.x.mul( 0.12 ) ); mat.positionNode = positionGeometry.add( vec3( sin( time.mul( 0.62 ).add( a.y ) ).mul( wieg ), 0, sin( time.mul( 0.47 ).add( a.y.mul( 1.3 ) ) ).mul( wieg ).mul( 0.7 ) ) );
+		for ( const c of zellen.values() ) { const g = new THREE.BufferGeometry(); for ( const [ k, v, n ] of [ [ 'position', c.P, 3 ], [ 'aA', c.A, 2 ], [ 'color', c.C, 3 ], [ 'aN', c.N, 3 ] ] ) g.setAttribute( k, new THREE.Float32BufferAttribute( v, n ) ); g.setIndex( c.I ); c.m = new THREE.Mesh( g, mat ); welt.add( c.m ); for ( const k of 'PACNI' ) c[ k ] = null; }
+	}
+
+	// ======================= Felsen und versunkene Stämme =======================
+	{
+		const list = [], names = [ '01_rock05', '02_rock11', '01_rock04', '02_rock10', '02_rock08', '01_rock01' ], p = {}; let n = 0; const stein = ( s, e, v ) => { ort( s / R0, e, p ); list.push( natur ? natur.scan( 'rock_moss_set_' + names[ n ++ % 6 ], p.x, p.z, v, 0.24, q( 0, 6.28 ), 0.25, undefined, boden ) : rockGeo( n ++, 2 ).scale( v * 0.5, v * 0.36, v * 0.42 ).translate( p.x, boden( p.x, p.z ) + v * 0.08, p.z ) ); };
+		for ( const [ s, e, v ] of [ [ 10, - 27, 3.4 ], [ 13.4, - 29, 2.2 ], [ 8, - 30.5, 1.7 ], [ 11.5, - 24.6, 1 ], [ - 6, - 42, 4.2 ], [ - 10, - 44, 2.4 ], [ - 2.6, - 44.5, 1.8 ], [ 28, - 45, 3.6 ], [ 32, - 42.5, 2 ], [ - 30, - 50, 3.9 ], [ - 26, - 20, 1.8 ] ] ) stein( s, e, v ); for ( let i = 0; i < ( LOW ? 20 : 46 ); i ++ ) stein( q( - 58, 58 ), - q( 7, 62 ), q( 0.3, 1.1 ) );
+		const g = mergeGeometries( list ), grau = natur ? lum( texture( natur.boden, positionWorld.xz.add( positionWorld.y ).mul( 0.7 ) ).rgb ).mul( 2.2 ) : float( 0.8 ), nn = noise2( positionWorld.xz.mul( 0.9 ).add( positionWorld.y ) ), m = new THREE.Mesh( g, stoffU( mix( vec3( 0.2, 0.195, 0.17 ), vec3( 0.1, 0.125, 0.045 ), smoothstep( 0.1, 0.8, normalWorldGeometry.y.add( nn.mul( 0.5 ) ) ) ).mul( grau.mul( 0.75 ).add( 0.4 ) ) ) ); welt.add( m );
+		const hl = [], stamm = ( s, e, w, l, r, heb, neig ) => { ort( s / R0, e, p ); const y = boden( p.x, p.z ), d = V3( Math.sin( w ) * Math.cos( neig ), Math.sin( neig ), Math.cos( w ) * Math.cos( neig ) ), rot = new THREE.Quaternion().setFromUnitVectors( V3( 0, 1, 0 ), d ), g = new THREE.CylinderGeometry( r * 0.55, r, l, LOW ? 8 : 14, 14 ), a = g.attributes.position; for ( let i = 0; i < a.count; i ++ ) { const k = 1 + 0.1 * noise( a.getX( i ) * 9 + s, a.getY( i ) * 1.3 + a.getZ( i ) * 9 ); a.setXYZ( i, a.getX( i ) * k + 0.1 * Math.sin( a.getY( i ) * 0.7 + s ), a.getY( i ), a.getZ( i ) * k ); } const teile = [ g ];
+			for ( let i = 0; i < 9; i ++ ) { const t = q( - 0.1, 0.48 ), al = q( 0.35, 1.3 ), ww = q( 0, 6.28 ), ast = new THREE.CylinderGeometry( 0.01, 0.045, al, 5, 3 ).translate( 0, al / 2, 0 ).rotateX( q( 0.9, 1.3 ) ).rotateY( ww ).translate( 0, t * l, 0 ); teile.push( ast ); } for ( let i = 0; i < 7; i ++ ) { const al = q( 0.5, 1.1 ); teile.push( new THREE.CylinderGeometry( 0.02, 0.09, al, 6, 3 ).translate( 0, al / 2, 0 ).rotateX( q( 1.5, 2.2 ) ).rotateY( i * 0.9 + q( - 0.2, 0.2 ) ).translate( 0, - l / 2, 0 ) ); }
+			const z = mergeGeometries( teile.map( g => g.toNonIndexed() ) ).applyQuaternion( rot ).translate( p.x + d.x * l / 2, y + heb + d.y * l / 2, p.z + d.z * l / 2 ); hl.push( z ); };
+		const zumSee = Math.atan2( F.x, F.z ); stamm( 16, - 22, zumSee + 0.5, 9, 0.3, 0.25, - 0.33 ); stamm( - 11, - 29, zumSee + 2.1, 7.5, 0.26, 0.3, 0.04 ); stamm( - 20, - 38, zumSee - 0.9, 8.5, 0.34, 0.3, - 0.1 ); stamm( 34, - 36, zumSee + 1.2, 7, 0.24, 0.25, 0.1 );
+		const pw = positionWorld, mas = noise3( pw.mul( vec3( 2.2, 5, 2.2 ) ) ), hm = new THREE.Mesh( mergeGeometries( hl ), stoffU( mix( mix( vec3( 0.075, 0.055, 0.035 ), vec3( 0.2, 0.155, 0.1 ), mas.mul( 0.5 ).add( 0.5 ) ), vec3( 0.095, 0.13, 0.04 ), smoothstep( 0.25, 0.9, normalWorldGeometry.y.add( mas.mul( 0.4 ) ) ).mul( 0.8 ) ), { N: normalize( normalWorldGeometry.add( vec3( mas ).mul( 0.25 ) ) ) } ) ); welt.add( hm );
+	}
+
+	// ======================= Wasserhülle, Oberfläche von unten, Schwebteilchen =======================
+	const bahnen = V => {
+		const sd = normalize( vec3( U.sunDir.x.mul( 0.75 ), U.sunDir.y.max( 0.25 ), U.sunDir.z.mul( 0.75 ) ) ); let strahl = float( 0 ); // Lichtbahnen: einige Stellen entlang des Blicks
+		for ( const d of LOW ? [] : LITE ? [ 7, 15 ] : [ 4, 9, 16 ] ) { const p = cameraPosition.add( V.mul( d ) ), h = float( LV ).sub( p.y ), u = p.xz.add( sd.xz.div( sd.y ).mul( h ) ), n = noise2( u.mul( 0.75 ).add( vec2( time.mul( 0.13 ), time.mul( 0.09 ) ) ) ).add( noise2( u.mul( 1.9 ).sub( time.mul( 0.1 ) ) ).mul( 0.5 ) ); strahl = strahl.add( smoothstep( 0.15, 0.75, n ).mul( exp( h.max( 0 ).mul( - 0.15 ) ) ).mul( smoothstep( 0, 0.7, h ) ).mul( Math.exp( - d * 0.05 ) ) ); }
+		return vec3( 0.1, 0.2, 0.19 ).mul( strahl ).mul( U.farSun.mul( 0.3 ) ).mul( max( U.sunDir.y, 0 ) ).mul( exp( tiefAuge.mul( - 0.04 ) ) );
+	};
+	{
+		const g = new THREE.SphereGeometry( 52, 32, 20 ), mat = new THREE.MeshBasicNodeMaterial( { side: THREE.BackSide, fog: false } ), V = positionWorld.sub( cameraPosition ).normalize();
+		mat.colorNode = wasser( V ).add( bahnen( V ) ); const m = new THREE.Mesh( g, mat ); m.renderOrder = - 20; m.frustumCulled = false; m.userData.immerNeu = true; m.userData.mit = true; welt.add( m );
+	}
+	{
+		const g = new THREE.CircleGeometry( 50, 40 ).rotateX( Math.PI / 2 ), mat = new THREE.MeshBasicNodeMaterial( { side: THREE.DoubleSide, fog: false } ), V = positionWorld.sub( cameraPosition ).normalize(), xz = positionWorld.xz, w = ( k, x, y ) => natur ? texture( natur.wave, xz.mul( k ).add( vec2( x, y ).mul( time ) ) ).xy.sub( 0.5 ) : vec2( noise2( xz.mul( k * 5 ).add( time.mul( 0.3 ) ) ), noise2( xz.mul( k * 5 ).add( 7 ) ) ).mul( 0.4 );
+		const we = w( 0.085, 0.016, 0.012 ).mul( 0.75 ).add( w( 0.31, - 0.03, 0.036 ).mul( 0.5 ) ), N = normalize( vec3( we.x.mul( 0.42 ), 1, we.y.mul( 0.42 ) ) ), c = dot( V, N ), h = V.xz.sub( N.xz.mul( c ) ).mul( 1.33 ).add( N.xz.mul( - 0.2 ) ), hl = h.length(), R = vec3( h.x, sqrt( hl.mul( hl ).oneMinus().max( 0.0004 ) ), h.y ), fenster = smoothstep( 0.645, 0.69, c ), himm = mix( min( himmel.at( R ), vec3( 1.1 ) ), mix( U.skyLow, U.skyUp, smoothstep( 0.02, 0.5, R.y ) ), max( U.night, U.gloom ) );
+		const rand = smoothstep( 0.8, 0.98, hl ), drau = mix( himm, vec3( 0.1, 0.14, 0.11 ).mul( tagL ), rand.mul( 0.75 ) ).add( U.sunColor.mul( pow( max( dot( R, U.sunDir ), 0 ), 260 ).mul( 7 ).add( pow( max( dot( R, U.sunDir ), 0 ), 24 ).mul( 0.35 ) ) ).mul( U.gloom.oneMinus() ) ), spiegel = wasser( vec3( V.x, V.y.negate(), V.z ).add( vec3( we.x, 0, we.y ) ) ).mul( we.x.add( we.y ).mul( 1.1 ).add( 1.2 ) );
+		mat.colorNode = trueb( mix( spiegel, drau.mul( vec3( 0.72, 0.96, 0.95 ) ), fenster ), positionWorld ).add( bahnen( V ).mul( fenster.oneMinus() ) ); const m = new THREE.Mesh( g, mat ); m.position.y = LV; m.frustumCulled = false; m.userData.immerNeu = true; m.userData.mit = 'flach'; welt.add( m );
+	}
+	{
+		const N = LOW ? 90 : LITE ? 160 : 320, P = [], A = [], I = [], BOX = 13; for ( let i = 0; i < N; i ++ ) { const a = [ q0(), q0(), q0(), q0() ]; for ( const [ x, y ] of [ [ - 1, - 1 ], [ 1, - 1 ], [ 1, 1 ], [ - 1, 1 ] ] ) { P.push( x, y, 0 ); A.push( ...a ); } I.push( i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3 ); }
+		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'aQ', new THREE.Float32BufferAttribute( A, 4 ) ); g.setIndex( I ); const a = attribute( 'aQ', 'vec4' ), z = a.xyz.add( vec3( time.mul( 0.004 ), time.mul( - 0.003 ), sin( time.mul( 0.2 ).add( a.w.mul( 6 ) ) ).mul( 0.01 ) ) ).sub( cameraPosition.div( BOX ) ).fract().sub( 0.5 ).mul( BOX ), rechts = normalize( vec3( z.z, 0, z.x.negate() ) ), auf = cross( normalize( z ), rechts ), gr = a.w.mul( 0.004 ).add( 0.0022 );
+		const mat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide } ); mat.positionNode = cameraPosition.add( z ).add( rechts.mul( positionGeometry.x.mul( gr ) ) ).add( auf.mul( positionGeometry.y.mul( gr ) ) ); const d = varying( z.length() ); mat.colorNode = vec3( 0.5, 0.75, 0.7 ).mul( tagL ).mul( 0.6 ).add( lampe.mul( 0.25 ) ); mat.opacityNode = smoothstep( 0.2, 1, positionGeometry.xy.length() ).oneMinus().mul( smoothstep( 0.3, 0.9, d ) ).mul( smoothstep( 3, 6.5, d ).oneMinus() ).mul( 0.5 );
+		const m = new THREE.Mesh( g, mat ); m.frustumCulled = false; m.renderOrder = 9; m.userData.immerNeu = true; welt.add( m );
+	}
+	const NB = 26, blasen = []; { const mat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, fog: false } ), V = positionWorld.sub( cameraPosition ).normalize(), k = dot( V, normalWorldGeometry ).abs(); mat.colorNode = wasser( vec3( 0, 1, 0 ) ).mul( 1.7 ).add( smoothstep( 0.9, 0.99, dot( normalWorldGeometry, normalize( vec3( 0.3, 1, 0.2 ) ) ) ).mul( tagL ) ); mat.opacityNode = pow( k.oneMinus(), 1.6 ).mul( 0.75 ).add( 0.1 ); const m = new THREE.InstancedMesh( new THREE.SphereGeometry( 1, 12, 8 ), mat, NB ); m.frustumCulled = false; m.renderOrder = 10; welt.add( m ); blasen.m = m; for ( let i = 0; i < NB; i ++ ) blasen.push( { p: V3( 0, 0, 0 ), r: 0, t: 0 } ); }
+
+	// ======================= Fische =======================
+	const schwaerme = [], FELD = ( s, e, tief, out ) => { ort( s / R0, e, out ); out.y = Math.max( boden( out.x, out.z ) + 0.45, LV - tief ); return out; };
+	{
+		// Art, Zahl, Mitte ( s, e ), Tiefe, Bahn ( s, e ), Streuung, Tempo, Größe in m
+		const arten = [ [ 'elritze', 60, - 7, - 11, 1.2, 9, 3, 1, 0.35, [ 0.07, 0.1 ] ], [ 'elritze', 40, 14, - 15, 2, 7, 4, 0.9, 0.35, [ 0.07, 0.1 ] ], [ 'renke', 22, 4, - 40, 5.2, 30, 12, 2.3, 0.6, [ 0.28, 0.4 ] ], [ 'saibling', 12, 10, - 31, 7.6, 7, 6, 2.4, 0.3, [ 0.26, 0.38 ] ], [ 'forelle', 9, - 9, - 19, 3.1, 17, 7, 2.6, 0.45, [ 0.28, 0.45 ] ], [ 'hecht', 1, - 17, - 24, 4.2, 2.2, 1.6, 0.1, 0.12, [ 0.85, 0.9 ] ], [ 'hecht', 1, 21, - 21.5, 3.6, 2, 1.6, 0.1, 0.12, [ 0.7, 0.75 ] ] ];
+		for ( const [ art, n0, s, e, tief, ws, we, streu, tempo, [ g0, g1 ] ] of arten ) {
+			const n = n0 > 12 && LITE ? Math.round( n0 * 0.65 ) : n0, geo = seefahrt.fischGeo( art, ! LOW && n0 < 13 ), R = new THREE.InstancedBufferAttribute( new Float32Array( n * 4 ), 4 ); R.setUsage( THREE.DynamicDrawUsage ); geo.setAttribute( 'aR', R );
+			const t = positionGeometry.z.add( 0.5 ), r = attribute( 'aR', 'vec4' ), farbe = seefahrt.fischFarbe(), Nn = normalWorld, glanz = pow( max( dot( Nn, normalize( vec3( 0.25, 1, 0.15 ) ) ), 0 ), 6 ).mul( 0.35 ).add( 1 ), mat = stoffU( farbe.mul( glanz ), { zwei: true, N: Nn, netz: 0.8 } ); mat.positionNode = positionLocal.add( r.xyz.mul( sin( r.w.sub( t.mul( 4.2 ) ) ).mul( t.mul( t ).mul( 0.1 ).add( 0.008 ) ) ) );
+			const m = new THREE.InstancedMesh( geo, mat, n ); m.frustumCulled = false; m.instanceMatrix.setUsage( THREE.DynamicDrawUsage ); welt.add( m );
+			const sch = { art, m, R, s, e, tief, ws, we, streu, tempo, t: q( 0, 50 ), mitte: V3( 0, 0, 0 ), f: [] }; for ( let i = 0; i < n; i ++ ) { const f = { o: V3( q( - 1, 1 ), q( - 0.45, 0.45 ), q( - 1, 1 ) ).multiplyScalar( streu ), p: V3( 0, 0, 0 ), v: V3( 0.1, 0, 0 ), l: q( g0, g1 ), ph: q( 0, 6 ), w: q( 0.5, 1.5 ) }; FELD( s, e, tief, f.p ).add( f.o ); sch.f.push( f ); } schwaerme.push( sch );
+		}
+	}
+	const _r = V3( 0, 0, 0 ), _u = V3( 0, 0, 0 ), _z = V3( 0, 0, 0 );
+	function fische( dt, auge ) {
+		for ( const h of schwaerme ) {
+			h.t += dt; const w = h.t * h.tempo / Math.max( h.ws, 2 ); FELD( h.s + h.ws * Math.sin( w ), h.e + h.we * Math.sin( w * 1.7 + 1 ), h.tief + 0.6 * Math.sin( w * 2.3 ), h.mitte ); h.m.visible = h.mitte.distanceTo( auge ) < 40; if ( ! h.m.visible ) continue;
+			const lauer = h.art === 'hecht'; h.f.forEach( ( f, i ) => {
+				_a.copy( f.o ); const c = Math.cos( h.t * 0.13 * f.w ), s = Math.sin( h.t * 0.13 * f.w ); _a.set( f.o.x * c - f.o.z * s, f.o.y + 0.15 * Math.sin( h.t * 0.5 * f.w + f.ph ), f.o.x * s + f.o.z * c ).add( h.mitte ).sub( f.p ); const fern = _a.length(); _a.multiplyScalar( Math.min( 1, ( 0.5 + fern ) / Math.max( fern, 0.01 ) * 0.55 ) * ( lauer ? 0.25 : 0.5 ) );
+				_b.subVectors( f.p, auge ); const d = _b.length(), scheu = lauer ? 1.5 : h.art === 'elritze' ? 1.3 : 2.1; let eil = 1.6; if ( d < scheu ) { _a.addScaledVector( _b, ( scheu - d ) / scheu * ( lauer ? 7 : 4.5 ) / Math.max( d, 0.1 ) ); eil = 7; } _a.clampLength( 0, d < scheu ? 2.6 : 0.9 );
+				f.v.lerp( _a, 1 - Math.exp( - eil * dt ) ); f.p.addScaledVector( f.v, dt ); const g = boden( f.p.x, f.p.z ) + f.l * 0.2 + 0.12; if ( f.p.y < g ) f.p.y += ( g - f.p.y ) * Math.min( 1, dt * 4 ); if ( f.p.y > LV - 0.22 ) f.p.y = LV - 0.22;
+				const v = f.v.length(); f.ph += dt * ( 2.2 + v * 9 ) * ( lauer ? 0.6 : 1 ) * ( h.art === 'elritze' ? 2 : 1 ); ( f.z ??= f.v.clone().normalize() ).lerp( _z.copy( f.v ).setY( f.v.y * 0.35 ).normalize(), v > 0.02 ? 1 - Math.exp( - 4 * dt ) : 0 ).normalize(); _z.copy( f.z ).negate(); _r.crossVectors( UP, _z ).normalize(); _u.crossVectors( _z, _r ); _m.makeBasis( _a.copy( _r ).multiplyScalar( f.l ), _b.copy( _u ).multiplyScalar( f.l ), _c.copy( _z ).multiplyScalar( f.l ) ).setPosition( f.p ); h.m.setMatrixAt( i, _m ); h.R.setXYZW( i, _r.x * f.l, _r.y * f.l, _r.z * f.l, - f.ph );
+				if ( lauer && d < 5 && quests.open?.( 'hecht' ) ) { _b.multiplyScalar( - 1 / d ); _c.set( 0, 0, - 1 ).transformDirection( inVR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld ); if ( _c.dot( _b ) < - 0.85 ) quests.hit( 'hecht' ); }
+			} ); h.m.instanceMatrix.needsUpdate = h.R.needsUpdate = true;
+		}
+	}
+
+	// ======================= Schwimmen =======================
+	const weich = v => { const a = Math.abs( v ); return a < 0.15 ? 0 : Math.sign( v ) * ( a - 0.15 ) / 0.85; }, AUS = 0.17, versteckt = [];
+	let unten = false, atem = 2, blase = 0;
+	function tauche( an ) { // Kopf unter Wasser oder wieder heraus: nur was man sehen kann, wird gezeichnet
+		if ( an === unten ) return; unten = an; welt.visible = an; lampe.value = 0; dumpf?.frequency.setTargetAtTime( an ? 420 : 20000, actx.currentTime, 0.06 );
+		if ( an ) { const bleibt = new Set( [ welt, seefahrt.boot, seefahrt.paddel, ...group.children.filter( o => o.userData.nass ) ] ), lauf = o => { if ( bleibt.has( o ) ) return; if ( o.layers.mask && ( o.isMesh || o.isLine || o.isPoints || o.isSprite ) ) { versteckt.push( [ o, o.layers.mask ] ); o.layers.mask = 0; } for ( const c of o.children ) lauf( c ); }; lauf( gipfel.group ); for ( const o of scene.children ) if ( o.renderOrder > 11 && o.renderOrder < 13.1 || o === sky || o === overcast ) lauf( o ); }
+		else { for ( const [ o, m ] of versteckt ) o.layers.mask = m; versteckt.length = 0; }
+		U.nass.value = an ? 1 : 0;
+	}
+	const gast = { mode: 'tauch', p: V3( 0, 0, 0 ), v: V3( 0, 0, 0 ), dir: V3( 0, 0, - 1 ), side: V3( 1, 0, 0 ), hv: [ V3( 0, 0, 0 ), V3( 0, 0, 0 ) ], zeit: 0,
+		rein() {
+			if ( steig.on || transition.t >= 0 || eisig() ) return; const l = sw( 12.5, 1.9 ); this.p.set( l.x, LV + AUS, l.z ); this.v.set( 0, 0, 0 ); this.zeit = 0; const am = sw( 12.5, 0.55 );
+			runGlide( [ from => { glide.floor = STEG.y; const to = am.clone().setY( STEG.y + eyeHeight() ); return { dur: 1.1, path: bow( from, from.clone().lerp( to, 0.5 ), to ), yaw: Math.atan2( T.x, T.z ), pitch: - 0.35 }; }, from => { glide.floor = LV - 1.5; return { dur: 2.6, path: bow( from, sw( 12.5, 1.5 ).setY( from.y - 0.25 ), this.p.clone() ), yaw: bergsee.yaw - 0.25, pitch: - 0.05 }; } ] );
+			steig.gast = gast; steig.mode = 'gast'; steig.on = true; this.stell(); setTimeout( () => { if ( steig.gast !== gast ) return; ding( 'platsch', 0, this.p, 0.5 ); kreis( this.p.x, this.p.z, 1.4 ); }, 2900 );
+			sagen( inVR ? 'Mit den Armen schwimmen oder linker Stick\nes geht dorthin, wohin du schaust · nach unten schauen: abtauchen' : MOBILE ? 'Links wischen: schwimmen, dorthin wo du hinschaust\nnach unten schauen: abtauchen' : 'W schwimmen, dorthin wo du hinschaust\nnach unten schauen: abtauchen · Leertaste: auf · Luft hast du genug', 11 );
+		},
+		stell() { steig.here.copy( this.p ); steig.eye.copy( this.p ); if ( ! unten ) steig.eye.y += 0.025 * Math.sin( this.zeit * 1.5 ); player.pos.set( this.p.x, 0, this.p.z ); player.y = this.p.y - 1.5; },
+		nah() { // wo man hinaus kann: Leiter, Steg oder flaches Ufer
+			if ( unten ) return null; const l = sw( 12.5, 1.9 ); if ( Math.hypot( l.x - this.p.x, l.z - this.p.z ) < 2.6 ) return sw( 12.1, 0.3 ); const { e, th } = wo( this.p.x, this.p.z ); if ( e > - 4.2 && Math.abs( th * R0 ) < 48 ) { const p = ort( th, 0.9, {} ); return V3( p.x, boden( p.x, p.z ), p.z ); } for ( let a = 3; a < STEG.len; a += 0.5 ) for ( const b of [ - 0.5, 0.5, STEG.pb + 0.3 ] ) { const p = sw( a, b ); if ( aufSteg( p.x, p.z, - 0.1 ) && Math.hypot( p.x - this.p.x, p.z - this.p.z ) < 1.9 ) return p; } return null;
+		},
+		raus() { const o = this.nah()?.clone(); if ( ! o || transition.t >= 0 ) return; tauche( false ); runGlide( [ from => { const to = o.clone().setY( o.y + eyeHeight() ); glide.floor = o.y; return { dur: 2.2, path: bow( from, from.clone().lerp( to, 0.25 ).setY( to.y - 0.2 ), to ), yaw: inVR ? undefined : player.yaw, pitch: 0 }; } ] ); steig.on = false; steig.gast = null; steig.mode = 'steig'; player.pos.set( o.x, 0, o.z ); player.y = o.y; player.vel.set( 0, 0, 0 ); player.vy = 0; player.onGround = true; ding( 'platsch', 2, this.p, 0.35 ); },
+		zug( dt ) { // Bewegung, Grenzen, Wasserlinie
+			this.zeit += dt; const v = this.v; v.multiplyScalar( Math.exp( - 1.15 * dt ) ).clampLength( 0, 2 ); if ( this.hoch ) { v.y += ( 1.5 - v.y ) * Math.min( 1, dt * 3 ); if ( ! unten ) this.hoch = false; }
+			const p = this.p, war = p.y; p.addScaledVector( v, dt ); const { e, th, s } = wo( p.x, p.z ), ns = M.clamp( s, - 56, 56 ), ne = M.clamp( e, - 92, - 2.1 ); if ( ns !== s || ne !== e ) { const o = ort( ns / R0, ne, {} ); p.x += ( o.x - p.x ) * Math.min( 1, dt * 5 ); p.z += ( o.z - p.z ) * Math.min( 1, dt * 5 ); }
+			const g = boden( p.x, p.z ) + 0.55; if ( p.y < g ) { p.y = L( p.y, g, Math.min( 1, dt * 8 ) ); v.y = Math.max( 0, v.y ); } if ( p.y > LV + AUS ) { p.y = LV + AUS; v.y = Math.min( 0, v.y ); } if ( g > LV - 0.1 ) p.y = LV + AUS;
+			const LINIE = 0.09; if ( p.y > LV - LINIE && p.y < LV + LINIE ) { const ziel = v.y < - 0.02 ? - 1 : v.y > 0.02 ? 1 : p.y > LV ? 1 : - 1; p.y = LV + ziel * LINIE; } else if ( ! unten && v.y > - 0.15 ) p.y = L( p.y, LV + AUS, Math.min( 1, dt * 3 ) ); // genau in der Wasserlinie bleibt niemand stehen
+			for ( const a of [ 2.2, 5.1, 8, 10.9, 13.9 ] ) for ( const b of [ - 0.76, 0.76 ] ) { const w = sw( a, b ), dx = p.x - w.x, dz = p.z - w.z, l = Math.hypot( dx, dz ); if ( l < 0.34 && l > 1e-3 ) { p.x += dx / l * ( 0.34 - l ); p.z += dz / l * ( 0.34 - l ); } } if ( aufSteg( p.x, p.z, - 0.05 ) && p.y > LV - 0.45 ) p.y = LV - 0.45;
+			if ( ( p.y < LV ) !== ( war < LV ) ) { kreis( p.x, p.z, 1.3 ); ding( 'platsch', p.y < LV ? 0 : 1, p, 0.3 ); if ( p.y < LV ) { quests.hit( 'tauchen' ); blase = 9; atem = 4; } }
+			if ( ! unten && v.length() > 0.5 && Math.floor( this.zeit * 0.9 ) !== Math.floor( ( this.zeit - dt ) * 0.9 ) ) { kreis( p.x, p.z, 0.6 ); ding( 'plitsch', Math.floor( rnd( 0, 4 ) ), p, 0.14 ); } this.stell();
+		},
+		desk( f, r, dt ) { if ( glide.on ) return; const cp = Math.cos( player.pitch ); _a.set( - Math.sin( player.yaw ) * cp, Math.sin( player.pitch ), - Math.cos( player.yaw ) * cp ); _b.set( Math.cos( player.yaw ), 0, - Math.sin( player.yaw ) ); if ( ! unten && player.pitch > - 0.3 ) _a.y = 0; this.v.addScaledVector( _a, f * 2.1 * dt ).addScaledVector( _b, r * 1.6 * dt ); if ( keys.has( 'Space' ) ) this.v.y += 2 * dt; this.zug( dt ); },
+		vr( move, dt ) {
+			if ( glide.on ) return; const cam = renderer.xr.getCamera(); _a.set( 0, 0, - 1 ).transformDirection( cam.matrixWorld ); _b.set( 1, 0, 0 ).transformDirection( cam.matrixWorld ).setY( 0 ).normalize(); if ( ! unten && _a.y > - 0.3 ) _a.y = 0; this.v.addScaledVector( _a, - weich( move[ 1 ] ) * 2.1 * dt ).addScaledVector( _b, weich( move[ 0 ] ) * 1.6 * dt );
+			for ( let i = 0; i < 2; i ++ ) { const src = inputs[ i ], h = src && hands[ src.handedness ], alt = this.hv[ i ]; if ( ! h?.seen || knobs[ i ].on ) { alt.da = false; continue; } _c.copy( h.bones[ 'middle-finger-phalanx-proximal' ].position ).applyQuaternion( rig.quaternion ); if ( alt.da ) { _f.subVectors( _c, alt ).divideScalar( Math.max( dt, 1e-3 ) ); const l = _f.length(); if ( l > 0.45 && l < 7 ) this.v.addScaledVector( _f, - Math.min( l, 2.6 ) * 1.25 * dt * ( _f.dot( _a ) < 0 || Math.abs( _f.y ) > l * 0.7 ? 1 : 0.3 ) ); } alt.copy( _c ); alt.da = true; } // Armzug: Wasser nach hinten schieben
+			_f.copy( steig.here ); this.zug( dt ); rig.position.add( _c.subVectors( steig.here, _f ) ); rig.updateMatrixWorld();
+		},
+		nach() { if ( ! glide.on ) tauche( this.p.y < LV ); }, pose( s, ankle ) { return ankle.copy( this.p ).setY( this.p.y - 1.5 ).addScaledVector( this.side, - s * 0.12 ); }, greift: () => false, grab: () => false, drop() {}, free: () => true, stop() { tauche( false ); this.hoch = false; } };
+	function update( dt ) {
+		if ( ! unten ) return; { const t = Math.exp( - 0.045 * Math.max( 0, LV - U.eye.value.y ) ), su = U.farSun.value, sk = U.farSky.value, h = 0.5 * Math.max( 0, U.sunDir.value.y ), c = [ 0.033, 0.165, 0.18 ], f = k => c[ k ] * t * ( ( sk.isColor ? [ sk.r, sk.g, sk.b ][ k ] : sk ) * 0.95 + ( su.isColor ? [ su.r, su.g, su.b ][ k ] : su ) * h ); U.nassFarbe.value.setRGB( f( 0 ), f( 1 ), f( 2 ) ); } const auge = U.eye.value; lampe.value = 0.34 * S( U.night.value, 0.35, 0.9 ); for ( const m of welt.children ) if ( m.userData.mit ) { m.position.x = auge.x; m.position.z = auge.z; if ( m.userData.mit === true ) m.position.y = auge.y; }
+		for ( const c of zellen.values() ) c.m.visible = Math.hypot( c.x - auge.x, c.z - auge.z ) < 40; fische( dt, auge );
+		if ( ( atem -= dt ) < 0 ) { atem = rnd( 4.2, 5.6 ); blase = 7; ding( 'plitsch', 3, auge, 0.2 ); } _a.set( 0, 0, - 1 ).transformDirection( inVR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld );
+		blasen.forEach( ( b, i ) => { if ( b.r <= 0 && blase > 0 && Math.random() < dt * 11 ) { blase --; b.r = rnd( 0.006, 0.021 ); b.t = rnd( 0, 6 ); b.p.copy( auge ).addScaledVector( _a, 0.3 ); b.p.y -= 0.16; b.p.x += rnd( - 0.07, 0.07 ); b.p.z += rnd( - 0.07, 0.07 ); } if ( b.r > 0 ) { b.t += dt; b.p.y += ( 0.3 + b.r * 9 ) * dt; b.p.x += Math.sin( b.t * 7 ) * 0.09 * dt; b.p.z += Math.cos( b.t * 6.1 ) * 0.09 * dt; if ( b.p.y > LV - 0.02 || b.t > 24 ) b.r = 0; } blasen.m.setMatrixAt( i, _m.makeScale( b.r || 1e-5, ( b.r || 1e-5 ) * 0.86, b.r || 1e-5 ).setPosition( b.p ) ); } ); blasen.m.instanceMatrix.needsUpdate = true;
+	}
+	const _k = V3( 0, 0, 0 );
+	Object.assign( SEESPOTS, {
+		tauchen: { name: 'Baden und Tauchen', verb: 'ins Wasser steigen', place: 'gipfel', wide: 0.55, when: () => da() && ! eisig(), aim: sw( 12.5, 1.15, 0.55 ), go: () => gast.rein() },
+		tauchraus: { name: 'Aus dem Wasser', verb: 'hinausklettern', place: 'gipfel', climb: true, wide: 1, when: () => steig.gast === gast && ! unten && !! gast.nah(), get aim() { const o = gast.nah(); return o ? _k.copy( o ).setY( o.y + 0.25 ) : _k.set( 0, 1e5, 0 ); }, go: () => gast.raus() }
+	} );
+	return { gast, welt, schwaerme, get unten() { return unten; }, tauche, update, text: () => steig.gast !== gast ? null : unten ? 'Auftauchen' : gast.nah() ? 'Aus dem Wasser' : null, act() { if ( unten ) gast.hoch = true; else gast.raus(); } };
 } )();
 
 // ---------------------------------------------------------------------------
@@ -6389,7 +6564,7 @@ if ( renderer.backend.isWebGLBackend && ! query.has( 'einzeln' ) ) {
 	nodes.needsRefresh = function ( ro ) {
 		if ( ! batch.on && ( ro.context.mrt !== null || query.has( 'allesneu' ) ) ) return full.call( this, ro ); // Glätten über mehrere Bilder braucht jede Lage
 		const { object, material } = ro;
-		if ( object.isMesh && ! object.isSkinnedMesh && ! object.userData.immerNeu && ! material.transparent && ! object.morphTargetInfluences ) {
+		if ( object.isMesh && ! object.isQuadMesh && ! object.isSkinnedMesh && ! object.userData.immerNeu && /* QuadMesh: wird beim Nachbearbeiten mehrmals je Bild mit anderen Texturen gezeichnet */ ! material.transparent && ! object.morphTargetInfluences ) {
 			const m = object.matrixWorld.elements, was = ro.vWorld ??= new Float32Array( 16 ).fill( NaN );
 			let same = ro.vLight === scene.environment;
 			for ( let i = 0; i < 16; i ++ ) if ( was[ i ] !== Math.fround( m[ i ] ) ) { same = false; was[ i ] = m[ i ]; }
@@ -7012,7 +7187,7 @@ window.addEventListener( 'keydown', e => {
 	if ( e.code === 'Escape' ) closeScreenMenu();
 	if ( ! renderer.xr.isPresenting && e.code === 'KeyE' ) { if ( rest ) standUp(); else if ( aimed ) sitDown( aimed ); }
 	if ( ! renderer.xr.isPresenting && e.code === 'KeyQ' && rest ) switchPose();
-	if ( e.code === 'KeyF' ) seefahrt.text() ? seefahrt.act() : pastime.act();
+	if ( e.code === 'KeyF' ) tauchgang.text() ? tauchgang.act() : seefahrt.text() ? seefahrt.act() : pastime.act();
 	if ( e.code === 'KeyG' && ( gehen.opt || wandern.armed ) && ! renderer.xr.isPresenting ) gehen.set( ! gehen.on );
 	if ( e.code === 'Space' && rest && ! renderer.xr.isPresenting ) standUp();
 	else if ( e.code === 'Space' && player.onGround && ! steig.on && ! renderer.xr.isPresenting ) { player.vy = JUMP; player.onGround = false; }
@@ -7414,7 +7589,7 @@ function spotOnRay( origin, dir, reach, wide = 0.9 ) {
 // Knöpfe am Bildschirm; beim Ausruhen verschwindet die Bedienung nach ein paar Sekunden
 const restBar = document.getElementById( 'rest' ), restBtn = restBar.children[ 0 ], poseBtn = restBar.children[ 1 ], actBtn = restBar.children[ 2 ];
 let offered = null;
-actBtn.addEventListener( 'click', () => { actBtn.blur(); seefahrt.text() ? seefahrt.act() : pastime.act(); } );
+actBtn.addEventListener( 'click', () => { actBtn.blur(); tauchgang.text() ? tauchgang.act() : seefahrt.text() ? seefahrt.act() : pastime.act(); } );
 function refreshBar() {
 	restBtn.style.display = rest || aimed ? '' : 'none'; actBtn.style.display = offered ? '' : 'none';
 	restBar.style.display = ! inVR && ( rest || aimed || offered ) ? 'flex' : 'none';
@@ -7438,7 +7613,7 @@ function restChanged() {
 function updateRestUI() {
 	document.body.classList.toggle( 'calm', ! inVR && ( sleep.asleep || ( !! rest && performance.now() - lastTouched > 6000 ) ) );
 	if ( inVR || ++ aimTick % 6 ) return;
-	const see = seefahrt.text(), act = ! see && pastime.offer(), text = see ? see + ( MOBILE ? '' : ' (F)' ) : act && pastime.offerText( act );
+	const see = tauchgang.text() ?? seefahrt.text(), act = ! see && pastime.offer(), text = see ? see + ( MOBILE ? '' : ' (F)' ) : act && pastime.offerText( act );
 	if ( text !== offered ) { offered = text; if ( text ) actBtn.textContent = text; refreshBar(); }
 	if ( rest ) return;
 	const key = transition.t >= 0 ? null : steig.on && ! steig.gast ? steig.pending() >= 0 ? 'karabiner' : null : spotOnRay( camera.position, _d2.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ), 8 );
@@ -8206,7 +8381,7 @@ const body = ( () => {
 	return { opts, legs, torso, inner, dt: 0, get yaw() { return yaw; },
 		set( on ) { opts.on = on; try { localStorage.setItem( 'waldlichtung-koerper', on ? 'an' : 'aus' ); } catch { /* Speicher gesperrt */ } },
 		update( dt ) {
-			inner.visible = opts.on && ! sleep.asleep;
+			inner.visible = opts.on && ! sleep.asleep && steig.gast?.mode !== 'tauch';
 			if ( ! inner.visible ) return;
 			this.dt = dt; torso.visible = true;
 			if ( rest !== lastRest ) { lastRest = rest; still = null; if ( glide.on ) startBlend(); else from.k = 1; }
@@ -11677,6 +11852,7 @@ function pollMenuButton( session ) {
 //   Browser erlauben Ton erst nach einer Nutzeraktion -> Start beim ersten Klick/Tastendruck
 // ---------------------------------------------------------------------------
 
+let dumpf = null;
 const listener = new THREE.AudioListener();
 camera.add( listener );
 const actx = listener.context;
@@ -11684,7 +11860,7 @@ listener.setMasterVolume( 0 );
 { // sanfter Begrenzer: nichts übersteuert, auch wenn vieles zusammenkommt
 	const limiter = actx.createDynamicsCompressor();
 	limiter.threshold.value = - 12; limiter.knee.value = 10; limiter.ratio.value = 6; limiter.attack.value = 0.004; limiter.release.value = 0.2;
-	listener.setFilter( limiter );
+	listener.setFilter( limiter ); dumpf = actx.createBiquadFilter(); dumpf.type = 'lowpass'; dumpf.frequency.value = 20000; limiter.disconnect(); limiter.connect( dumpf ).connect( actx.destination ); // unter Wasser klingt alles dumpf
 }
 
 const SR = actx.sampleRate;
@@ -12767,7 +12943,7 @@ function animateNow( zeit ) {
 	rain.update( dt ); pfuetzen.update( dt );
 	const down = place.now === 'lichtung'; // am Gipfel ruhen die Tiere und Dinge der Lichtung
 	if ( ! sleep.asleep && down ) frogs.update( dt );
-	if ( ! down || place.mit ) gipfel.update( dt ); steig.update( dt ); bergsee.update( dt ); seefahrt.update( dt );
+	if ( ! down || place.mit ) gipfel.update( dt ); steig.update( dt ); bergsee.update( dt ); seefahrt.update( dt ); tauchgang.update( dt );
 	watchQuests( dt ); questNote.update( dt );
 	applyBloom();
 	// Schattenkarte nur jedes 2. (VR: 3.) Bild neu zeichnen: Sonne und Wind bewegen sich langsam
@@ -12909,7 +13085,7 @@ function setSeason( name ) {
 }
 natur?.capture();
 if ( query.has( 'gipfel' ) || place.first === 'gipfel' ) { goPlace( 'gipfel' ); if ( place.first ) applyPlayerCamera( 0 ); else standAt( gipfel.start, gipfel.yaw ); }
-window.__demo = { seefahrt, steig2: steig, bergsee, himmel, sky, pointer, hands, moon, sunDisc, alm, ALM, brotzeit, gehknopf: gehen, wandern, spiel, pfuetzen, steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { tauchgang, seefahrt, steig2: steig, bergsee, himmel, sky, pointer, hands, moon, sunDisc, alm, ALM, brotzeit, gehknopf: gehen, wandern, spiel, pfuetzen, steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
