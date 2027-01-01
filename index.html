@@ -365,6 +365,15 @@ function brookDist( x, z ) { // Abstand zum Ufer des Bachs (innen negativ) und W
 }
 const waterDist = ( x, z ) => Math.min( pondDist( x, z ), brookDist( x, z ).s, wildDist( x, z ).s );
 
+// Anfang des Seewegs: vom Wegweiser rechts am Waldrand ein Stück in den Wald hinein; u = Meter den Weg entlang, v = quer dazu. Der Rest liegt am Bergsee (seeweg)
+const STICH = ( () => {
+	const dx = 0.753, dz = - 0.658, x0 = 10.38, z0 = - 7.05, LEN = 18, S = THREE.MathUtils.smoothstep;
+	const uv = ( x, z ) => [ ( x - x0 ) * dx + ( z - z0 ) * dz, ( z - z0 ) * dx - ( x - x0 ) * dz ], mitte = u => 0.55 * Math.sin( u * 0.42 );
+	return { uv, at: ( u, o = 0 ) => { const v = mitte( u ) + o; return [ x0 + dx * u - dz * v, z0 + dz * u + dx * v ]; }, yaw: Math.atan2( - dx, - dz ), ENDE: 13.5,
+		dist( x, z ) { const [ u, v ] = uv( x, z ); return u < - 4 || u > LEN + 4 || Math.abs( v ) > 7 ? 9 : Math.hypot( v - mitte( u ), Math.max( 0, - 1 - u, u - LEN ) ); },
+		node: p => { const a = p.sub( vec2( x0, z0 ) ), u = a.x.mul( dx ).add( a.y.mul( dz ) ), v = a.y.mul( dx ).sub( a.x.mul( dz ) ); return v.sub( sin( u.mul( 0.42 ) ).mul( 0.55 ) ).abs().div( 2.4 ).oneMinus().mul( smoothstep( - 2.5, 0.5, u ) ).mul( smoothstep( LEN - 1, LEN + 1, u ).oneMinus() ).max( 0 ); } };
+} )();
+
 // Waldpfad zur Baumgrenze: beginnt am Wegweiser und steigt in Kehren auf einen Hügel vor dem Berg. Angaben als a = zum Berg hin, c = quer dazu
 const WEG = ( () => {
 	const at = ( a, c ) => [ - 0.719 * a + 0.695 * c, 0.695 * a + 0.719 * c ], of = ( x, z ) => [ - 0.719 * x + 0.695 * z, 0.695 * x + 0.719 * z ];
@@ -380,7 +389,7 @@ const WEG = ( () => {
 	for ( const p of pts ) stamp( p.x, p.z, 4.6, ( k, d ) => { if ( d < far[ k ] ) far[ k ] = d; } );
 	const FELS = [ 111.4, 5.6 ], EINSTIEG = [ 110.5, 3 ]; for ( let t = 0; t <= 1; t += 0.05 ) { const [ x, z ] = at( 103 + ( EINSTIEG[ 0 ] - 103 ) * t, EINSTIEG[ 1 ] * t * t ); stamp( x, z, 4.6, ( k, d ) => { far[ k ] = Math.min( far[ k ], Math.max( 0, d - 0.1 ) ); } ); } // weiter zum Klettersteig
 	stamp( top.x, top.z, 5, ( k, d ) => { far[ k ] = Math.min( far[ k ], Math.max( 0, d - 1.3 ) ); } ); // ausgetretener Platz oben
-	const dist = ( x, z ) => { const i = Math.floor( ( x - x0 ) / C ), j = Math.floor( ( z - z0 ) / C ); return i < 0 || j < 0 || i >= W || j >= H ? 9 : far[ j * W + i ]; };
+	const dist = ( x, z ) => { const i = Math.floor( ( x - x0 ) / C ), j = Math.floor( ( z - z0 ) / C ); return Math.min( STICH.dist( x, z ), i < 0 || j < 0 || i >= W || j >= H ? 9 : far[ j * W + i ] ); };
 	const S = THREE.MathUtils.smoothstep;
 	const side = ( i, o ) => { const a = pts[ Math.min( i, pts.length - 2 ) ], b = pts[ Math.min( i, pts.length - 2 ) + 1 ], l = Math.hypot( b.x - a.x, b.z - a.z ); return [ a.x - ( b.z - a.z ) / l * o, a.z + ( b.x - a.x ) / l * o ]; }; // o = Meter rechts vom Weg, bergauf gesehen
 	// Plätze, die frei von Bäumen, Felsen und Farn bleiben: Wegweiser, Kugelbahn, Klangstationen ( x, z, Radius )
@@ -388,7 +397,7 @@ const WEG = ( () => {
 	const BACH = 192; for ( let o = - 12; o <= 10; o += 2 ) keep.push( [ ...side( BACH, o ), o > - 8 && o < 0 ? 3.4 : 2 ] ); keep.push( [ ...side( BACH + 9, - 2.5 ), 2.6 ] ); // Wildbach mit Wasserfall, daneben die Rastbank
 	for ( let i = RUN[ 1 ] - 1; i <= RUN[ 0 ] + 2; i += 3 ) keep.push( [ ...side( i, - 1.8 ), 2.5 ] );
 	for ( const p of [ SPIEL, HOLZ, HARFE, SPIRALE, MOBILE, [ TOR, 0 ] ] ) keep.push( [ ...side( ...p ), 2.9 ] );
-	const taken = ( x, z, k = 1 ) => keep.some( p => Math.hypot( p[ 0 ] - x, p[ 1 ] - z ) < p[ 2 ] * k );
+	const taken = ( x, z, k = 1 ) => STICH.dist( x, z ) < 1.5 * k || Math.hypot( x - 10.9, z + 9.5 ) < 2.9 * k || keep.some( p => Math.hypot( p[ 0 ] - x, p[ 1 ] - z ) < p[ 2 ] * k );
 	return { at, of, len, pts, top, dist, tex, side, taken, BACH, RUN, SPIEL, HOLZ, HARFE, SPIRALE, MOBILE, TOR, FELS, HAUS, EINSTIEG, marks: [], signAt,
 		open: ( x, z ) => { const [ a, c ] = of( x, z ); return Math.hypot( a - 104, c ) < 9.5 || a > 100 && Math.abs( c ) < 8 + 0.45 * ( a - 100 ); }, // Baumgrenze: freier Blick zum Berg
 		rise: ( x, z ) => { const a = - 0.719 * x + 0.695 * z; if ( a < 24 ) return 0; const c = Math.abs( 0.695 * x + 0.719 * z ); return c > 56 ? 0 : 14 * S( a, 24, 102 ) * ( 1 - S( a, 110, 152 ) ) * ( 1 - S( c, 24, 56 ) ); },
@@ -532,6 +541,7 @@ const quests = ( () => {
 		[ 'gipfel', 'nebel', 'Über dem Nebelmeer stehen', 'Frühmorgens oder mit der Stimmung „Morgennebel“' ],
 		[ 'gipfel', 'abend', 'Den Sonnenuntergang erleben', 'Gegen 18 Uhr oder mit „Goldener Abend“, Blick ins Tal' ],
 		[ 'see', 'hin', 'Zum Bergsee gehen', 'Der Wegweiser steht rechts am Waldrand' ],
+		[ 'see', 'seeweg', 'Den Seeweg bis zum Strand hinunterwandern', 'Vom Wegweiser an der Lichtung durch den Wald' ],
 		[ 'see', 'kanu', 'Eine Runde mit dem Kanu paddeln', 'Es liegt neben dem Steg (nicht im Winter)' ],
 		[ 'see', 'angeln', 'Einen Fisch fangen und wieder freilassen', 'Die Angel lehnt am Stegende, im Winter liegt sie am Eisloch' ],
 		[ 'see', 'tauchen', 'Im Bergsee tauchen', 'An der Badeleiter am Steg ins Wasser steigen' ],
@@ -1245,7 +1255,7 @@ await lade( 0.3 );
 	let col = mix( grassC, mix( forestC, mossC, smoothstep( 0.45, 0.7, n1 ) ), inForest );
 	// kleiner Trampelpfad
 	let path = float( 1 ).sub( smoothstep( 0.4, 1.4, p.y.sub( sin( p.x.mul( 0.15 ) ).mul( 3 ) ).abs().add( n2.mul( 0.6 ) ) ) ).mul( smoothstep( 15, 21, r ).oneMinus() );
-	const step = weg ? smoothstep( 0.5, 0.82, weg.r.add( n2.sub( 0.5 ).mul( 0.3 ) ) ).toVar() : null;
+	const step = weg ? smoothstep( 0.5, 0.82, max( weg.r, STICH.node( p ) ).add( n2.sub( 0.5 ).mul( 0.3 ) ) ).toVar() : null;
 	path = max( path, step ).toVar();
 	col = mix( col, vec3( 0.25, 0.19, 0.12 ), path.mul( 0.8 ) );
 	// Streu: feine helle/dunkle Sprenkel, im Wald stärker
@@ -3046,7 +3056,8 @@ const gipfel = ( () => {
 		const make = ( tex, leafy, birch, H ) => {
 			const m = new THREE.MeshBasicNodeMaterial( { fog: false, side: tex ? THREE.DoubleSide : THREE.FrontSide } ), px = tex ? texture( tex, uv() ).bias( - 0.5 ) : null, N0 = varying( um( normalGeometry ) ).normalize(), N = tex ? normalize( N0.mul( sign( N0.y.add( 0.001 ) ) ).add( vec3( 0, 0.35, 0 ) ) ) : N0; // Zweige lassen Licht durch: von unten sind sie nicht schwarz
 			const B = tex ? sqrt( lum( px.rgb ).mul( 4 ).mul( smoothstep( 0.45, 1, px.a ).mul( 0.5 ).add( 0.68 ) ).mul( attribute( 'aShade', 'float' ) ).clamp( 0, 1 ) ).mul( 0.72 ).add( 0.28 ) : birch ? smoothstep( 0.28, 0.42, noise3( positionWorld.mul( vec3( 5, 11, 5 ) ) ) ).oneMinus().mul( 0.15 ).add( 0.03 ) : float( 0.09 );
-			m.colorNode = vec4( dunst()( lit( schnee( baumton( B, rnd, float( leafy ), float( birch ), 1.15 ), N ), N, h.mul( 0.5 ).add( tex ? 0.58 : 0.4 ), h.mul( 0.35 ).add( 0.65 ).mul( schatten ) ) ), 1 );
+			const ton = baumton( B, rnd, float( leafy ), float( birch ), 1.15 ); if ( ! tex && ! birch ) ton.c = mix( vec3( 0.06, 0.045, 0.033 ), vec3( 0.155, 0.117, 0.086 ), smoothstep( 0.02, 0.4, noise3( positionWorld.mul( vec3( 10, 1.4, 10 ) ) ).abs().add( noise3( positionWorld.mul( vec3( 27, 6, 27 ) ) ).mul( 0.13 ) ) ) ); // rissige Rinde
+			m.colorNode = vec4( dunst()( lit( schnee( ton, N ), N, h.mul( 0.5 ).add( tex ? 0.58 : 0.62 ), h.mul( 0.35 ).add( 0.65 ).mul( schatten ) ) ), 1 );
 			m.opacityNode = ( tex ? px.a.mul( U.winter.mul( leafy * 0.35 ).oneMinus() ) : float( 1 ) ).mul( tex ? mix( B.mul( 0.5 ).add( 0.1 ), float( 1 ), waechst( d ) ) : float( 1 ) ).mul( U.waldAus.mul( 1.3 ).mul( B.mul( 0.5 ).oneMinus() ).oneMinus().clamp( 0, 1 ) ); m.alphaTest = 0.45;
 			m.positionNode = select( d.greaterThan( NAH ), vec3( 0, - 999, 0 ), um( positionGeometry ).mul( P.w.div( H ) ).add( P.xyz ) ); // weit weg: gar nicht zeichnen
 			return m;
@@ -3382,7 +3393,7 @@ const waldpfad = ( () => {
 	const post = ( list, group = scene ) => { const m = new THREE.Mesh( mergeGeometries( list ), grauholz ); m.castShadow = m.receiveShadow = true; group.add( m ); return m; };
 
 	// --- Wegweiser: Pfosten und Bretter mit Spitze; die Schrift ist dunkel eingebrannt
-	const words = [ [ 'Gipfel', '10 Min' ], [ 'Baumgrenze', '3 Min' ], [ 'Gipfel', '7 Min' ], [ 'Lichtung', '3 Min' ], [ 'Baumgrenze', '5 Min' ], [ 'Klettersteig', '5 Min' ], [ 'Gratweg', '1 Min' ], [ 'Berghütte', 'Einkehr' ], [ 'Bergsee', '8 Min' ], [ 'Lichtung', '8 Min' ] ], RH = 144;
+	const words = [ [ 'Gipfel', '10 Min' ], [ 'Baumgrenze', '3 Min' ], [ 'Gipfel', '7 Min' ], [ 'Lichtung', '3 Min' ], [ 'Baumgrenze', '5 Min' ], [ 'Klettersteig', '5 Min' ], [ 'Gratweg', '1 Min' ], [ 'Berghütte', 'Einkehr' ], [ 'Bergsee', '5 Min' ], [ 'Lichtung', '5 Min' ], [ 'Bergsee', '4 Min' ], [ 'Lichtung', '1 Min' ] ], RH = 144;
 	const c = Object.assign( document.createElement( 'canvas' ), { width: 1024, height: RH * words.length } ), g2 = c.getContext( '2d' ), tex = new THREE.CanvasTexture( c );
 	tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
 	words.forEach( ( [ a, b ], i ) => {
@@ -4500,7 +4511,7 @@ const bergsee = ( () => {
 	const tiefer = [];
 	for ( const g of fern.geos ) {
 		const p = g.attributes.position.array, I = g.index.array, N = p.length / 3, senk = new Float32Array( N );
-		for ( let i = 0; i < N; i ++ ) { const x = p[ i * 3 ], z = p[ i * 3 + 2 ]; if ( Math.abs( x - LAKE.x ) < 700 && Math.abs( z - LAKE.z ) < 700 ) senk[ i ] = 14 * ( 1 - S( wo( x, z ).e, 40, 50 ) ); }
+		for ( let i = 0; i < N; i ++ ) { const x = p[ i * 3 ], z = p[ i * 3 + 2 ]; if ( Math.abs( x - LAKE.x ) < 700 && Math.abs( z - LAKE.z ) < 700 ) { const { e, s } = wo( x, z ), w = 1 - S( Math.abs( s ), 58, 75 ); senk[ i ] = 14 * ( 1 - S( e, 40 + 38 * w, 50 + 38 * w ) ); } }
 		if ( senk.some( v => v > 0 ) ) tiefer.push( [ g.attributes.position, senk ] );
 		for ( let k = 0; k < I.length; k += 3 ) {
 			const a = I[ k ] * 3, b = I[ k + 1 ] * 3, c = I[ k + 2 ] * 3, ax = ( p[ a ] - gx ) / GC, az = ( p[ a + 2 ] - gz ) / GC, bx = ( p[ b ] - gx ) / GC, bz = ( p[ b + 2 ] - gz ) / GC, cx = ( p[ c ] - gx ) / GC, cz = ( p[ c + 2 ] - gz ) / GC;
@@ -4511,18 +4522,37 @@ const bergsee = ( () => {
 	}
 	let gesenkt = false; const senke = an => { if ( an === gesenkt ) return; gesenkt = an; for ( const [ p, s ] of tiefer ) { for ( let i = 0; i < s.length; i ++ ) if ( s[ i ] ) p.array[ i * 3 + 1 ] += an ? - s[ i ] : s[ i ]; p.needsUpdate = true; } }; // nur solange man am See ist
 	const grob = ( x, z ) => { const u = M.clamp( ( x - gx ) / GC, 0, GN - 1.01 ), v = M.clamp( ( z - gz ) / GC, 0, GN - 1.01 ), i = Math.floor( u ), j = Math.floor( v ), a = u - i, b = v - j, k = j * GN + i; return ( G[ k ] * ( 1 - a ) + G[ k + 1 ] * a ) * ( 1 - b ) + ( G[ k + GN ] * ( 1 - a ) + G[ k + GN + 1 ] * a ) * b; };
-	const boden = ( x, z ) => {
+	const SE = V3( LAKE.x + O.x * ( R0 + 78 ), 0, LAKE.z + O.z * ( R0 + 78 ) ); // Ecke der Wegkarte: a = quer ( entlang T ), b = Richtung Wasser
+	const roh = ( x, z ) => {
 		const { e, s } = wo( x, z ), c = bucht( s );
 		if ( e <= 0 ) { const d = - e; return LV - L( 2.6 * ( 1 - Math.exp( - d / 5 ) ) + 12.5 * S( d, 8, 46 ), 2.3 * ( 1 - Math.exp( - d / 11 ) ) + 12.5 * S( d, 17, 64 ), c ) + 0.09 * noise( x * 0.5, z * 0.5 ) * Math.min( 1, d / 3 ) + 0.9 * noise( x * 0.06, z * 0.06 ) * S( d, 14, 34 ); }
 		const nah = L( 0.55 * S( e, 0, 1.7 ) + 0.13 * e, 0.095 * e + 0.45 * S( e, 7, 15 ), c ), g = grob( x, z ) - LV, y = L( nah, Math.max( nah * 0.6, g + 0.6 ), S( e, 14, 46 ) );
-		return LV + L( y + ( 0.34 * noise( x * 0.11, z * 0.11 ) + 0.3 * noise( x * 0.27 + 4, z * 0.27 ) * ( 1 - c * 0.6 ) ) * S( e, 3, 12 ) + 0.05 * noise( x * 0.9, z * 0.9 ) * S( e, 0.4, 2 ), g - 3, S( e, 66, 80 ) );
+		return LV + L( y + ( 0.34 * noise( x * 0.11, z * 0.11 ) + 0.3 * noise( x * 0.27 + 4, z * 0.27 ) * ( 1 - c * 0.6 ) ) * S( e, 3, 12 ) + 0.05 * noise( x * 0.9, z * 0.9 ) * S( e, 0.4, 2 ), g - 3, S( e, 66 + 16 * ( 1 - S( Math.abs( s ), 58, 75 ) ), 80 + 12 * ( 1 - S( Math.abs( s ), 58, 75 ) ) ) );
+	};
+	// --- Seeweg: kommt oben aus dem Wald und läuft in zwei Kehren zum Strand hinunter. Ein kleiner Bach kreuzt ihn zweimal. Angaben als s = entlang des Ufers, e = Meter vom Wasser
+	const weg = ( () => {
+		const kurve = ( l, dist ) => { const c = new THREE.CatmullRomCurve3( l.map( ( [ s, e ] ) => { const p = ort( s / R0, e, {} ); return V3( p.x, 0, p.z ); } ), false, 'centripetal' ); return c.getSpacedPoints( Math.round( c.getLength() / dist ) ); };
+		const pts = kurve( [ [ - 43, 76 ], [ - 31, 71 ], [ - 9, 67.5 ], [ 12, 64 ], [ 29, 60 ], [ 39, 53.5 ], [ 35, 46 ], [ 18, 43 ], [ - 4, 41.5 ], [ - 23, 38.5 ], [ - 36, 32.5 ], [ - 35, 25 ], [ - 22, 21.5 ], [ - 9, 19 ], [ - 1.5, 14.5 ], [ 0.5, 8 ] ], 0.4 ), N = pts.length - 1;
+		const glatt = ( a, r, n ) => { for ( let k = 0; k < n; k ++ ) { const b = a.slice(); for ( let i = 0; i < a.length; i ++ ) { let t = 0, m = 0; for ( let j = - r; j <= r; j ++ ) if ( b[ i + j ] !== undefined ) { t += b[ i + j ]; m ++; } a[ i ] = t / m; } } return a; };
+		const h = glatt( pts.map( p => roh( p.x, p.z ) ), 9, 3 ); pts.forEach( ( p, i ) => p.y = h[ i ] );
+		const netz = l => { const m = new Map(), C = 4; l.forEach( ( p, i ) => { const k = Math.floor( p.x / C ) * 8192 + Math.floor( p.z / C ); m.has( k ) ? m.get( k ).push( i ) : m.set( k, [ i ] ); } ); return ( x, z, o ) => { o.d = 9; const a = Math.floor( x / C ), b = Math.floor( z / C ); let best = 81; o.i = - 1; for ( let i = a - 1; i <= a + 1; i ++ ) for ( let j = b - 1; j <= b + 1; j ++ ) for ( const n of m.get( i * 8192 + j ) ?? [] ) { const d = ( l[ n ].x - x ) ** 2 + ( l[ n ].z - z ) ** 2; if ( d < best ) { best = d; o.i = n; } } if ( o.i < 0 ) return o;
+			const p = l[ o.i ], va = l[ Math.max( 0, o.i - 1 ) ], na = l[ Math.min( l.length - 1, o.i + 1 ) ], tx = na.x - va.x, tz = na.z - va.z, q = tx * tx + tz * tz, t = M.clamp( ( ( x - p.x ) * tx + ( z - p.z ) * tz ) / q, - 0.5, 0.5 ); o.d = Math.hypot( x - p.x - tx * t, z - p.z - tz * t ); o.y = p.y + ( na.y - va.y ) * t; o.q = ( ( z - p.z ) * tx - ( x - p.x ) * tz ) / Math.sqrt( q ); return o; }; }; // q = Meter rechts vom Weg
+		const bach = kurve( [ [ 23, 90 ], [ 19.5, 78 ], [ 22, 66 ], [ 18, 54 ], [ 20, 44 ], [ 14, 32 ], [ 16, 22 ], [ 12.6, 13 ], [ 13, 6 ], [ 11.2, 0 ] ], 0.5 ), hb = glatt( bach.map( p => roh( p.x, p.z ) - 0.5 ), 3, 2 ); const nahW = netz( pts ); bach.forEach( ( p, i ) => { const k = nahW( p.x, p.z, {} ); if ( k.d < 1.8 ) hb[ i ] = Math.min( hb[ i ], k.y - 0.62 ); } ); for ( let i = 1; i < hb.length; i ++ ) hb[ i ] = Math.min( hb[ i ], hb[ i - 1 ] ); glatt( hb, 1, 1 ); bach.forEach( ( p, i ) => p.y = Math.max( hb[ i ], LV - 0.5 ) );
+		const nah = netz( pts ), nahB = netz( bach ), seite = ( i, o ) => { const a = pts[ Math.max( 0, i - 1 ) ], b = pts[ Math.min( N, i + 1 ) ], l = Math.hypot( b.x - a.x, b.z - a.z ), p = pts[ i ]; return { x: p.x - ( b.z - a.z ) / l * o, z: p.z + ( b.x - a.x ) / l * o, y: p.y, tx: ( b.x - a.x ) / l, tz: ( b.z - a.z ) / l }; };
+		const bruecken = []; { const o = {}; let best = null; pts.forEach( ( p, i ) => { const d = nahB( p.x, p.z, o ).d; if ( d < 1.2 && ( ! best || d < best.d ) ) best = { d, i }; else if ( d > 2 && best ) { bruecken.push( best.i ); best = null; } } ); }
+		const stege = bruecken.map( i => ( { i, ...seite( i, 0 ), L: 1.75, B: 0.78 } ) ); // Holzstege über den Bach
+		return { pts, N, bach, nah, nahB, seite, stege, aufSteg: ( x, z ) => { for ( const b of stege ) { const dx = x - b.x, dz = z - b.z, a = dx * b.tx + dz * b.tz; if ( Math.abs( a ) < b.L && Math.abs( dz * b.tx - dx * b.tz ) < b.B ) return b.y + 0.09 + ( pts[ Math.min( N, b.i + 4 ) ].y - pts[ Math.max( 0, b.i - 4 ) ].y ) / 3.2 * a; } return null; }, blick: [ { s: - 6, e: 41 }, { s: 38, e: 52 } ] };
+	} )();
+	const _w = {}, _b = {}, boden = ( x, z ) => { // Gelände mit eingeschnittenem Weg und Bachbett
+		let y = roh( x, z ); if ( P.e < 0.2 || P.e > 92 || Math.abs( P.s ) > 50 ) return y;
+		weg.nah( x, z, _w ); if ( _w.d < 3.4 ) y = L( _w.y - 0.05 * ( 1 - S( _w.d, 0.2, 0.9 ) ), y, S( _w.d, 0.85, 3.4 ) ); weg.nahB( x, z, _b ); if ( _b.d < 2.2 ) y = Math.min( y, L( _b.y, y, S( _b.d, 0.45, 2.1 ) ) ); return y;
 	};
 
 	// --- Steg: gerade hinaus, vorn links eine kleine Plattform. a = Meter vom Ufer weg, b = nach rechts
 	const s0 = ort( 0.004, 3.2, {} ), STEG = { x: s0.x, z: s0.z, y: LV + 0.44, len: 14.2, half: 0.82, pa: 10.6, pb: - 2.6 }, sw = ( a, b, y = 0 ) => V3( STEG.x + F.x * a + T.x * b, STEG.y + y, STEG.z + F.z * a + T.z * b );
 	const ab = ( x, z ) => { const dx = x - STEG.x, dz = z - STEG.z; return [ dx * F.x + dz * F.z, dx * T.x + dz * T.z ]; };
 	const aufSteg = ( x, z, m = 0 ) => { const [ a, b ] = ab( x, z ); return a > - 0.05 - m && a < STEG.len + m && b < STEG.half + m && b > ( a > STEG.pa - m ? STEG.pb : - STEG.half ) - m; };
-	const hoch = ( x, z ) => { if ( aufSteg( x, z ) ) return STEG.y; const y = boden( x, z ); return eisig() && y < LV ? LV + 0.02 : y; };
+	const hoch = ( x, z ) => { if ( aufSteg( x, z ) ) return STEG.y; const y = weg.aufSteg( x, z ) ?? boden( x, z ); return eisig() && y < LV ? LV + 0.02 : y; };
 
 	// --- Bäume: rings ums Wasser als Bilder, rund um die Bucht wachsen aus der Nähe echte heraus
 	const wald = [], blocks = [], zelle = new Map(), zk = ( x, z ) => Math.floor( x / 6 ) + ':' + Math.floor( z / 6 ), umher = ( x, z, f ) => { for ( let i = - 1; i < 2; i ++ ) for ( let j = - 1; j < 2; j ++ ) for ( const t of zelle.get( zk( x + i * 6, z + j * 6 ) ) ?? [] ) f( t ); };
@@ -4530,10 +4560,11 @@ const bergsee = ( () => {
 		const want = LOW ? 1200 : LITE ? 1900 : MID ? 2600 : 3400, p = {};
 		const setz = ( th, e ) => {
 			ort( th, e, p ); const { s } = wo( p.x, p.z ), c = bucht( s ); if ( e < 4.5 + 2.5 * noise( p.x / 14, p.z / 14 ) || c > 0 && e < 17 * c + 2 * noise( p.x / 5, 3 ) || Math.abs( s ) < 2.2 && e < 40 ) return 0;
-			if ( noise( p.x / 75 + 2, p.z / 75 ) > 0.26 + e * 0.004 ) return 0; let eng = false; umher( p.x, p.z, t => { if ( Math.hypot( t[ 0 ] - p.x, t[ 2 ] - p.z ) < 3.1 ) eng = true; } ); if ( eng ) return 0;
-			const y = boden( p.x, p.z ), leafy = q0() < 0.34 - e * 0.004 ? 1 : 0, t = [ p.x, y - 0.15, p.z, leafy ? q( 7, 12.5 ) : q( 9, 17 ) * ( e < 9 ? 0.8 : 1 ), q0(), leafy, q0() * 6.283 ], k = zk( p.x, p.z ); wald.push( t ); zelle.has( k ) ? zelle.get( k ).push( t ) : zelle.set( k, [ t ] ); if ( Math.abs( s ) < 40 && e < 32 ) blocks.push( [ p.x, p.z, 0.42 ] ); return 1;
+			const dW = weg.nah( p.x, p.z, _w ).d, neu = Math.abs( s ) < 50; if ( neu && ( dW < 1.9 || weg.nahB( p.x, p.z, _b ).d < 1.5 || weg.blick.some( b => e < b.e - 0.5 && Math.abs( s - b.s * ( 1 - 0.5 * ( b.e - e ) / b.e ) ) < 2.4 + 0.3 * ( b.e - e ) ) ) ) return 0; /* Platz für Weg, Bach und Ausblicke */
+			if ( ! neu && noise( p.x / 75 + 2, p.z / 75 ) > 0.26 + e * 0.004 ) return 0; let eng = false; umher( p.x, p.z, t => { if ( Math.hypot( t[ 0 ] - p.x, t[ 2 ] - p.z ) < 3.1 ) eng = true; } ); if ( eng ) return 0;
+			const y = boden( p.x, p.z ), leafy = q0() < ( neu && dW < 3.6 ? 0.8 : 0.34 - e * 0.004 ) ? 1 : 0, t = [ p.x, y - 0.15, p.z, leafy ? q( 7, 12.5 ) : q( 9, 17 ) * ( e < 9 ? 0.8 : 1 ), q0(), leafy, q0() * 6.283 ], k = zk( p.x, p.z ); wald.push( t ); zelle.has( k ) ? zelle.get( k ).push( t ) : zelle.set( k, [ t ] ); if ( Math.abs( s ) < 52 && e < 86 ) blocks.push( [ p.x, p.z, 0.42 ] ); return 1;
 		};
-		for ( let i = 0, n = 0; i < 900 && n < 170; i ++ ) n += setz( q( - 62, 62 ) / R0, 4 + 46 * q0() );
+		for ( let i = 0, n = 0, MAX = LOW ? 200 : LITE ? 300 : 420; i < 3000 && n < MAX; i ++ ) n += setz( q( - 62, 62 ) / R0, 4 + 84 * q0() );
 		for ( let i = 0; i < want * 4 && wald.length < want; i ++ ) setz( q0() * 2 * Math.PI, 4.5 + 68 * Math.pow( q0(), 1.7 ) );
 		if ( talwaldBild ) { const SECT = 8, lists = Array.from( { length: SECT * 2 }, () => [] ); for ( const t of wald ) lists[ Math.floor( ( Math.atan2( t[ 0 ] - LAKE.x, t[ 2 ] - LAKE.z ) / ( 2 * Math.PI ) + 1 ) % 1 * SECT ) * 2 + ( t[ 5 ] ? 1 : 0 ) ].push( t ); gipfel.talwald( lists, group, false ); }
 	}
@@ -4549,10 +4580,14 @@ const bergsee = ( () => {
 		const t = new THREE.DataTexture( D, N, N ); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = LITE ? 4 : 8; t.needsUpdate = true; return t;
 	} )();
 	// --- Uferband und Wasser
-	const strahlen = []; { const fein = LOW ? 1.6 : LITE ? 1.1 : 0.75, weit = LOW ? 13 : LITE ? 9.5 : 7; let s = - 46; for ( ; s < 46; s += Math.abs( s ) < 32 ? fein : fein * 2.4 ) strahlen.push( s / R0 ); for ( let th = s / R0; th < 2 * Math.PI - 46 / R0; th += weit * tab( KT, th ) / tab( RT, th ) ) strahlen.push( th ); strahlen.push( 2 * Math.PI - 46 / R0 ); }
+	const strahlen = []; { const fein = LOW ? 1.6 : LITE ? 1.1 : 0.75, weit = LOW ? 13 : LITE ? 9.5 : 7; let s = - 50; for ( ; s < 50; s += fein ) strahlen.push( s / R0 ); for ( let th = s / R0; th < 2 * Math.PI - 50 / R0; th += weit * tab( KT, th ) / tab( RT, th ) ) strahlen.push( th ); strahlen.push( 2 * Math.PI - 50 / R0 ); }
 	{
-		const E = LOW ? [ - 40, - 18, - 9, - 4.5, - 2, - 0.8, 0, 0.8, 1.8, 3.4, 5.5, 8.5, 13, 20, 30, 44, 60, 80 ] : [ - 40, - 24, - 14, - 8.5, - 5.5, - 3.5, - 2.2, - 1.3, - 0.6, 0, 0.6, 1.2, 2, 3, 4.2, 5.6, 7.4, 9.6, 12.4, 16, 21, 28, 37, 48, 60, 70, 80 ], W = E.length, p = {}, e0 = 0.4, n = V3( 0, 0, 0 );
+		const E = LOW ? [ - 40, - 18, - 9, - 4.5, - 2, - 0.8, 0, 0.8, 1.8, 3.4, 5.5, 8.5, 13, 20, 30, 44, 62, 92 ] : [ - 40, - 24, - 14, - 8.5, - 5.5, - 3.5, - 2.2, - 1.3, - 0.6, 0, 0.6, 1.2, 2, 3, 4.2, 5.6, 7.4, 9.6, 12.4, 16, 21, 28, 37, 48, 60, 74, 92 ], WE = E.length, EF = E.filter( e => e < 9 ), p = {}, e0 = 0.4, NF = strahlen.findIndex( th => th > 50 / R0 ), n = V3( 0, 0, 0 );
 		const stoffe = new THREE.MeshStandardNodeMaterial( { roughness: 0.95, fog: false } );
+		const ecke = [ 1e9, - 1e9, 1e9, - 1e9 ]; for ( const p of [ ...weg.pts, ...weg.bach ] ) { const a = ( p.x - SE.x ) * T.x + ( p.z - SE.z ) * T.z, b = ( p.x - SE.x ) * F.x + ( p.z - SE.z ) * F.z; ecke[ 0 ] = Math.min( ecke[ 0 ], a - 4 ); ecke[ 1 ] = Math.max( ecke[ 1 ], a + 4 ); ecke[ 2 ] = Math.min( ecke[ 2 ], b - 4 ); ecke[ 3 ] = Math.max( ecke[ 3 ], b + 4 ); }
+		const KW = Math.ceil( ecke[ 1 ] - ecke[ 0 ] ), KH = Math.ceil( ecke[ 3 ] - ecke[ 2 ] ), KC = LOW ? 0.5 : 0.25, kw = KW / KC, kh = KH / KC, KD = new Uint8Array( kw * kh * 4 ), karte = new THREE.DataTexture( KD, kw, kh ), _k = {}; // r = Nähe zum Weg, g = Nähe zum Bach
+		for ( let j = 0; j < kh; j ++ ) for ( let i = 0; i < kw; i ++ ) { const a = ( i + 0.5 ) * KC + ecke[ 0 ], b = ( j + 0.5 ) * KC + ecke[ 2 ], x = SE.x + T.x * a + F.x * b, z = SE.z + T.z * a + F.z * b, k = ( j * kw + i ) * 4, rand = i < 2 || j < 2 || i > kw - 3 || j > kh - 3; KD[ k ] = rand ? 0 : 255 * Math.max( 0, 1 - weg.nah( x, z, _k ).d / 2.4 ); KD[ k + 1 ] = rand ? 0 : 255 * Math.max( 0, 1 - weg.nahB( x, z, _k ).d / 2.4 ); KD[ k + 3 ] = 255; }
+		karte.magFilter = THREE.LinearFilter; karte.minFilter = THREE.LinearMipmapLinearFilter; karte.generateMipmaps = true; karte.needsUpdate = true;
 		{
 			const A = attribute( 'aU', 'vec3' ), e = A.x, strand = A.y, pw = positionWorld, xz = pw.xz, N = normalWorldGeometry, d = pw.sub( cameraPosition ).length(), nahe = smoothstep( 8, 45, d ).oneMinus();
 			const n1 = noise2( xz.mul( 0.19 ) ), n2 = noise2( xz.mul( 0.63 ) ), t1 = texture( kies, xz.div( 0.72 ) ), t2 = texture( kies, vec2( xz.y, xz.x.negate() ).div( 1.7 ).add( 0.37 ) );
@@ -4562,6 +4597,8 @@ const bergsee = ( () => {
 			const moos = mix( vec3( 0.088, 0.064, 0.036 ), vec3( 0.066, 0.092, 0.024 ), smoothstep( - 0.25, 0.3, n1.add( n2.mul( 0.5 ) ) ) ).mul( g ).mul( A.z ), wiese = mix( vec3( 0.028, 0.038, 0.012 ), vec3( 0.082, 0.098, 0.03 ), g.mul( 0.55 ).add( n2.mul( 0.25 ) ).add( n1.mul( 0.15 ) ).clamp( 0, 1 ) ).mul( g.mul( 0.5 ).add( 0.55 ) ).mul( A.z.mul( 0.6 ).add( 0.4 ) );
 			const rand = n2.mul( 0.9 ).add( korn.sub( 0.5 ).mul( 1.2 ) ), gras = smoothstep( mix( float( 1.1 ), float( 4.4 ), strand ), mix( float( 2 ), float( 5.8 ), strand ), e.add( rand ) ), inWald = smoothstep( mix( float( 5 ), float( 15 ), strand ), mix( float( 9 ), float( 21 ), strand ), e.add( rand.mul( 2 ) ) );
 			let c = mix( schotter, mix( wiese, wiese.mul( vec3( 1.9, 1.15, 0.7 ) ), U.autumn.mul( 0.7 ) ), gras ); c = mix( c, mix( moos, moos.mul( vec3( 1.5, 1, 0.65 ) ), U.autumn.mul( 0.6 ) ), inWald );
+			const kp = xz.sub( vec2( SE.x, SE.z ) ), kt = texture( karte, vec2( dot( kp, vec2( T.x, T.z ) ).sub( ecke[ 0 ] ).div( KW ), dot( kp, vec2( F.x, F.z ) ).sub( ecke[ 2 ] ).div( KH ) ) ), tritt = smoothstep( 0.52, 0.78, kt.r.add( n2.mul( 0.1 ) ).add( korn.sub( 0.5 ).mul( 0.07 ) ) ).mul( smoothstep( 4, 8, e ) ).toVar(), bett = smoothstep( 0.52, 0.72, kt.g.add( n2.mul( 0.07 ) ) ).toVar();
+			const erde = mix( vec3( 0.088, 0.062, 0.04 ), vec3( 0.2, 0.152, 0.1 ), g.mul( 0.5 ).add( n2.mul( 0.22 ) ).clamp( 0, 1 ) ); c = mix( c, mix( erde, schotter.mul( 0.72 ), smoothstep( 0.5, 0.72, st.a.add( n1.mul( 0.16 ) ) ).mul( 0.8 ) ).mul( A.z.mul( 0.5 ).add( 0.5 ) ), tritt.mul( 0.92 ) ); c = mix( c, schotter.mul( mix( vec3( 0.62 ), vec3( 0.5, 0.58, 0.36 ), smoothstep( 0, 0.5, n1 ) ) ), bett ); // ausgetretene Erde mit Steinchen, im Bachbett Kies
 			const nass = smoothstep( 0.02, 0.13, tief.negate().add( n2.mul( 0.03 ) ) ).oneMinus(); c = c.mul( nass.mul( 0.45 ).oneMinus() );
 			const w1 = natur ? texture( natur.wave, xz.mul( 0.21 ).add( vec2( time.mul( 0.022 ), time.mul( 0.016 ) ) ) ).z : float( 0.5 ), w2 = natur ? texture( natur.wave, xz.mul( 0.24 ).sub( vec2( time.mul( 0.019 ), time.mul( - 0.013 ) ) ).add( 0.31 ) ).z : float( 0.2 );
 			const netz = pow( w1.sub( w2 ).abs().mul( 5 ).oneMinus().max( 0 ), 5 ).mul( smoothstep( 0.03, 0.25, tief ) ).mul( U.winter.oneMinus() ).mul( nahe ); // Lichtnetz der Wellen am Grund
@@ -4569,14 +4606,16 @@ const bergsee = ( () => {
 			stoffe.colorNode = c; wetted( stoffe, 0.4, 0.4 );
 			const weiss = smoothstep( 0.5, 0.72, N.y.add( korn.mul( 0.2 ) ) ).mul( smoothstep( - 0.02, 0.05, tief.negate() ) ).mul( U.winter ); stoffe.colorNode = mix( stoffe.colorNode, SNOW.mul( n2.mul( 0.05 ).add( korn.mul( 0.08 ) ).add( 0.96 ) ), weiss );
 			stoffe.roughnessNode = mix( float( 0.95 ), float( 0.5 ), nass.mul( weiss.oneMinus() ) );
-			const bu = st.xy.sub( 0.5 ).mul( max( gras, inWald ).oneMinus() ); stoffe.normalNode = normalize( N.add( vec3( bu.x, 0, bu.y ).mul( 1.7 ).mul( weiss.mul( 0.8 ).oneMinus() ).mul( nahe ) ) ).transformDirection( cameraViewMatrix );
+			const bu = st.xy.sub( 0.5 ).mul( max( max( gras, inWald ).oneMinus(), max( tritt.mul( 0.55 ), bett ) ) ); stoffe.normalNode = normalize( N.add( vec3( bu.x, 0, bu.y ).mul( 1.7 ).mul( weiss.mul( 0.8 ).oneMinus() ).mul( nahe ) ) ).transformDirection( cameraViewMatrix );
 			stoffe.outputNode = vec4( air( mix( output.rgb, vec3( 0.0006, 0.0024, 0.003 ), smoothstep( 1.2, 7, tief ) ), false ), 1 ); // in der Tiefe verliert sich der Grund, sonst glänzt er durch
 		}
-		const CH = LOW ? 60 : 72, hoehe = ( x, z ) => boden( x, z );
-		for ( let c = 0; c < strahlen.length - 1; c += CH ) {
-			const end = Math.min( strahlen.length - 1, c + CH ), P3 = [], Ns = [], A = [], I = [];
+		for ( let e = 9; e < 91; e += LOW ? 2 : LITE ? 1.4 : 1 ) EF.push( e ); EF.push( 92 ); 
+		const CH = LOW ? 60 : 72, hoehe = ( x, z ) => boden( x, z ), r1 = {}, r2 = {};
+		const am = ( th, e, rand ) => { if ( ! rand || e <= E[ 0 ] || e >= 92 ) { ort( th, e, p ); p.y = hoehe( p.x, p.z ); return; } let k = 1; while ( E[ k ] < e ) k ++; const t = ( e - E[ k - 1 ] ) / ( E[ k ] - E[ k - 1 ] ); ort( th, E[ k - 1 ], r1 ); ort( th, E[ k ], r2 ); p.x = L( r1.x, r2.x, t ); p.z = L( r1.z, r2.z, t ); p.y = L( hoehe( r1.x, r1.z ), hoehe( r2.x, r2.z ), t ); }; // am Übergang liegen die feinen Reihen genau auf der groben Kante
+		for ( let c = 0, end; c < strahlen.length - 1; c = end ) {
+			const eng = c < NF - 1, E2 = eng ? EF : E, W = E2.length; end = Math.min( eng ? NF - 1 : strahlen.length - 1, c + ( eng ? 24 : CH ) ); const P3 = [], Ns = [], A = [], I = [];
 			for ( let i = c; i <= end; i ++ ) for ( let j = 0; j < W; j ++ ) {
-				ort( strahlen[ i ], E[ j ], p ); const { x, z } = p, y = hoehe( x, z ), d = Math.max( e0, Math.abs( E[ j ] ) * 0.05 ), { e, s } = wo( x, z ); let dunkel = 1; if ( e > 2 ) umher( x, z, t => { const r = Math.hypot( t[ 0 ] - x, t[ 2 ] - z ) / ( t[ 3 ] * 0.3 ); if ( r < 1 ) dunkel *= 1 - 0.5 * ( 1 - r * r ); } );
+				am( strahlen[ i ], E2[ j ], eng && ( i === 0 || i === NF - 1 ) ); const { x, y, z } = p, d = eng && E2[ j ] > 8 ? 0.6 : Math.max( e0, Math.abs( E2[ j ] ) * 0.05 ), { e, s } = wo( x, z ); let dunkel = 1; if ( e > 2 ) umher( x, z, t => { const r = Math.hypot( t[ 0 ] - x, t[ 2 ] - z ) / ( t[ 3 ] * 0.3 ); if ( r < 1 ) dunkel *= 1 - 0.5 * ( 1 - r * r ); } );
 				n.set( hoehe( x - d, z ) - hoehe( x + d, z ), 2 * d, hoehe( x, z - d ) - hoehe( x, z + d ) ).normalize(); P3.push( x, y, z ); Ns.push( n.x, n.y, n.z ); A.push( e, bucht( s ), Math.max( 0.3, dunkel ) );
 				if ( i < end && j < W - 1 ) { const k = ( i - c ) * W + j; I.push( k, k + 1, k + W, k + 1, k + W + 1, k + W ); }
 			}
@@ -4655,20 +4694,20 @@ const bergsee = ( () => {
 	blocks.push( [ schild.x, schild.z, 0.35 ] );
 
 	const sicher = V3( 0, 0, 0 );
-	const api = { group, LV, F, T, O, sw, STEG, boden, hoch, wo, ort, R0, kreis, start, yaw, da, eisig, aufSteg, felsen, kies,
+	const api = { group, LV, F, T, O, sw, STEG, boden, hoch, wo, ort, R0, kreis, start, yaw, da, eisig, aufSteg, felsen, kies, weg, roh,
 		hold( p ) { // am Ufer, auf dem Steg und ein paar Schritte ins Wasser; im Winter trägt das Eis
 			for ( const [ x, z, r ] of blocks ) pushOut( p, x, z, r ); for ( const [ x, z, r ] of felsen ) if ( r > 0.3 ) pushOut( p, x, z, r ); for ( const t of hain.nah( p.x, p.z, 2 ) ) pushOut( p, t[ 0 ], t[ 2 ], 0.5 );
-			const { e, s } = wo( p.x, p.z ), ok = aufSteg( p.x, p.z ) || e < 30 && Math.abs( s ) < 52 && ( eisig() ? e > - 60 : e > - 2.6 );
+			const { e, s } = wo( p.x, p.z ), ok = aufSteg( p.x, p.z ) || ( e < 30 || e < 80 && weg.nah( p.x, p.z, _w ).d < 7 ) && Math.abs( s ) < 50 && ( eisig() ? e > - 60 : e > - 2.6 );
 			if ( ok ) sicher.set( p.x, 0, p.z ); else if ( Math.hypot( p.x - sicher.x, p.z - sicher.z ) < 3 ) { p.x = sicher.x; p.z = sicher.z; }
 		},
-		update( dt ) { const an = da(); if ( group.visible !== an ) { group.visible = an; senke( an ); if ( an ) { sicher.copy( start ); quests.hit( 'hin' ); } } if ( ! an ) return; for ( const k of kringel ) k.z += dt; } };
+		update( dt ) { const an = da(); if ( group.visible !== an ) { group.visible = an; senke( an ); if ( an ) { sicher.copy( inVR ? _head : player.pos ); quests.hit( 'hin' ); } } seeweg.update( dt ); if ( ! an ) return; for ( const k of kringel ) k.z += dt; } };
 	gipfel.see = api;
 	const sitz = ( a, b ) => { const p = sw( a, b, 0.78 ); return p; };
 	api.spots = {
-		zumsee: { name: 'Bergsee', verb: 'hinübergehen', aim: waldpfad.fifth.at, go: () => travel( 'gipfel', start, yaw, 'see' ) },
-		vomsee: { name: 'Zurück zur Lichtung', verb: 'losgehen', place: 'gipfel', when: da, aim: schild.clone().setY( schild.y + 1.95 ), go: () => travel( 'lichtung', V3( 8.9, 0, - 7.4 ), 0.9 ) },
-		seesteg: { name: 'Am Stegende', place: 'gipfel', when: da, aim: sw( STEG.len - 0.7, STEG.pb / 2, 0.15 ), exit: sw( STEG.len - 1.1, - 1.2 ), poses: { sitzen: { eye: sitz( STEG.len - 0.2, - 1.2 ), yaw, pitch: - 0.1 }, liegen: { eye: sw( STEG.len - 2, - 1.5, 0.27 ), yaw, pitch: 0.5, lie: true } } },
-		seebank: { name: 'Bank am See', place: 'gipfel', when: da, aim: V3( bankAt.x, bankY + 0.55, bankAt.z ), exit: V3( bankAt.x + F.x * 0.9, boden( bankAt.x + F.x * 0.9, bankAt.z + F.z * 0.9 ), bankAt.z + F.z * 0.9 ), poses: { sitzen: { eye: V3( bankAt.x + F.x * 0.04, bankY + 1.22, bankAt.z + F.z * 0.04 ), yaw, pitch: - 0.05 } } }
+		zumsee: { name: 'Bergsee', verb: 'hinübergehen', aim: waldpfad.fifth.at, go: () => seeweg.hinein() },
+		vomsee: { name: 'Zurück zur Lichtung', verb: 'losgehen', place: 'gipfel', when: da, aim: schild.clone().setY( schild.y + 1.95 ), go: () => seeweg.zurueck() },
+		seesteg: { name: 'Am Stegende', place: 'gipfel', zone: 'see', when: da, aim: sw( STEG.len - 0.7, STEG.pb / 2, 0.15 ), exit: sw( STEG.len - 1.1, - 1.2 ), poses: { sitzen: { eye: sitz( STEG.len - 0.2, - 1.2 ), yaw, pitch: - 0.1 }, liegen: { eye: sw( STEG.len - 2, - 1.5, 0.27 ), yaw, pitch: 0.5, lie: true } } },
+		seebank: { name: 'Bank am See', place: 'gipfel', zone: 'see', when: da, aim: V3( bankAt.x, bankY + 0.55, bankAt.z ), exit: V3( bankAt.x + F.x * 0.9, boden( bankAt.x + F.x * 0.9, bankAt.z + F.z * 0.9 ), bankAt.z + F.z * 0.9 ), poses: { sitzen: { eye: V3( bankAt.x + F.x * 0.04, bankY + 1.22, bankAt.z + F.z * 0.04 ), yaw, pitch: - 0.05 } } }
 	};
 	return api;
 } )();
@@ -4944,6 +4983,101 @@ const seefahrt = ( () => {
 } )();
 
 // ---------------------------------------------------------------------------
+// Seeweg: was am Weg zwischen Lichtung und Bergsee steht und wächst (Verlauf und Gelände: bergsee.weg)
+// ---------------------------------------------------------------------------
+const seeweg = ( () => {
+	const M = THREE.MathUtils, { weg, boden, group, R0, wo, ort, F, O, T, LV, da, felsen } = bergsee, { pts, N } = weg, q0 = mulberry32( 2203 ), q = ( a, b ) => a + ( b - a ) * q0(), { stick } = klang.kit;
+	const teile = [], dazu = ( m, schatten = true ) => { m.castShadow = schatten; m.receiveShadow = true; group.add( m ); teile.push( m ); return m; }, holzteil = ( list, schatten ) => { for ( const g of list ) for ( const k of Object.keys( g.attributes ) ) if ( ! [ 'position', 'normal', 'aG' ].includes( k ) ) g.deleteAttribute( k ); return dazu( new THREE.Mesh( mergeGeometries( list.map( g => g.index ? g.toNonIndexed() : g ) ), grauholz ), schatten ); };
+	const naechst = ( s, e ) => { const p = ort( s / R0, e, {} ); let b = 0, d = 1e9; pts.forEach( ( v, i ) => { const k = ( v.x - p.x ) ** 2 + ( v.z - p.z ) ** 2; if ( k < d ) { d = k; b = i; } } ); return b; };
+	const _o = {}, frei = ( x, z, r = 0.3 ) => weg.nah( x, z, _o ).d > 0.75 + r && weg.nahB( x, z, _o ).d > 0.6 + r && ! felsen.some( f => Math.hypot( f[ 0 ] - x, f[ 1 ] - z ) < f[ 2 ] + r ), baumfrei = ( x, z, r ) => gipfel.hain.nah( x, z, r ).length === 0;
+	const BANK = naechst( - 6, 41 ), START = 14;
+
+	// --- Wegweiser oben, wo der Weg aus dem Wald kommt
+	{ const p = weg.seite( START + 9, - 1.7 ), v = weg.seite( START + 9, 0 ); waldpfad.sign( p.x, p.z, boden( p.x, p.z ), [ [ 10, v.tx, v.tz ], [ 11, - v.tx, - v.tz ] ], group ); felsen.push( [ p.x, p.z, 0.33 ] ); }
+
+	// --- Holzstege über den Bach, mit Geländer auf der Talseite
+	{
+		const list = [];
+		for ( const b of weg.stege ) {
+			const yaw = Math.atan2( b.tx, b.tz ), neig = - Math.atan( ( pts[ Math.min( N, b.i + 4 ) ].y - pts[ Math.max( 0, b.i - 4 ) ].y ) / 3.2 ), put = ( g, al, tone, lx, ly, lz ) => list.push( fasern( g, al, tone, q( 0, 40 ) ).translate( lx, ly, lz ).rotateX( neig ).rotateY( yaw ).translate( b.x, b.y + 0.09, b.z ) );
+			for ( let a = - b.L + 0.08; a < b.L; a += 0.17 ) put( balken( 1.5 + q( - 0.05, 0.05 ), 0.05, 0.155 ), 0, q( 0.85, 1.25 ), q( - 0.02, 0.02 ), - 0.025, a ); for ( const x of [ - 0.5, 0.5 ] ) put( balken( 0.15, 0.16, b.L * 2 + 0.3 ), 2, 0.7, x, - 0.13, 0 );
+			const u = Math.sign( T.x * 0 + ( F.x * - b.tz + F.z * b.tx ) ) || 1, tal = - u; for ( const a of [ - b.L + 0.2, 0, b.L - 0.2 ] ) put( new THREE.CylinderGeometry( 0.045, 0.055, 1.15, LOW ? 6 : 9, 1 ), 1, 0.8, tal * 0.7, 0.42, a ); put( new THREE.CylinderGeometry( 0.04, 0.045, b.L * 2 + 0.3, LOW ? 6 : 9, 1 ).rotateX( Math.PI / 2 ), 2, 0.95, tal * 0.7, 0.96, 0 ); put( new THREE.CylinderGeometry( 0.028, 0.034, b.L * 2 - 0.3, LOW ? 6 : 8, 1 ).rotateX( Math.PI / 2 ), 2, 0.85, tal * 0.7, 0.5, 0 );
+		}
+		// Stufen aus Rundholz, wo es steiler wird
+		const stufen = []; let last = - 9; for ( let i = 6; i < N - 14; i ++ ) { const steil = ( pts[ i - 5 ].y - pts[ i + 5 ].y ) / 4; if ( steil < 0.155 || i - last < 3.1 / 0.4 * ( steil > 0.24 ? 0.32 : 0.42 ) || weg.stege.some( b => Math.abs( b.i - i ) < 7 ) ) continue; last = i; const v = weg.seite( i, 0 ); stufen.push( fasern( new THREE.CylinderGeometry( 0.075, 0.085, q( 1.3, 1.6 ), LOW ? 6 : 10, 1 ).rotateZ( Math.PI / 2 ), 0, q( 0.5, 0.72 ), q( 0, 40 ) ).rotateY( Math.atan2( v.tx, v.tz ) + q( - 0.1, 0.1 ) ).translate( v.x, v.y - 0.005, v.z ) ); }
+		// Ausguck: halber Stamm als Bank auf der Bergseite, Geländer auf der Talseite
+		const v = weg.seite( BANK, 0 ), zumSee = Math.atan2( F.x, F.z ), rechts = - v.tz * F.x + v.tx * F.z > 0 ? 1 : - 1, b = weg.seite( BANK, - rechts * 1.55 ), by = boden( b.x, b.z ), put = ( g, al, tone, lx, ly, lz ) => list.push( fasern( g, al, tone, q( 0, 40 ) ).translate( lx, ly, lz ).rotateY( zumSee ).translate( b.x, by, b.z ) );
+		for ( const s of [ - 0.11, 0.11 ] ) put( balken( 1.8, 0.09, 0.2 ), 0, q( 0.95, 1.1 ), 0, 0.43, s ); for ( const s of [ - 0.62, 0.62 ] ) put( balken( 0.24, 0.8, 0.34 ), 1, 0.7, s, 0, 0 ); for ( const s of [ - 0.5, 0, 0.5 ] ) felsen.push( [ b.x + T.x * s, b.z + T.z * s, 0.4 ] );
+		let alt = null; for ( let k = - 7; k <= 7; k += 3.5 ) { const g = weg.seite( BANK + Math.round( k ), rechts * 1.25 ), y = boden( g.x, g.z ); list.push( fasern( new THREE.CylinderGeometry( 0.05, 0.062, 1.5, LOW ? 6 : 9, 1 ), 1, 0.8, q( 0, 40 ) ).translate( g.x, y + 0.28, g.z ) ); const a = V3( g.x, y + 0.94, g.z ), c = V3( g.x, y + 0.5, g.z ); if ( alt ) { for ( const [ von, bis, r ] of [ [ alt[ 0 ], a, 0.042 ], [ alt[ 1 ], c, 0.03 ] ] ) { const d = bis.clone().sub( von ), l = d.length() + 0.16; list.push( fasern( new THREE.CylinderGeometry( r, r * 1.1, l, LOW ? 6 : 9, 1 ), 1, q( 0.85, 1 ), q( 0, 40 ) ).applyQuaternion( new THREE.Quaternion().setFromUnitVectors( V3( 0, 1, 0 ), d.normalize() ) ).translate( ( von.x + bis.x ) / 2, ( von.y + bis.y ) / 2, ( von.z + bis.z ) / 2 ) ); } } alt = [ a, c ]; felsen.push( [ g.x, g.z, 0.31 ] ); }
+		const ex = weg.seite( BANK, - rechts * 0.55 ); bergsee.spots.ausguck = { name: 'Bank mit Seeblick', place: 'gipfel', zone: 'see', when: da, aim: V3( b.x, by + 0.55, b.z ), exit: V3( ex.x, boden( ex.x, ex.z ), ex.z ), poses: { sitzen: { eye: V3( b.x + F.x * 0.04, by + 1.24, b.z + F.z * 0.04 ), yaw: bergsee.yaw, pitch: - 0.14 } } };
+		// unten am Strand: zwei Pfosten, zwischen denen der Weg endet
+		for ( const o of [ - 1, 1 ] ) { const p = weg.seite( N - 8, o * 1.05 ); list.push( fasern( new THREE.CylinderGeometry( 0.085, 0.1, 1.5, LOW ? 7 : 11, 2 ), 1, 0.9, q( 0, 40 ) ).translate( p.x, boden( p.x, p.z ) + 0.3, p.z ) ); felsen.push( [ p.x, p.z, 0.31 ] ); }
+		holzteil( list ); holzteil( stufen, false );
+	}
+
+	// --- Bach: schmales Band in seinem Bett
+	{
+		const P = [], UV = [], I = [], B = weg.bach; let l = 0; B.forEach( ( p, i ) => { const a = B[ Math.max( 0, i - 1 ) ], b = B[ Math.min( B.length - 1, i + 1 ) ], d = Math.hypot( b.x - a.x, b.z - a.z ), nx = - ( b.z - a.z ) / d, nz = ( b.x - a.x ) / d, br = 0.62 + 0.12 * Math.sin( i * 0.5 ), y = Math.max( p.y + 0.17, LV + 0.005 ), fall = M.clamp( ( a.y - b.y ) / d * 1.5, 0, 1 ); if ( i ) l += Math.hypot( p.x - a.x, p.z - a.z ); for ( const s of [ - 1, 0, 1 ] ) { P.push( p.x + nx * br * s, y, p.z + nz * br * s ); UV.push( s, l, fall ); } if ( i ) for ( const k of [ 0, 1 ] ) { const c = ( i - 1 ) * 3 + k; I.push( c, c + 1, c + 3, c + 1, c + 4, c + 3 ); } } );
+		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'aU', new THREE.Float32BufferAttribute( UV, 3 ) ); g.setIndex( I ); g.computeVertexNormals();
+		const mat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide } ), u = attribute( 'aU', 'vec3' ), lauf = time.mul( 1.15 ), n = noise2( vec2( u.x.mul( 3.1 ), u.y.mul( 1.3 ).sub( lauf ) ) ), n2 = noise2( vec2( u.x.mul( 7 ).add( 4 ), u.y.mul( 3.4 ).sub( lauf.mul( 1.7 ) ) ) ), licht = U.farSky.mul( 0.9 ).add( U.farSun.mul( 0.35 ).mul( max( U.sunDir.y, 0 ) ) );
+		const V = positionWorld.sub( cameraPosition ).normalize(), N1 = normalize( vec3( n.mul( 0.34 ), 1, n2.mul( 0.34 ) ) ), R = V.sub( N1.mul( V.dot( N1 ).mul( 2 ) ) ), fr = pow( V.dot( N1 ).abs().oneMinus().clamp( 0, 1 ), 4 ).mul( 0.75 ).add( 0.06 ), schaum = smoothstep( 0.22, 0.62, n.mul( 0.6 ).add( n2.mul( 0.5 ) ).add( u.z.mul( 0.5 ) ) ).mul( 0.62 );
+		mat.colorNode = mix( mix( vec3( 0.05, 0.075, 0.06 ), vec3( 0.5, 0.6, 0.66 ), fr ).mul( licht ).add( U.sunColor.mul( pow( max( dot( R, U.sunDir ), 0 ), 90 ) ).mul( 0.8 ) ), vec3( 0.82, 0.88, 0.9 ).mul( licht ), max( schaum, U.winter.mul( 0.8 ) ) ); mat.opacityNode = smoothstep( 0.6, 1, u.x.abs() ).oneMinus().mul( max( fr.add( 0.36 ), schaum ) ).clamp( 0, 0.95 );
+		const m = dazu( new THREE.Mesh( g, mat ), false ); m.receiveShadow = false; m.renderOrder = 6; m.userData.immerNeu = true;
+	}
+
+	// --- Steine, Baumstümpfe, ein umgestürzter Stamm
+	{
+		const list = [], names = [ '01_rock05', '02_rock11', '01_rock04', '02_rock10', '02_rock08', '01_rock01' ]; let n = 0;
+		const stein = ( x, z, w, tief = 0.22, moos = 0.85 ) => { list.push( natur ? natur.scan( 'rock_moss_set_' + names[ n ++ % 6 ], x, z, w, tief, q( 0, 6.28 ), moos, undefined, boden ) : rockGeo( n ++, 2 ).scale( w * 0.5, w * 0.34, w * 0.42 ).translate( x, boden( x, z ) + w * 0.1, z ) ); if ( w > 0.5 ) felsen.push( [ x, z, w * 0.46 ] ); };
+		for ( let i = 0; i < ( LOW ? 26 : 54 ); i ++ ) { const w = q( 0.3, 1 ) * ( q0() < 0.2 ? 1.9 : 1 ), p = weg.seite( Math.floor( q( 4, N - 20 ) ), ( q0() < 0.5 ? - 1 : 1 ) * ( 1.2 + w * 0.55 + 4.5 * q0() ** 2 ) ); if ( frei( p.x, p.z, w * 0.5 ) && baumfrei( p.x, p.z, 0.4 + w * 0.5 ) ) stein( p.x, p.z, w ); }
+		weg.bach.forEach( ( p, i ) => { if ( i % 2 || q0() < 0.35 ) return; const w = q( 0.18, 0.62 ), a = q( 0, 6.28 ), r = q( 0.35, 1.25 ), x = p.x + Math.cos( a ) * r, z = p.z + Math.sin( a ) * r; if ( weg.nah( x, z, _o ).d > 1 + w * 0.5 && wo( x, z ).e > 0.5 ) { list.push( natur ? natur.scan( 'rock_moss_set_' + names[ n ++ % 6 ], x, z, w, 0.3, a, 0.5, undefined, boden ) : rockGeo( n ++, 2 ).scale( w * 0.5, w * 0.34, w * 0.42 ).translate( x, boden( x, z ), z ) ); } } );
+		if ( natur ) for ( const [ i, o ] of [ [ 62, 2.9 ], [ 260, - 2.6 ], [ 430, 3 ] ] ) { const p = weg.seite( Math.min( N - 20, i ), o ); if ( frei( p.x, p.z, 0.7 ) && baumfrei( p.x, p.z, 1 ) ) { list.push( natur.scan( 'tree_stump_01', p.x, p.z, 1.5, 0.3, i, 0.6, undefined, boden ) ); felsen.push( [ p.x, p.z, 0.55 ] ); } }
+		for ( let k = 0; k < 4; k ++ ) { const l = list.filter( ( g, i ) => ( g.computeBoundingBox(), Math.min( 3, Math.max( 0, Math.floor( wo( g.boundingBox.min.x, g.boundingBox.min.z ).e / 20 ) ) ) === k ) ); if ( l.length ) dazu( new THREE.Mesh( mergeGeometries( l ), natur ? natur.steinMat : rockMat ), ! LITE ); }
+	}
+
+	// --- Farne, Gras am Wegrand und Blumen an den lichten Stellen
+	if ( natur ) { const list = [ [], [], [] ]; for ( let i = 0; i < ( LOW ? 130 : LITE ? 260 : 460 ); i ++ ) {
+		const k = Math.floor( q( 2, N - 24 ) ), p = weg.seite( k, ( q0() < 0.5 ? - 1 : 1 ) * ( 1.2 + 5.5 * q0() ** 1.6 ) ), size = q( 0.45, 1 ), rnd = q0(), { x, z } = p; if ( ! frei( x, z, 0.3 * size ) || ! baumfrei( x, z, 0.45 ) ) continue;
+		const y0 = boden( x, z ) - 0.03, art = LOW ? ( i % 2 ) * 3 : i % 4, g = Object.values( natur.farne )[ art ].clone().rotateY( rnd * 40 ).scale( size * 2.2, size * 2.3, size * 2.2 ).translate( x, y0, z ), n = g.attributes.position.count, sh = new Float32Array( n ); for ( let j = 0; j < n; j ++ ) sh[ j ] = Math.min( 1, 0.45 + 1.1 * ( g.attributes.position.getY( j ) - y0 ) );
+		for ( const a of Object.keys( g.attributes ) ) if ( ! [ 'position', 'normal', 'uv' ].includes( a ) ) g.deleteAttribute( a ); g.setAttribute( 'aShade', new THREE.Float32BufferAttribute( sh, 1 ) ); g.setAttribute( 'aRnd', new THREE.Float32BufferAttribute( new Float32Array( n ).fill( rnd ), 1 ) ); list[ Math.min( 2, Math.floor( k / N * 3 ) ) ].push( [ g, art ] );
+	} for ( const l of list ) if ( l.length ) { const m = feinheit.farn( l, forest.fern ); m.geometry.computeBoundingSphere(); dazu( m, ! LITE ); } }
+	{
+		const gruen = gipfel.halm.clone(); for ( const k of Object.keys( gipfel.halm ) ) if ( k.endsWith( 'Node' ) ) gruen[ k ] = gipfel.halm[ k ]; gruen.colorNode = gipfel.halm.colorNode.mul( mix( vec3( 0.5, 0.78, 0.36 ), vec3( 0.95, 0.72, 0.4 ), U.autumn.mul( 0.8 ) ).add( U.winter.mul( 0.4 ) ) ); if ( gipfel.halm.emissiveNode ) gruen.emissiveNode = gipfel.halm.emissiveNode.mul( 0.4 ); // Waldgras: satter als die Halme am Gipfel
+		const teil = Array.from( { length: 5 }, () => ( { P: [], B: [], I: [] } ) );
+		for ( let i = 0; i < ( LOW ? 2200 : LITE ? 6500 : MID ? 13000 : 20000 ); i ++ ) {
+			const k = Math.floor( q( 0, N - 6 ) ), v = weg.seite( k, ( q0() < 0.5 ? - 1 : 1 ) * ( 0.72 + 2.6 * q0() ** 1.5 ) ), n = distant.noise( v.x * 0.55, v.z * 0.55 ); if ( n < - 0.12 || weg.nahB( v.x, v.z, _o ).d < 0.8 || weg.nah( v.x, v.z, _o ).d < 0.6 ) continue; const o = teil[ Math.min( 4, Math.floor( k / N * 5 ) ) ];
+			for ( let j = 0; j < 5; j ++ ) { const x = v.x + q( - 0.11, 0.11 ), z = v.z + q( - 0.11, 0.11 ), y = boden( x, z ) - 0.02, H = q( 0.1, 0.34 ) * ( 1 + 0.5 * n ), w = LITE ? 0.01 : 0.0075, a = q( 0, 6.28 ), c = Math.cos( a ), s = Math.sin( a ), lean = q( 0.03, 0.18 ), id = q0(), b = o.P.length / 3; for ( const [ t, br ] of [ [ 0, w ], [ 0.5, w * 0.62 ], [ 1, 0 ] ] ) for ( const f of br ? [ - 1, 1 ] : [ 0 ] ) { o.P.push( x + c * br * f - s * lean * t * t, y + H * t * ( 1 - 0.12 * t ), z + s * br * f + c * lean * t * t ); o.B.push( x, z, t, id ); } o.I.push( b, b + 1, b + 2, b + 1, b + 3, b + 2, b + 2, b + 3, b + 4 ); }
+		}
+		for ( const o of teil ) if ( o.P.length ) { const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( o.P, 3 ) ); g.setAttribute( 'aB', new THREE.Float32BufferAttribute( o.B, 4 ) ); g.setAttribute( 'aF', new THREE.BufferAttribute( new Float32Array( o.P.length / 3 * 4 ), 4 ) ); g.setIndex( o.I ); dazu( new THREE.Mesh( g, gruen ), false ); }
+	}
+	const bunt = ( list ) => { const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.75, side: THREE.DoubleSide } ); mat.colorNode = attribute( 'color', 'vec3' ); wetted( mat, 0.25, 0.4 ); return dazu( new THREE.Mesh( mergeGeometries( list ), mat ), false ); }, farbig = ( g, c ) => { const n = g.attributes.position.count, a = new Float32Array( n * 3 ); for ( let i = 0; i < n; i ++ ) a.set( c, i * 3 ); g.setAttribute( 'color', new THREE.BufferAttribute( a, 3 ) ); for ( const k of Object.keys( g.attributes ) ) if ( ! [ 'position', 'normal', 'color' ].includes( k ) ) g.deleteAttribute( k ); return g.index ? g.toNonIndexed() : g; };
+	const blumen = [], pilze = [];
+	for ( let i = 0, n = 0; i < 900 && n < ( LOW ? 50 : 130 ); i ++ ) { // Glockenblumen, Arnika und Margeriten, immer ein paar beieinander
+		const k = i % 6 ? null : weg.seite( Math.floor( q( 10, N - 12 ) ), ( q0() < 0.5 ? - 1 : 1 ) * q( 0.95, 2.6 ) ); if ( k ) { blumen.ort = k; blumen.art = Math.floor( q0() * 3 ); } const x = blumen.ort.x + q( - 0.45, 0.45 ), z = blumen.ort.z + q( - 0.45, 0.45 ), y = boden( x, z ); if ( ! frei( x, z, 0.1 ) ) continue; n ++;
+		const H = q( 0.16, 0.34 ), art = blumen.art, r = q( 0.017, 0.026 ), w = q( 0, 6.28 ), nx = q( - 0.04, 0.04 ), nz = q( - 0.04, 0.04 ); blumen.push( farbig( stick( V3( x, y - 0.02, z ), V3( x + nx, y + H, z + nz ), 0.0022 ), [ 0.08, 0.15, 0.03 ] ) );
+		if ( art === 0 ) blumen.push( farbig( new THREE.ConeGeometry( r * 0.95, r * 1.9, 6, 1, true ).rotateX( 0.5 ).rotateY( w ).translate( x + nx, y + H - r * 0.6, z + nz ), [ 0.2, 0.17, 0.62 ] ) );
+		else { for ( let b = 0; b < 8; b ++ ) blumen.push( farbig( new THREE.CircleGeometry( r * 0.42, 5 ).scale( 1, 2, 1 ).translate( 0, r * 1.05, 0 ).rotateX( - Math.PI / 2 + 0.25 ).rotateY( b * Math.PI / 4 + w ).translate( x + nx, y + H, z + nz ), art === 1 ? [ 0.78, 0.43, 0.02 ] : [ 0.72, 0.72, 0.68 ] ) ); blumen.push( farbig( new THREE.SphereGeometry( r * 0.5, 6, 4 ).scale( 1, 0.5, 1 ).translate( x + nx, y + H + 0.002, z + nz ), art === 1 ? [ 0.5, 0.2, 0.01 ] : [ 0.7, 0.45, 0.03 ] ) ); }
+	}
+	for ( let i = 0, n = 0; i < 300 && n < 22; i ++ ) { // Fliegenpilze
+		if ( i % 4 === 0 ) pilze.ort = weg.seite( Math.floor( q( 10, N - 40 ) ), ( q0() < 0.5 ? - 1 : 1 ) * q( 1.1, 2.3 ) ); const x = pilze.ort.x + q( - 0.3, 0.3 ), z = pilze.ort.z + q( - 0.3, 0.3 ), y = boden( x, z ); if ( ! frei( x, z, 0.12 ) ) continue; n ++; const H = q( 0.06, 0.14 ), r = H * q( 0.42, 0.62 );
+		pilze.push( farbig( new THREE.CylinderGeometry( r * 0.2, r * 0.3, H, 7, 1 ).translate( x, y + H / 2 - 0.01, z ), [ 0.66, 0.62, 0.53 ] ), farbig( new THREE.SphereGeometry( r, 14, 7, 0, 6.2832, 0, 1.6 ).scale( 1, 0.62, 1 ).translate( x, y + H - r * 0.12, z ), [ 0.56, 0.028, 0.012 ] ) ); for ( let t = 0; t < 9; t ++ ) { const a = q( 0, 6.28 ), h = q( 0.1, 1.25 ); pilze.push( farbig( new THREE.SphereGeometry( r * q( 0.06, 0.11 ), 5, 4 ).translate( x + Math.sin( h ) * Math.cos( a ) * r, y + H - r * 0.12 + Math.cos( h ) * r * 0.62, z + Math.sin( h ) * Math.sin( a ) * r ), [ 0.8, 0.78, 0.7 ] ) ); }
+	}
+	const blumenM = bunt( blumen ), pilzM = bunt( pilze );
+
+	// ======================= Gehen =======================
+	const wo1 = {}, ich = () => inVR ? _head : player.pos, hinein = () => { const a = weg.seite( START, 0 ), b = pts[ START + 10 ]; travel( 'gipfel', V3( a.x, 0, a.z ), Math.atan2( a.x - b.x, a.z - b.z ), 'see' ); }, zurueck = () => { const [ x, z ] = STICH.at( 9.5 ); travel( 'lichtung', V3( x, 0, z ), STICH.yaw + Math.PI ); };
+	let oben = false; const knopf = document.getElementById( 'weiter' );
+	function update() {
+		const an = da(); if ( an ) { feinheit.update(); const s = season.now; blumenM.visible = s === 'fruehling' || s === 'sommer'; pilzM.visible = s === 'herbst' || s === 'sommer'; }
+		if ( steig.on && ! knopf.hidden ) knopf.hidden = true; // im Boot, auf dem Eis oder im Wasser
+		if ( transition.t >= 0 || steig.on || rest || place.mit ) return; const p = ich();
+		if ( place.now === 'lichtung' ) { const [ u, v ] = STICH.uv( p.x, p.z ); if ( u > STICH.ENDE && u < STICH.ENDE + 4 && Math.abs( v ) < 2.4 ) hinein(); return; } // tief genug im Wald: weiter auf dem Seeweg
+		if ( ! an ) return; weg.nah( p.x, p.z, wo1 ); if ( wo1.d > 3 || wo1.i < 0 ) return; if ( wo1.i < 5 ) return zurueck(); if ( wo1.i < 60 ) oben = true; if ( wo1.i > N - 12 && oben ) { oben = false; quests.hit( 'seeweg' ); }
+	}
+	return { update, hinein, zurueck, BANK, START, teile };
+} )();
+
+// ---------------------------------------------------------------------------
 // Tauchen im Bergsee. Unter Wasser wird eine eigene, kleine Welt gezeichnet: Grund, Armleuchteralgen,
 //   Laichkraut, versunkene Stämme, Fische. Alles andere ruht so lange, das Wasser lässt ja nur gut 30 m Sicht.
 // ---------------------------------------------------------------------------
@@ -5103,7 +5237,7 @@ const tauchgang = ( () => {
 		},
 		nach() { if ( ! glide.on ) tauche( this.p.y < LV ); }, pose( s, ankle ) { return ankle.copy( this.p ).setY( this.p.y - 1.5 ).addScaledVector( this.side, - s * 0.12 ); }, greift: () => false, grab: () => false, drop() {}, free: () => true, stop() { tauche( false ); this.hoch = false; } };
 	function update( dt ) {
-		if ( ! unten ) return; { const t = Math.exp( - 0.045 * Math.max( 0, LV - U.eye.value.y ) ), su = U.farSun.value, sk = U.farSky.value, h = 0.5 * Math.max( 0, U.sunDir.value.y ), c = [ 0.033, 0.165, 0.18 ], f = k => c[ k ] * t * ( ( sk.isColor ? [ sk.r, sk.g, sk.b ][ k ] : sk ) * 0.95 + ( su.isColor ? [ su.r, su.g, su.b ][ k ] : su ) * h ); U.nassFarbe.value.setRGB( f( 0 ), f( 1 ), f( 2 ) ); } const auge = U.eye.value; lampe.value = 0.34 * S( U.night.value, 0.35, 0.9 ); for ( const m of welt.children ) if ( m.userData.mit ) { m.position.x = auge.x; m.position.z = auge.z; if ( m.userData.mit === true ) m.position.y = auge.y; }
+		if ( ! unten ) return; { const t = Math.exp( - 0.045 * Math.max( 0, LV - U.eye.value.y ) ), su = U.farSun.value, sk = U.farSky.value, h = 0.5 * Math.max( 0, U.sunDir.value.y ), c = [ 0.033, 0.165, 0.18 ], f = k => c[ k ] * t * ( ( sk.isColor ? [ sk.r, sk.g, sk.b ][ k ] : sk ) * 0.95 + ( su.isColor ? [ su.r, su.g, su.b ][ k ] : su ) * h ); U.nassFarbe.value.setRGB( f( 0 ), f( 1 ), f( 2 ) ); } const auge = U.eye.value; lampe.value = 0.34 * ( 1 - S( U.farSky.value.g * 0.95 + U.farSun.value.g * 0.5 * Math.max( 0, U.sunDir.value.y ), 0.1, 0.55 ) ); /* wird es dunkel, geht die Tauchlampe an */ for ( const m of welt.children ) if ( m.userData.mit ) { m.position.x = auge.x; m.position.z = auge.z; if ( m.userData.mit === true ) m.position.y = auge.y; }
 		for ( const c of zellen.values() ) c.m.visible = Math.hypot( c.x - auge.x, c.z - auge.z ) < 40; fische( dt, auge );
 		if ( ( atem -= dt ) < 0 ) { atem = rnd( 4.2, 5.6 ); blase = 7; ding( 'plitsch', 3, auge, 0.2 ); } _a.set( 0, 0, - 1 ).transformDirection( inVR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld );
 		blasen.forEach( ( b, i ) => { if ( b.r <= 0 && blase > 0 && Math.random() < dt * 11 ) { blase --; b.r = rnd( 0.006, 0.021 ); b.t = rnd( 0, 6 ); b.p.copy( auge ).addScaledVector( _a, 0.3 ); b.p.y -= 0.16; b.p.x += rnd( - 0.07, 0.07 ); b.p.z += rnd( - 0.07, 0.07 ); } if ( b.r > 0 ) { b.t += dt; b.p.y += ( 0.3 + b.r * 9 ) * dt; b.p.x += Math.sin( b.t * 7 ) * 0.09 * dt; b.p.z += Math.cos( b.t * 6.1 ) * 0.09 * dt; if ( b.p.y > LV - 0.02 || b.t > 24 ) b.r = 0; } blasen.m.setMatrixAt( i, _m.makeScale( b.r || 1e-5, ( b.r || 1e-5 ) * 0.86, b.r || 1e-5 ).setPosition( b.p ) ); } ); blasen.m.instanceMatrix.needsUpdate = true;
@@ -7522,14 +7656,14 @@ function sitDown( key, poseName ) {
 		restChanged();
 		return { dur: pose.lie ? 2.6 : 1.9, path: bow( from, mid, pose.eye ), yaw: pose.yaw, pitch: pose.pitch, lie: pose.lie };
 	};
-	if ( transition.t < 0 && ! steig.on && gipfel.zone === 'oben' ) {
+	if ( transition.t < 0 && ! steig.on && ( gipfel.zone === 'oben' || gipfel.zone === spot.zone ) ) {
 		if ( rest?.spot === spot ) return runGlide( [ lower ] ); // nur aufsetzen oder hinlegen
 		const from = headNow(), d = Math.hypot( exit.x - from.x, exit.z - from.z );
 		if ( ! rest && d < 14 && freeWay( from, exit ) ) return runGlide( d > 0.4 ? [ walkTo( exit, 2.4 ), lower ] : [ lower ] );
 	}
 	fadeTo( () => { // zu weit weg oder etwas im Weg: im Dunkeln davorstellen, das Hinsetzen sieht man wieder
 		if ( rest ) { rest = null; restChanged(); }
-		goPlace( spot.place ?? 'lichtung' );
+		goPlace( spot.place ?? 'lichtung' ); if ( spot.zone ) gipfel.zone = spot.zone;
 		standAt( exit, Math.atan2( exit.x - spot.aim.x, exit.z - spot.aim.z ) );
 		runGlide( [ from => { const p = from.clone(); glide.floor = exit.y; return { dur: 0.45, path: ( k, out ) => out.copy( p ) }; }, lower ] );
 	} );
@@ -11340,7 +11474,7 @@ const gehen = ( () => {
 // Gemütlich weitergehen: Am Waldpfad genügt ein Tipp, dann läuft man von allein den Weg entlang bis zur nächsten schönen Stelle und kann sich
 //   dabei frei umsehen. Losgegangen wird in die Richtung, in die man schaut; der Blick dreht in den Kehren sanft mit
 const wandern = ( () => {
-	const WEGE = { lichtung: [ WEG.pts, [ 4, WEG.SPIEL[ 0 ], WEG.RUN[ 1 ], WEG.RUN[ 0 ], WEG.BACH + 9, WEG.HARFE[ 0 ], WEG.pts.length - 2 ] ], gipfel: [ gipfel.grat.pts, [ 2, gipfel.grat.N - 6 ] ] }; let pts, N, HALT; const choose = () => { [ pts, HALT ] = WEGE[ place.now ]; N = pts.length - 1; }; choose(); // Waldpfad und Gratweg
+	const WEGE = { lichtung: [ WEG.pts, [ 4, WEG.SPIEL[ 0 ], WEG.RUN[ 1 ], WEG.RUN[ 0 ], WEG.BACH + 9, WEG.HARFE[ 0 ], WEG.pts.length - 2 ] ], gipfel: [ gipfel.grat.pts, [ 2, gipfel.grat.N - 6 ] ], see: [ bergsee.weg.pts, [ 12, seeweg.BANK, bergsee.weg.N - 2 ] ] }; let pts, N, HALT; const choose = () => { [ pts, HALT ] = WEGE[ place.now === 'gipfel' && gipfel.zone === 'see' ? 'see' : place.now ]; N = pts.length - 1; }; choose(); // Waldpfad und Gratweg
 	const dir = new THREE.Vector3(), M = THREE.MathUtils;
 	const btn = document.getElementById( 'weiter' ), turnTo = ( a, b ) => Math.atan2( Math.sin( a - b ), Math.cos( a - b ) ), yawAt = ( i, s ) => { const a = pts[ M.clamp( i, 0, N ) ], b = pts[ M.clamp( i + s * 8, 0, N ) ]; return a === b ? null : Math.atan2( a.x - b.x, a.z - b.z ); };
 	let i = 0, far = 99, s = 1, goal = 0, begun = false, tick = 0, head = 0, mine = null, free = 0, stuck = 0;
@@ -11349,8 +11483,8 @@ const wandern = ( () => {
 	const api = { armed: false, turn: 0, get i() { return i; }, get goal() { return goal; },
 		update() { // ist man am Weg?
 			if ( ! gehen.on && ++ tick % 10 === 0 ) search( 0, N );
-			const was = api.armed; if ( far > 5 || gipfel.zone !== 'oben' ) begun = false;
-			api.turn = 0; api.armed = gipfel.zone === 'oben' && far < ( gehen.on ? 5 : 2.2 ) && ( ! inVR || gehen.opt || begun );
+			const was = api.armed; const hier = gipfel.zone === 'oben' || gipfel.zone === 'see'; if ( far > 5 || ! hier ) begun = false;
+			api.turn = 0; api.armed = hier && far < ( gehen.on ? 5 : 2.2 ) && ( ! inVR || gehen.opt || begun );
 			if ( was && ! api.armed && gehen.on && ! gehen.opt ) gehen.set( false );
 			const on = api.armed && ! inVR && ! gehen.opt && ! rest && ! steig.on && transition.t < 0 && aimed !== 'weg', text = gehen.on ? 'Stehen bleiben' : 'Gemütlich weitergehen';
 			if ( btn.hidden === on ) btn.hidden = ! on; if ( on && btn.textContent !== text ) btn.textContent = text;
@@ -11377,7 +11511,7 @@ const wandern = ( () => {
 		start() { // vom Menü oder vom Wegweiser aus
 			if ( gehen.on ) gehen.set( false ); search( 0, N );
 			if ( far < 2.5 && ! rest ) return gehen.set( true );
-			fadeTo( () => { if ( rest ) { rest = null; restChanged(); } stopGlide(); goPlace( place.now ); choose(); standAt( pts[ HALT[ 0 ] ], yawAt( HALT[ 0 ], 1 ) ); setTimeout( () => { begun = true; search( 0, N ); api.armed = true; gehen.set( true ); }, 900 ); } );
+			fadeTo( () => { if ( rest ) { rest = null; restChanged(); } stopGlide(); { const z = gipfel.zone; goPlace( place.now ); if ( z === 'see' ) gipfel.zone = z; } choose(); standAt( pts[ HALT[ 0 ] ], yawAt( HALT[ 0 ], 1 ) ); setTimeout( () => { begun = true; search( 0, N ); api.armed = true; gehen.set( true ); }, 900 ); } );
 		} };
 	return api;
 } )();
@@ -11398,7 +11532,7 @@ const TILES = [
 	{ page: 'orte', row: 2, art: ART.huette, label: () => 'Unterstand', on: () => isAt( 'huette' ), act: () => sitDown( 'huette', 'sitzen' ), close: true },
 	{ page: 'orte', row: 2, art: ART.matte, label: () => 'Hängematte', on: () => isAt( 'matte' ), act: () => sitDown( 'matte' ), close: true },
 	{ page: 'orte', row: 2, art: ART.alm, label: () => 'Berghütte', on: () => isAt( 'stube' ), act: () => sitDown( 'stube' ), close: true },
-	{ page: 'orte', row: 3, icon: ICON.schuh, off: () => place.now === 'gipfel' && gipfel.zone !== 'oben', label: () => place.now === 'gipfel' ? 'Gratweg' : 'Loswandern', act: () => wandern.start(), close: true },
+	{ page: 'orte', row: 3, icon: ICON.schuh, off: () => place.now === 'gipfel' && gipfel.zone === 'frei', label: () => place.now === 'gipfel' ? gipfel.zone === 'see' ? 'Seeweg' : 'Gratweg' : 'Loswandern', act: () => wandern.start(), close: true },
 	{ page: 'orte', row: 3, icon: ICON.berg, label: () => place.now === 'gipfel' ? 'Zur Lichtung' : 'Zum Gipfel', on: () => place.now === 'gipfel', act: () => travel( place.now === 'gipfel' ? 'lichtung' : 'gipfel' ), close: true },
 	{ page: 'orte', row: 3, icon: ICON.see, label: () => 'Zum Bergsee', on: () => bergsee.da(), act: () => travel( 'gipfel', bergsee.start, bergsee.yaw, 'see' ), close: true },
 	{ page: 'orte', row: 3, icon: ICON.auf, label: () => 'Aufstehen', off: () => ! rest, act: standUp, close: true },
@@ -12500,6 +12634,8 @@ function updateBrook() {
 	for ( const b of brooks ) b.setVolume( sound.water * b.vol, 0.12 );
 	const near = place.now === 'lichtung' && U.eye.value.distanceTo( wildbach.fall ) < 40; // der Wasserfall läuft nur, wenn man in Hörweite ist
 	if ( near && ! brooks.fall ) { const src = spatial( wildbach.fall, 2.4, 1.5 ); brooks.fall = { ...src, play: [ [ 1, 0.62, 0.8 ], [ 0, 1.15, 0.45 ] ].map( ( [ v, rate, gain ] ) => play( sfx( 'bach', v ), src.input, { loop: true, gain, rate } ) ) }; }
+	if ( gipfel.zone === 'see' && place.now === 'gipfel' && ! brooks.see ) { const b = bergsee.weg.stege[ 1 ] ?? bergsee.weg.stege[ 0 ], src = spatial( V3( b.x, b.y - 0.3, b.z ), 2.6, 1.3 ); play( sfx( 'bach', 1 ), src.input, { loop: true, gain: 0.8, rate: 1.02 } ); brooks.see = src; }
+	brooks.see?.setVolume( bergsee.da() && season.now !== 'winter' ? sound.water * 0.8 : 0, 0.15 );
 	brooks.fall?.setVolume( near ? sound.water * 0.9 : 0, 0.15 );
 }
 const frogVoices = frogs.list.map( f => spatial( f.group.position, 3.2, 1 ) );
@@ -13085,7 +13221,7 @@ function setSeason( name ) {
 }
 natur?.capture();
 if ( query.has( 'gipfel' ) || place.first === 'gipfel' ) { goPlace( 'gipfel' ); if ( place.first ) applyPlayerCamera( 0 ); else standAt( gipfel.start, gipfel.yaw ); }
-window.__demo = { tauchgang, seefahrt, steig2: steig, bergsee, himmel, sky, pointer, hands, moon, sunDisc, alm, ALM, brotzeit, gehknopf: gehen, wandern, spiel, pfuetzen, steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { tauchgang, seeweg, STICH, seefahrt, steig2: steig, bergsee, himmel, sky, pointer, hands, moon, sunDisc, alm, ALM, brotzeit, gehknopf: gehen, wandern, spiel, pfuetzen, steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
