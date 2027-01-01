@@ -28,6 +28,8 @@
 	#fulltip { position: fixed; inset: auto 16px calc(24px + env(safe-area-inset-bottom)); z-index: 12; display: none; color: #fff; background: rgba(10,18,30,.94); padding: 18px 20px; border-radius: 14px; font-size: 16px; line-height: 1.5; }
 	#fulltip ol { margin: 8px 0 14px; padding-left: 22px; }
 	#fulltip button { width: 100%; padding: 12px; border: 0; border-radius: 10px; background: #ffd479; color: #222; font-size: 16px; }
+	#gehen { position: fixed; left: 50%; bottom: calc(82px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 8; display: none; min-width: 108px; padding: 15px 18px; border-radius: 30px; border: 2px solid rgba(255,227,176,.7); background: rgba(47,90,56,.82); color: #fff4dc; font: 600 17px system-ui, sans-serif; cursor: pointer; touch-action: manipulation; }
+	#gehen.on { background: rgba(122,53,36,.88); }
 	#rest { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 8; display: none; flex-wrap: wrap; justify-content: center; gap: 10px; width: max-content; max-width: calc(100vw - 20px); white-space: nowrap; }
 	#rest button { padding: 12px 20px; border-radius: 24px; border: 1px solid rgba(255,255,255,.35); background: rgba(10,18,30,.55); color: #fff; font: 16px system-ui, sans-serif; cursor: pointer; }
 	@media (pointer: coarse) { #rest { bottom: calc(180px + env(safe-area-inset-bottom)); } .resting #rest { bottom: calc(40px + env(safe-area-inset-bottom)); } .resting #stick, .resting #jump { visibility: hidden; } }
@@ -35,16 +37,21 @@
 	#menu svg { width: 22px; height: 22px; display: block; margin: auto; fill: #f3e6c8; }
 	#tiles { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; opacity: 0; visibility: hidden; transition: opacity .35s, visibility .35s; background: rgba(8,14,12,.35); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); overflow: auto; }
 	#tiles.open { opacity: 1; visibility: visible; }
-	#tiles .grid { display: grid; grid-template-columns: repeat(60, 1fr); column-gap: 0; row-gap: clamp(8px, 1.6vw, 16px); width: min(800px, calc(100vw - 28px)); padding: 28px 0 46px; }
+	#tiles { --u: min(172px, 23vw, 27vh); }
+	#tiles .grid { width: min(780px, calc(100vw - 20px)); min-height: min(640px, calc(100vh - 60px)); padding: 22px 0 46px; }
+	#tiles .line { display: flex; flex-wrap: wrap; justify-content: center; gap: clamp(8px, 1.4vw, 14px); margin-bottom: clamp(8px, 1.6vw, 16px); }
+	#tiles .line[hidden] { display: none; }
+	#tiles .tabs { margin-bottom: clamp(14px, 3vh, 30px); gap: clamp(4px, .8vw, 8px); }
+	#tiles .tab { width: min(132px, 18.2vw); } #tiles .big { width: var(--u); } #tiles .small { width: calc(var(--u) * .76); } #tiles .wide { width: min(520px, 100%); }
 	#tiles button { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 20px; transform: translateY(16px); transition: transform .45s cubic-bezier(.2,.8,.3,1), filter .2s; -webkit-tap-highlight-color: transparent; }
 	#tiles.open button { transform: none; }
 	#tiles button:hover, #tiles button:focus-visible { filter: brightness(1.15); outline: none; transform: translateY(-4px) scale(1.02); }
 	#tiles button:active { transform: scale(.97); }
 	#tiles canvas { display: block; width: 100%; height: auto; touch-action: auto; pointer-events: none; }
-	#tiles button { margin: 0 clamp(4px, .8vw, 8px); } #tiles .big { grid-column: span 10; } #tiles .small { grid-column: span 10; }
-	@media (max-width: 520px) and (orientation: portrait) { #tiles .grid { width: min(372px, calc(100vw - 18px)); row-gap: 8px; padding-top: 68px; } #tiles .big { grid-column: span 20; } #tiles .small { grid-column: span 12; } }
+	@media (max-width: 520px) and (orientation: portrait) { #tiles { --u: 29.5vw; } #tiles .grid { padding-top: 70px; } #tiles .four .big { width: 44vw; } #tiles .small { width: 22vw; } #tiles .tabs { flex-wrap: nowrap; } }
 	#info { display: none; }
-	#tiles .wide { grid-column: 1 / -1; order: -1; justify-self: center; width: min(520px, 100%); }
+	@media (max-height: 480px) { #tiles { --u: min(23vw, 25vh); } #tiles .grid { padding: 10px 0 40px; min-height: 0; } #tiles .tab { width: 24vh; } #tiles .tabs { margin-bottom: 8px; } #tiles .line { margin-bottom: 7px; } }
+	#menu .zu { display: none; } #tiles.open ~ #menu { z-index: 22; } #tiles.open ~ #menu rect { display: none; } #tiles.open ~ #menu .zu { display: block; }
 	#quests { position: fixed; inset: 0; z-index: 22; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; background: rgba(8,14,12,.5); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); overflow: auto; color: #f3e6c8; }
 	#quests.open { opacity: 1; visibility: visible; }
 	#quests .card { width: min(860px, calc(100vw - 32px)); margin: 0 auto; padding: calc(30px + env(safe-area-inset-top)) 0 20px; }
@@ -73,7 +80,7 @@
 	.tech .lil-gui.autoPlace { top: calc(72px + env(safe-area-inset-top)) !important; max-height: calc(100vh - 90px); }
 	@media (prefers-reduced-motion: reduce) { #tiles button { transform: none !important; } }
 	#menu, .lil-gui.autoPlace, #info, #stick, #jump, #full, #rest, #VRButton { transition: opacity .8s; }
-	.calm #menu, .calm .lil-gui.autoPlace, .calm #info, .calm #werte, .calm #full, .calm #rest, .calm #VRButton { opacity: 0 !important; pointer-events: none; }
+	.calm #menu, .calm .lil-gui.autoPlace, .calm #info, .calm #werte, .calm #full, .calm #rest, .calm #gehen, .calm #VRButton { opacity: 0 !important; pointer-events: none; }
 	.calm canvas { cursor: none; }
 	.lil-gui.autoPlace { top: env(safe-area-inset-top) !important; right: max(15px, env(safe-area-inset-right)) !important; }
 	@media (max-width: 600px) { #info { font-size: 10px !important; top: calc(46px + env(safe-area-inset-top)) !important; padding: 5px 8px !important; } #hint { width: 78vw; font-size: 16px; } }
@@ -208,12 +215,13 @@
 <div id="stick"><i></i></div>
 <button id="jump" aria-label="Springen">⤒</button>
 <button id="full" aria-label="Vollbild"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-<button id="menu" aria-label="Menü"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/></svg></button>
 <div id="tiles" role="dialog" aria-label="Menü"><div class="grid"></div></div>
+<button id="menu" aria-label="Menü"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/><path class="zu" d="M6 6 18 18M18 6 6 18" fill="none" stroke="#f3e6c8" stroke-width="2.4" stroke-linecap="round"/></svg></button>
 <button id="werte"></button>
 <div id="quests" role="dialog" aria-label="Freiwillige Quests"></div>
 <div id="questnote" role="status"></div>
 <div id="rest"><button></button><button style="display:none"></button><button style="display:none"></button></div>
+<button id="gehen">Losgehen</button>
 <div id="fulltip"><b>Vollbild auf dem iPhone</b><ol><li>Unten in Safari auf <b>Teilen</b> tippen (Quadrat mit Pfeil, evtl. erst auf „…“)</li><li><b>Zum Home-Bildschirm</b> wählen und hinzufügen</li><li>Waldlichtung über das neue Symbol starten</li></ol><button>Verstanden</button></div>
 <div id="hint">Ins Bild klicken, um loszulaufen<br><small>W A S D laufen · Maus umsehen · Shift rennen · E hinsetzen · M Menü</small></div>
 <script>
@@ -394,6 +402,13 @@ function terrainHeight( x, z ) {
 	const hb = s > 0.9 ? h : L( s < 0 ? y - 0.2 * ( 1 - Math.exp( s / 0.16 ) ) : y + 0.15 * s, h, S( s, 0.05, 0.9 ) );
 	return p > 1.3 ? hb : s > 0.9 ? hp : Math.min( hp, hb );
 }
+// Flache Mulden, in denen bei Regen Pfützen stehen: auf der Lichtung und am Anfang des Waldpfads
+const PFUETZEN = [ [ 4.2, - 3.2, 0.9 ], [ 2, 3, 0.75 ], [ - 7.2, - 3, 0.8 ], [ - 10.9, - 3.2, 0.65 ], [ - 3, 7.4, 0.8 ], [ - 3.6, - 5.2, 0.85 ], [ 2.9, 9.2, 0.7 ], [ - 2.6, 10.6, 0.75 ] ].map( ( [ x, z, r ] ) => ( { x, z, r } ) );
+{
+	const slope = i => { const a = WEG.pts[ i - 3 ], b = WEG.pts[ i + 3 ]; return Math.abs( terrainHeight( a.x, a.z ) - terrainHeight( b.x, b.z ) ); }, flat = WEG.pts.map( ( p, i ) => i ).filter( i => i > 22 && i < WEG.pts.length - 30 && ! WEG.taken( WEG.pts[ i ].x, WEG.pts[ i ].z, 0.5 ) ).sort( ( a, b ) => slope( a ) - slope( b ) ), got = [];
+	for ( const i of flat ) if ( got.length < 5 && slope( i ) < 0.3 && got.every( k => Math.abs( k - i ) > 22 ) ) { got.push( i ); PFUETZEN.push( { x: WEG.pts[ i ].x, z: WEG.pts[ i ].z, r: 0.55 } ); }
+}
+const pfuetzeHier = ( x, z ) => { let k = 9; for ( const q of PFUETZEN ) k = Math.min( k, Math.hypot( x - q.x, z - q.z ) / q.r ); return k; }; // 1 = Rand
 { // Bretterboden knapp über der höchsten Stelle
 	let top = - 9;
 	for ( let u = - 1.2; u <= 1.3; u += 0.25 ) for ( let v = - 1.75; v <= 1.8; v += 0.35 ) top = Math.max( top, terrainHeight( ...shelterPoint( v, u ) ) );
@@ -436,12 +451,17 @@ const quests = ( () => {
 		[ 'gipfel', 'huette', 'Die Berghütte erspähen', 'Sie klebt drüben am Hang' ],
 		[ 'gipfel', 'nebel', 'Über dem Nebelmeer stehen', 'Frühmorgens oder mit der Stimmung „Morgennebel“' ],
 		[ 'gipfel', 'abend', 'Den Sonnenuntergang erleben', 'Gegen 18 Uhr oder mit „Goldener Abend“, Blick ins Tal' ],
+		[ 'spiel', 'schneeball', 'Schnee von einem Baum schütteln', 'Im Winter mit einem Schneeball auf Stamm oder Zweige werfen' ],
+		[ 'spiel', 'schneemann', 'Einen Schneemann bauen', 'Drei Kugeln rollen, dann Äste, Steine und den Zapfen anstecken, die ringsum liegen' ],
+		[ 'spiel', 'laubhaufen', 'Einen großen Laubhaufen machen', 'Im Herbst immer wieder Laub aufheben und auf dieselbe Stelle legen' ],
+		[ 'spiel', 'laub', 'Laub hochwerfen', 'Einen Armvoll nehmen und in die Luft damit, oder in den Haufen springen' ],
+		[ 'spiel', 'pfuetze', 'In eine Pfütze springen', 'Wenn es regnet und noch ein Weilchen danach' ],
 		[ 'himmel', 'wagen', 'Den Großen Wagen finden', 'Nachts hoch in den Himmel schauen' ],
 		[ 'himmel', 'sterne', 'Drei Sternbilder anschauen', 'Den Blick ruhig auf hellen Sternen lassen', 3 ],
 		[ 'himmel', 'schnuppe', 'Eine Sternschnuppe sehen', 'In klaren Nächten, mit etwas Geduld' ],
 		[ 'himmel', 'jahr', 'Alle vier Jahreszeiten erleben', 'Sie lassen sich im Menü wechseln', 4 ],
 	].map( ( [ area, key, name, hint, n = 1 ] ) => ( { area, key, name, hint, n } ) );
-	const AREAS = { lichtung: 'Auf der Lichtung', weg: 'Auf dem Waldpfad', gipfel: 'Auf dem Gipfel', himmel: 'Himmel & Jahreszeiten' }, KEY = 'waldlichtung-quests';
+	const AREAS = { lichtung: 'Auf der Lichtung', weg: 'Auf dem Waldpfad', gipfel: 'Auf dem Gipfel', spiel: 'Spielen in Schnee, Laub & Regen', himmel: 'Himmel & Jahreszeiten' }, KEY = 'waldlichtung-quests';
 	let st = { seen: {}, melden: false }; // abgehakt wird still; Meldungen gibt es nur, wenn man sie auf der Questseite einschaltet
 	try { const s = JSON.parse( localStorage.getItem( KEY ) ); if ( s && s.seen ) st = { seen: s.seen, melden: s.melden === true }; } catch {}
 	const save = () => { try { localStorage.setItem( KEY, JSON.stringify( st ) ); } catch {} };
@@ -566,7 +586,7 @@ const U = {
 	translucency: uniform( 0.35 ),
 	fireflyGlow: uniform( 6.0 ),
 	fireflyShare: uniform( 0 ), // Anteil der Glühwürmchen, die schon unterwegs sind
-	rain: uniform( 0 ), wet: uniform( 0 ), drip: uniform( 0 ), rainT: uniform( 0 ) // Regen 0–1, Nässe, Nachtropfen, eigene Uhr
+	puddle: uniform( 0 ), rain: uniform( 0 ), wet: uniform( 0 ), drip: uniform( 0 ), rainT: uniform( 0 ) // Regen 0–1, Nässe, Nachtropfen, eigene Uhr
 };
 // Farbstimmung je Tageszeit: eigener Farbton für dunkle und helle Stellen, dazu die Sättigung. Nur Malnehmen, damit Schwarz schwarz bleibt
 U.toneLow = uniform( new THREE.Color( 1, 1, 1 ) ); U.toneHigh = uniform( new THREE.Color( 1, 1, 1 ) ); U.toneSat = uniform( 1 );
@@ -1262,7 +1282,7 @@ const grass = ( () => {
 		const y0 = terrainHeight( x, z ) - 0.02;
 		// höhere und niedrigere Flecken statt gleichmäßigem Rasen
 		const tuft = 0.75 + 0.35 * Math.sin( x * 0.9 + 2 * Math.sin( z * 0.5 ) ) * Math.sin( z * 1.1 + 1.5 * Math.sin( x * 0.6 ) );
-		const h = q( 0.14, 0.46 ) * tuft * ( r > CLEARING ? 0.75 : 1 ) * ( nearFire( x, z, 1.1 + 0.25 * Math.sin( x * 9 ) ) || onBlanket( x, z, 0.04 ) || waterDist( x, z ) < 0.12 + 0.12 * Math.sin( x * 7 + z * 5 ) || WEG.dist( x, z ) < 0.5 + 0.2 * Math.sin( x * 5 + z * 3 ) || onDock( x, z, 0.02 ) || onShelter( x, z, 0.1 ) ? 0 : 1 );
+		const h = q( 0.14, 0.46 ) * ( 0.2 + 0.8 * THREE.MathUtils.smoothstep( pfuetzeHier( x, z ), 0.6, 1.15 ) ) * tuft * ( r > CLEARING ? 0.75 : 1 ) * ( nearFire( x, z, 1.1 + 0.25 * Math.sin( x * 9 ) ) || onBlanket( x, z, 0.04 ) || waterDist( x, z ) < 0.12 + 0.12 * Math.sin( x * 7 + z * 5 ) || WEG.dist( x, z ) < 0.5 + 0.2 * Math.sin( x * 5 + z * 3 ) || onDock( x, z, 0.02 ) || onShelter( x, z, 0.1 ) ? 0 : 1 );
 		const w = LOW ? q( 0.011, 0.019 ) : LITE ? q( 0.0095, 0.017 ) : MID ? q( 0.008, 0.0155 ) : q( 0.0065, 0.0125 );
 		const rot = r0() * Math.PI * 2, lean = q( 0.1, SEG === 2 ? 0.4 : 0.7 ); // wenige Segmente: weniger Knick
 		const cx = Math.cos( rot ), sz = Math.sin( rot ), rnd = r0(), base = vi;
@@ -2765,8 +2785,10 @@ const gipfel = ( () => {
 			put( beam( 0.07, 1.0, 0.07 ), 1, 0.75, BENCH.u - 0.31, BENCH.v + s * 0.68, seat.y + 0.02, g => g.rotateX( - 0.2 ) );
 		}
 		blocks.push( [ cx, cz, 0.55 ] ); for ( const s of [ - 0.6, 0, 0.6 ] ) blocks.push( [ ...at2( BENCH.u - 0.1, BENCH.v + s ), 0.5 ] );
-		// Stahlseile halten das Kreuz im Sturm
-		[ [ - 7.0, 1.9 ], [ - 6.8, - 2.2 ], [ - 2.3, - 1.5 ] ].forEach( ( [ u, v ] ) => { const [ x, z ] = at2( u, v ), a = V3( cx, y0 + 2.9, cz ), b = V3( x, high( x, z ) + 0.05, z ), d = b.clone().sub( a ); const g = new THREE.CylinderGeometry( 0.006, 0.006, d.length(), 5, 1, true ).applyQuaternion( new THREE.Quaternion().setFromUnitVectors( V3( 0, 1, 0 ), d.clone().normalize() ) ).translate( ( a.x + b.x ) / 2, ( a.y + b.y ) / 2, ( a.z + b.z ) / 2 ); g.setAttribute( 'aG', new THREE.BufferAttribute( new Float32Array( g.attributes.position.count * 4 ).fill( 0.2 ), 4 ) ); list.push( g ); } );
+		// Stahlseile halten das Kreuz im Sturm. Mit der Entfernung werden sie etwas dicker gezeichnet, sonst flackern sie als einzelne schwarze Bildpunkte
+		const ropes = [], seilMat = new THREE.MeshStandardNodeMaterial( { color: 0x8a8e92, roughness: 0.6, metalness: 0.2 } ); seilMat.emissiveNode = mix( U.skyLow, U.skyUp, 0.3 ).mul( 0.36 ); seilMat.positionNode = positionGeometry.add( normalGeometry.mul( positionGeometry.sub( cameraPosition ).length().mul( 0.0011 ).max( 0.004 ) ) );
+		[ [ - 7.0, 1.9 ], [ - 6.8, - 2.2 ], [ - 2.3, - 1.5 ] ].forEach( ( [ u, v ] ) => { const [ x, z ] = at2( u, v ), a = V3( cx, y0 + 2.9, cz ), b = V3( x, high( x, z ) + 0.05, z ), d = b.clone().sub( a ); const g = new THREE.CylinderGeometry( 0.002, 0.002, d.length(), 5, 1, true ).applyQuaternion( new THREE.Quaternion().setFromUnitVectors( V3( 0, 1, 0 ), d.clone().normalize() ) ).translate( ( a.x + b.x ) / 2, ( a.y + b.y ) / 2, ( a.z + b.z ) / 2 ); g.deleteAttribute( 'uv' ); ropes.push( g ); } );
+		const rope = new THREE.Mesh( mergeGeometries( ropes ), seilMat ); group.add( rope );
 		const m = new THREE.Mesh( mergeGeometries( list ), grauholz ); m.castShadow = m.receiveShadow = true; group.add( m );
 	}
 
@@ -2841,7 +2863,9 @@ const gipfel = ( () => {
 			const [ x0, z0 ] = at2( b.u + 5 * Math.sin( clock * 0.05 + b.ph ), b.v ), y = C.y + 2 + b.y + 3.5 * Math.sin( clock * 0.17 + b.ph * 2 );
 			b.beat += ( ( Math.sin( clock * 0.43 + b.ph * 3 ) > 0.55 ? 1 : 0 ) - b.beat ) * Math.min( 1, dt * 3 ); // meist segeln sie
 			b.flap.value = b.beat > 0.02 ? b.flap.value + dt * 17 * b.beat : 0.15; if ( b.beat < 0.3 && b.beat > 0.02 ) b.flap.value = 0.15;
-			b.o.position.set( x0 + Math.sin( b.a ) * R, y, z0 + Math.cos( b.a ) * R );
+			const bx = x0 + Math.sin( b.a ) * R, bz = z0 + Math.cos( b.a ) * R, e = U.eye.value; // nie dicht am Kopf vorbei: aus der Nähe wären es nur kurze schwarze Schatten im Bild
+			const over = Math.max( C.y + 7 * ( 1 - M.smoothstep( Math.hypot( bx - C.x, bz - C.z ), 6, 17 ) ), e.y + 9 * ( 1 - M.smoothstep( Math.hypot( bx - e.x, bz - e.z ), 6, 17 ) ) - 3 ) - y;
+			b.o.position.set( bx, y + 0.5 * ( over + Math.hypot( over, 2 ) ), bz );
 			b.o.rotation.set( 0, b.a + b.dir * Math.PI / 2, - b.dir * ( 0.35 + 0.15 * Math.sin( clock * 0.7 + b.ph ) ) );
 		}
 	}
@@ -3540,7 +3564,7 @@ const steig = ( () => {
 		const pts = []; for ( let i = 0; i <= 90; i ++ ) pts.push( at( ( i / 90 ) ** 1.15, V3( 0, 0, 0 ) ) );
 		const cord = new THREE.BufferGeometry(), R = 5, Pp = [], Nn = [], Ii = []; pts.forEach( ( p, i ) => { for ( let r = 0; r < R; r ++ ) { const w = r / R * 6.2832; Pp.push( p.x, p.y, p.z ); Nn.push( side.x * Math.cos( w ), Math.sin( w ), side.z * Math.cos( w ) ); if ( i < 90 ) { const c = i * R + r, d = i * R + ( r + 1 ) % R; Ii.push( c, d, c + R, d, d + R, c + R ); } } } );
 		cord.setAttribute( 'position', new THREE.Float32BufferAttribute( Pp, 3 ) ); cord.setAttribute( 'normal', new THREE.Float32BufferAttribute( Nn, 3 ) ); cord.setIndex( Ii );
-		const mat = new THREE.MeshStandardNodeMaterial( { color: 0x2e3032, roughness: 0.5, metalness: 0.4, side: THREE.DoubleSide } ); mat.positionNode = positionGeometry.add( normalGeometry.mul( positionGeometry.sub( cameraPosition ).length().mul( 0.0006 ).max( 0.0085 ) ) );
+		const mat = new THREE.MeshStandardNodeMaterial( { color: 0x53575b, roughness: 0.6, metalness: 0.2, side: THREE.DoubleSide } ); mat.emissiveNode = mix( U.skyLow, U.skyUp, 0.3 ).mul( smoothstep( 4, 14, positionGeometry.sub( cameraPosition ).length() ).mul( 0.28 ).add( 0.04 ) ); mat.positionNode = positionGeometry.add( normalGeometry.mul( positionGeometry.sub( cameraPosition ).length().mul( 0.001 ).max( 0.0085 ) ) );
 		for ( const parent of [ group, scene ] ) { const m = new THREE.Mesh( cord, mat ); m.frustumCulled = false; parent.add( m ); }
 		// Gestelle aus Rundholz an beiden Enden, das Seil läuft über den Querbalken zu einem Bodenanker
 		const frame = ( p, parent, out, ground ) => {
@@ -4832,7 +4856,7 @@ if ( vrCapable || ! MOBILE ) document.body.appendChild( vrButton ); // am Handy 
 let inVR = false;
 function onSessionStart() {
 	inVR = true;
-	camera.near = 0.03; // was man zum Mund führt, soll nicht vor den Augen verschwinden
+	camera.near = place.now === 'gipfel' ? 0.05 : 0.03; // was man zum Mund führt, soll nicht vor den Augen verschwinden
 	stature.lift = 0;
 	lastVRHead.set( player.pos.x, 0, player.pos.z ); lastVRYaw = player.yaw;
 	// VR beginnt dort, wo die Spielfigur gerade steht, mit derselben Blickrichtung
@@ -5234,6 +5258,7 @@ function vrLocomotion( dt ) {
 	pastime.grips( dt );
 	updateVRRest( dt );
 	if ( rest && Math.hypot( ...move ) > 0.8 ) standUp(); // kräftig drücken = aufstehen
+	const auto = gehen.step( dt ); if ( auto && Math.hypot( ...move ) < 0.2 ) move = [ 0, - auto ];
 	if ( steig.on ) { bendOff(); steig.vr( move, dt ); vrMove( dt, [ 0, 0 ], turn, swing ); return; }
 	bendOff(); // Gehen, Drehen und Augenhöhe rechnen mit aufrechtem Körper
 	vrMove( dt, move, turn, swing );
@@ -5334,6 +5359,7 @@ window.addEventListener( 'keydown', e => {
 	if ( ! renderer.xr.isPresenting && e.code === 'KeyE' ) { if ( rest ) standUp(); else if ( aimed ) sitDown( aimed ); }
 	if ( ! renderer.xr.isPresenting && e.code === 'KeyQ' && rest ) switchPose();
 	if ( e.code === 'KeyF' ) pastime.act();
+	if ( e.code === 'KeyG' && gehen.opt && ! renderer.xr.isPresenting ) gehen.set( ! gehen.on );
 	if ( e.code === 'Space' && rest && ! renderer.xr.isPresenting ) standUp();
 	else if ( e.code === 'Space' && player.onGround && ! steig.on && ! renderer.xr.isPresenting ) { player.vy = JUMP; player.onGround = false; }
 	if ( [ 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight' ].includes( e.code ) ) e.preventDefault();
@@ -5450,6 +5476,8 @@ function desktopMove( dt ) {
 		applyPlayerCamera( dt );
 		return;
 	}
+	if ( f < - 0.3 ) gehen.set( false );
+	const auto = gehen.step( dt ); if ( auto && ! f && ! r ) f = auto;
 	const run = touchMove.run || keys.has( 'ShiftLeft' ) || keys.has( 'ShiftRight' );
 
 	// Laufrichtung nur aus dem Yaw: Hoch-/Runterschauen ändert die Richtung nicht
@@ -5461,7 +5489,7 @@ function desktopMove( dt ) {
 
 	// sanft beschleunigen/abbremsen (in der Luft weniger Kontrolle)
 	const accel = player.onGround ? 12 : 3;
-	player.vel.lerp( target, 1 - Math.exp( - accel * dt ) );
+	player.vel.lerp( target, 1 - Math.exp( - accel * dt ) ); if ( pfuetzen.leap && ! player.onGround ) player.vel.copy( pfuetzen.leap );
 
 	const p = { x: player.pos.x + player.vel.x * dt, z: player.pos.z + player.vel.z * dt };
 	pushOutOfTrees( p );
@@ -5993,6 +6021,10 @@ const MOODS = {
 	'Sommerregen': { light: 1.35, time: 17.4, fog: 0.005, mist: 0.6, clouds: 0.8, wind: 0.45, fireflies: 0, campfire: true, rain: 0.8 }
 };
 let moodNow = null;
+// Tageszeiten: stellen nur die Uhr und die passende Helligkeit; Wetter, Jahreszeit und Feuer bleiben, wie sie sind
+const DAY = { Morgens: [ 8.2, 1.4, 7, 10.5 ], Mittags: [ 13, 1, 10.5, 16.5 ], Abends: [ 18, 1.35, 16.5, 19 ], Nachts: [ 23, 1, 19, 7 ] }; // Uhrzeit, Licht, von, bis
+const isDay = k => { const [ , , a, b ] = DAY[ k ], t = params.time; return a < b ? t >= a && t < b : t >= a || t < b; };
+function setDay( k ) { moodNow = null; fadeTo( () => { params.time = DAY[ k ][ 0 ]; settings.exposure = DAY[ k ][ 1 ]; updateSun(); refreshMenus(); } ); }
 function setMood( name ) {
 	const m = MOODS[ name ];
 	moodNow = name;
@@ -6164,7 +6196,7 @@ const rain = ( () => {
 		jump() { // sofort (während der Schwarzblende)
 			const r = params.rain;
 			weather.k = THREE.MathUtils.smoothstep( r, 0, 0.45 );
-			U.rain.value = U.drip.value = r; U.wet.value = r > 0 ? 1 : 0;
+			U.rain.value = U.drip.value = r; U.wet.value = r > 0 ? 1 : 0; if ( r > 0 ) U.puddle.value = 1; // sonst bleiben vorhandene Pfützen noch stehen
 			apply();
 		},
 		update( dt ) {
@@ -6406,7 +6438,7 @@ const body = ( () => {
 		}
 		if ( still === pose && from.k >= 1 && leanNow.distanceToSquared( lean ) < 1e-4 && Math.abs( down - leanDown ) < 0.05 ) return; // hier bewegt sich nichts: einmal legen genügt
 		lean.copy( leanNow ); leanDown = down;
-		still = from.k < 1 ? null : key === 'decke' || key === 'stamm' || key === 'huette' || key === 'gipfel' || lie && key === 'steg' ? pose : null;
+		still = from.k < 1 ? null : key === 'decke' || key === 'stamm' || key === 'huette' || key === 'gipfel' || key === 'grenze' || lie && key === 'steg' ? pose : null;
 		const yaw = key === 'matte' ? HAMMOCK.yaw : pose.body ?? pose.yaw, swing = i => Math.sin( t * 0.9 + i * 1.9 ) * 0.045;
 		dirOf( yaw, F ); RT.set( - F.z, 0, F.x );
 		let bare = false;
@@ -6426,9 +6458,9 @@ const body = ( () => {
 				spot( hipC, drawn ? 0.5 : 0.862, s * ( drawn ? 0.13 : 0.12 ), g + ( drawn ? ANKLE : 0.074 ), l.ankle );
 				l.pitch = drawn ? 0 : 1.18 + 0.05 * swing( i );
 				l.roll = 0;
-			} else if ( key === 'stamm' || key === 'huette' || key === 'gipfel' ) {
+			} else if ( key !== 'steg' ) { // Bänke und Baumstamm
 				const g = o => walkHeight( o.x, o.z );
-				if ( ! i ) { spot( eye, 0.04, 0, key === 'huette' ? SHELTER.seat + 0.1 : key === 'gipfel' ? gipfel.seat.y + 0.1 : LOG_SEAT.y + 0.565, hipC ); spot( eye, - 0.09, 0, eye.y - 0.27, topC ); }
+				if ( ! i ) { spot( eye, 0.04, 0, key === 'huette' ? SHELTER.seat + 0.1 : key === 'gipfel' ? gipfel.seat.y + 0.1 : key === 'grenze' ? eye.y - 1.22 + 0.565 : LOG_SEAT.y + 0.565, hipC ); spot( eye, - 0.09, 0, eye.y - 0.27, topC ); }
 				spot( hipC, 0.02, s * 0.09, hipC.y - 0.02, l.hip );
 				spot( hipC, i ? 0.43 : 0.39, s * 0.135, 0, l.ankle ); l.ankle.y = g( l.ankle ) + ANKLE;
 				l.pole.copy( F ).multiplyScalar( 2 ).add( UP ).addScaledVector( RT, s * 0.3 ); l.pitch = 0;
@@ -7035,11 +7067,17 @@ const pastime = ( () => {
 
 	// --- Bewegliche Stücke aus einem kleinen Vorrat
 	const things = [];
-	for ( let i = 0; i < 12; i ++ ) {
-		const wood = i < 4, mesh = new THREE.Mesh( wood ? logGeo( 40 + i ) : stoneGeo( i ), wood ? woodMat : flyMat );
+	// Schneeball und ein Armvoll Laub (siehe Spielen in Schnee und Laub)
+	const snowMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.85 } ), leafMat = new THREE.MeshStandardNodeMaterial( { side: THREE.DoubleSide, vertexColors: true, roughness: 0.8 } );
+	snowMat.colorNode = SNOW.mul( 1.12 ).mul( noise2( positionWorld.xz.add( positionWorld.y ).mul( 9 ) ).mul( 0.06 ).add( 0.97 ) );
+	const ballGeo = ( () => { const g = new THREE.SphereGeometry( 0.047, 16, 12 ), p = g.attributes.position; for ( let i = 0; i < p.count; i ++ ) { const x = p.getX( i ), y = p.getY( i ), z = p.getZ( i ), f = 1 + 0.07 * Math.sin( x * 90 ) * Math.sin( y * 80 + 1 ) + 0.05 * Math.sin( z * 110 ); p.setXYZ( i, x * f, y * f, z * f ); } g.computeVertexNormals(); g.deleteAttribute( 'uv' ); return g; } )();
+	const armGeo = ( () => { const P = [], C = [], I = [], r0 = mulberry32( 77 ), o = new THREE.Object3D(), v = V3( 0, 0, 0 ), T = [ [ 0.6, 0.38, 0.05 ], [ 0.55, 0.19, 0.03 ], [ 0.36, 0.06, 0.025 ], [ 0.66, 0.46, 0.08 ] ]; for ( let i = 0; i < 34; i ++ ) { const b = P.length / 3, c = T[ i % 4 ], k = 0.75 + 0.4 * r0(); o.position.set( r0() - 0.5, ( r0() - 0.5 ) * 0.7, r0() - 0.5 ).multiplyScalar( 0.24 ); o.rotation.set( r0() * 6, r0() * 6, r0() * 6 ); o.updateMatrix(); for ( const [ x, z ] of [ [ 0, - 1 ], [ 0.5, - 0.1 ], [ 0, 1 ], [ - 0.5, - 0.1 ] ] ) { v.set( x, Math.abs( x ) * 0.3, z ).multiplyScalar( 0.052 ).applyMatrix4( o.matrix ); P.push( v.x, v.y, v.z ); C.push( c[ 0 ] * k, c[ 1 ] * k, c[ 2 ] * k ); } I.push( b, b + 2, b + 1, b, b + 3, b + 2 ); } const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'color', new THREE.Float32BufferAttribute( C, 3 ) ); g.setIndex( I ); g.computeVertexNormals(); return g; } )();
+	for ( let i = 0; i < 20; i ++ ) {
+		const wood = i < 4, kind = wood ? 'holz' : i < 12 ? 'stein' : i < 18 ? 'schnee' : 'laub', mesh = new THREE.Mesh( wood ? logGeo( 40 + i ) : i < 12 ? stoneGeo( i ) : i < 18 ? ballGeo : armGeo, wood ? woodMat : i < 12 ? flyMat : i < 18 ? snowMat : leafMat );
+		if ( i >= 12 ) mesh.userData.everywhere = true;
 		mesh.castShadow = wood; mesh.frustumCulled = false; mesh.position.set( 0, - 50, 0 );
 		scene.add( mesh );
-		things.push( { kind: wood ? 'holz' : 'stein', mesh, state: 'idle', t: 0, vel: V3( 0, 0, 0 ), spin: V3( 0, 0, 0 ), from: V3( 0, 0, 0 ), hand: - 1, trail: [], hops: 0, size: 1 } );
+		things.push( { kind, mesh, state: 'idle', t: 0, vel: V3( 0, 0, 0 ), spin: V3( 0, 0, 0 ), from: V3( 0, 0, 0 ), hand: - 1, trail: [], hops: 0, size: 1 } );
 	}
 	let warm = 4; // die ersten Bilder unter der Erde mitzeichnen: Shader sind fertig, bevor man wirft
 	const take = kind => {
@@ -7082,6 +7120,7 @@ const pastime = ( () => {
 		const p = t.mesh.position, v = t.vel;
 		v.y -= G * dt; p.addScaledVector( v, dt );
 		const w = t.spin.length(); if ( w > 1e-3 ) t.mesh.quaternion.premultiply( _dq.setFromAxisAngle( _d1.copy( t.spin ).divideScalar( w ), w * dt ) );
+		if ( t.kind === 'schnee' ) return api.spiel.fly( t );
 		if ( t.kind === 'holz' && v.y < 0 && p.y < FIRE.y + 0.42 && Math.hypot( p.x - FIRE.x, p.z - FIRE.z ) < 0.55 ) return intoFire( t );
 		if ( inPond( p.x, p.z ) ) {
 			if ( p.y > POND.level ) return;
@@ -7135,6 +7174,7 @@ const pastime = ( () => {
 	const _from = V3( 0, 0, 0 ), _n = V3( 0, 0, 0 );
 	function bounce( t, n, k ) { // prallt an Stamm oder Fels ab
 		const vn = t.vel.dot( n ); if ( vn >= 0 ) return;
+		if ( t.kind === 'schnee' ) return api.spiel.splat( t, n );
 		audio.land?.( t.mesh.position, t.kind, Math.min( 1, - vn / 6 ) );
 		t.vel.addScaledVector( n, - vn ).multiplyScalar( 0.75 ).addScaledVector( n, - vn * k );
 		t.spin.multiplyScalar( 0.5 ).add( _vc.copy( n ).cross( t.vel ).multiplyScalar( t.kind === 'holz' ? 2 : 6 ) ).clampLength( 0, 30 );
@@ -7202,6 +7242,7 @@ const pastime = ( () => {
 			if ( T > 0.12 ) { toward( p, hearth, T, _tv1 ); if ( _tv1.distanceTo( t.vel ) < 0.35 + 0.22 * t.vel.length() ) t.vel.copy( _tv1 ); }
 		}
 		t.state = 'fly'; t.t = 0; t.heard = - 1; t.calm = 0; t.hand = - 1;
+		if ( t.kind === 'laub' ) { idle( t ); api.spiel.thrown( p, t.vel ); }
 	}
 
 	// --- VR: zeigen oder hinfassen, halten, werfen
@@ -7223,11 +7264,12 @@ const pastime = ( () => {
 		if ( vrMenuOpen || held[ i ] || transition.t >= 0 ) return null;
 		if ( ! handPose( i ) || ! pointer( i, _ro, _rd ) ) return null;
 		let best = null, score = 1;
-		for ( const [ kind, c0, r, x ] of [ [ 'holz', pile, 0.36 ], [ 'stein', cairn, 0.2 ], ...extras.filter( x => x.free() ).map( x => [ x.id, x.at, x.r, x ] ) ] ) {
+		for ( const [ kind, c0, r, x ] of [ [ 'holz', pile, 0.36 ], [ 'stein', cairn, 0.2 ], ...extras.filter( x => x.free( i ) ).map( x => [ x.id, x.at, x.r, x ] ) ] ) {
 			_p.copy( c0 ); if ( kind === 'holz' ) _p.y += 0.17;
 			const near = _hp.distanceTo( _p ) / ( r + ( inputs[ i ]?.hand ? 0.1 : 0.06 ) ), t = _p.clone().sub( _ro ).dot( _rd );
 			let s = near;
 			if ( t > 0.1 && t < ( inputs[ i ]?.hand && ! rest ? 2.5 : 7 ) ) s = /* freie Hand im Stehen nur nah: sonst greift sie beim Losgehen Holz von weit her */ Math.min( s, _v.copy( _ro ).addScaledVector( _rd, t ).distanceTo( _p ) / ( r + t * 0.02 ) );
+			if ( x?.weak && s < 1 ) s = 0.99; // Boden nur, wenn nichts anderes gemeint ist
 			if ( s < score ) { score = s; best = { kind, near: near < 1, at: c0, x }; }
 		}
 		return best;
@@ -7236,8 +7278,8 @@ const pastime = ( () => {
 		if ( ! inVR || sleep.k > 0 ) return false;
 		if ( held[ i ] ) return true;
 		const a = target || pointed( i );
-		if ( a?.x ) { held[ i ] = { x: a.x }; by[ i ] = how; a.x.take( i ); inputs[ i ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.3, 35 ); return true; }
-		const t = a && take( a.kind );
+		if ( a?.x && ! a.x.gives ) { held[ i ] = { x: a.x }; by[ i ] = how; a.x.take( i ); inputs[ i ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.3, 35 ); return true; }
+		const t = a && take( a.x ? a.x.gives() : a.kind );
 		if ( ! t ) return false;
 		t.state = 'hand'; t.hand = i; t.from.copy( a.at ); t.from.y += a.kind === 'holz' ? 0.3 : 0.05; t.mesh.position.copy( t.from );
 		held[ i ] = t; by[ i ] = how;
@@ -7262,7 +7304,7 @@ const pastime = ( () => {
 	// Finger selbst, mit Spielraum: zum Greifen eng, zum Loslassen deutlich offen, und das ein paar Bilder lang
 	function closeHand( i ) { // Finger gehen gerade zu: was liegt in Reichweite oder hatte eben noch ein Schild?
 		const g = fingers[ i ], a = pointed( i ), now = performance.now(); g.signal = true;
-		const target = a && ( a.near || hinted( i ) ) ? a : g.aim && now - g.aimT < 600 && ( ! g.aim.x || g.aim.x.free() ) ? g.aim : null; // beim Schließen wandert die Hand leicht vom Ziel weg
+		const target = a && ( a.near || hinted( i ) ) ? a : g.aim && now - g.aimT < 600 && ( ! g.aim.x || g.aim.x.free( i ) ) ? g.aim : null; // beim Schließen wandert die Hand leicht vom Ziel weg
 		if ( transition.t >= 0 || vrMenuOpen || ! target || ! grab( i, 'finger', target ) ) return false;
 		Object.assign( g, { shut: true, open: 0, gone: 0, back: 0, want: 0, side: inputs[ i ].handedness } );
 		return true;
@@ -7301,7 +7343,7 @@ const pastime = ( () => {
 			if ( ! a ) { aimed3[ i ] = null; continue; }
 			if ( hinted( i ) && aimed3[ i ] === a.kind || a.near ) { fingers[ i ].aim = a; fingers[ i ].aimT = performance.now(); }
 			if ( aimed3[ i ] !== a.kind ) { aimed3[ i ] = a.kind; aimedAt[ i ] = performance.now(); }
-			if ( ! a.near && performance.now() - aimedAt[ i ] < 300 ) continue; // nur im Vorbeistreifen: kein Schild
+			if ( a.x?.quiet || ! a.near && performance.now() - aimedAt[ i ] < 300 ) continue; // nur im Vorbeistreifen: kein Schild
 			_p.copy( a.at ); _p.y += a.kind === 'holz' ? 0.2 : 0.03;
 			showVRLabel( a.x ? a.x.label() : a.kind === 'holz' ? `Feuerholz\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' }: nehmen · loslassen: werfen` : `Kiesel\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' } · flach übers Wasser werfen`, 0.05 );
 			vrLabel.position.copy( _p ); vrLabel.position.y += a.x ? a.x.up : a.kind === 'holz' ? 0.42 : 0.3;
@@ -7330,14 +7372,16 @@ const pastime = ( () => {
 	}
 	function offer() {
 		if ( transition.t >= 0 || breath.on ) return null;
-		const own = api.more?.offer(); if ( own ) return own;
+		const own = ( api.spiel.own.busy ? null : api.more?.offer() ) ?? null; if ( own ) return own;
+		if ( api.spiel.own.busy ) return api.spiel.own.offer();
 		_c.copy( camera.position ); _f.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion );
 		if ( Math.hypot( _c.x - FIRE.x, _c.z - FIRE.z ) < 4.6 ) for ( const [ o, wide ] of [ [ hearth, 0.8 ], [ pile, 0.92 ] ] ) if ( _p.copy( o ).sub( _c ).normalize().dot( _f ) > wide ) return 'holz';
-		return water() ? 'stein' : null;
+		return ( season.now !== 'winter' && water() ? 'stein' : null ) ?? api.spiel.own.offer();
 	}
-	const offerText = k => ( api.more?.text( k ) ?? ( k === 'stein' ? 'Stein werfen' : params.campfire ? 'Holz nachlegen' : 'Feuer anzünden' ) ) + ( MOBILE ? '' : ' (F)' );
+	const offerText = k => ( api.spiel.own.text( k ) ?? api.more?.text( k ) ?? ( k === 'stein' ? 'Stein werfen' : params.campfire ? 'Holz nachlegen' : 'Feuer anzünden' ) ) + ( MOBILE ? '' : ' (F)' );
 	function act() {
 		const kind = cool > 0 || inVR ? null : offer();
+		if ( kind && api.spiel.own.text( kind ) ) { cool = 0.3; api.spiel.own.act( kind ); return; }
 		if ( kind && api.more?.text( kind ) ) { cool = 0.45; api.more.act( kind ); return; }
 		const t = kind && take( kind );
 		if ( ! t ) return;
@@ -7442,7 +7486,7 @@ const pastime = ( () => {
 		drops.update( dt, G, POND.level - 0.01 ); embers.update( dt, - 0.5, - 99 );
 	}
 	const handAt = ( i, p, qq ) => { if ( ! handPose( i ) ) return false; p.copy( _hp ); qq.copy( _hq ); return true; };
-	const api = { extras, more: null, handAt, audio, splash, drip, things, pile, cairn, breath, held, word, update, grab, release, pointed, closeHand, grips, fingers, hintVR, offer, offerText, act, breathe, holding: i => !! held[ i ], heldId: i => held[ i ]?.x?.id, fling, take };
+	const api = { extras, more: null, spiel: null, bits, dropMat, snowMat, leafMat, handAt, audio, splash, drip, things, pile, cairn, breath, held, word, update, grab, release, pointed, closeHand, grips, fingers, hintVR, offer, offerText, act, breathe, holding: i => !! held[ i ], heldId: i => held[ i ]?.x?.id, fling, take };
 	return api;
 } )();
 
@@ -7937,6 +7981,329 @@ const touch = ( () => {
 } )();
 
 // ---------------------------------------------------------------------------
+// Pfützen: füllen sich bei Regen nach und nach und bleiben noch ein paar Minuten stehen, wenn die Sonne wieder scheint.
+//   Flache Hautflächen auf dem Gelände; der Wasserstand (U.puddle) schiebt den Rand nach außen. Wer hineinspringt, spritzt.
+// ---------------------------------------------------------------------------
+
+const pfuetzen = ( () => {
+	const M = THREE.MathUtils, V = () => new THREE.Vector3(), hit = uniform( new THREE.Vector4( 0, 0, 9, 0 ) ), _d = V(), _p = V(), _l = V();
+	const P = [], R = [], I = [], RINGS = 7, SEG = LOW ? 18 : 28;
+	for ( const q of PFUETZEN ) { // Scheibe schmiegt sich ans Gelände
+		const b = P.length / 3;
+		for ( let r = 0; r <= RINGS; r ++ ) for ( let s = 0; s <= SEG; s ++ ) {
+			const a = s / SEG * Math.PI * 2, k = r / RINGS, x = q.x + Math.cos( a ) * q.r * 1.25 * k, z = q.z + Math.sin( a ) * q.r * 1.25 * k;
+			P.push( x, terrainHeight( x, z ) + 0.016, z ); R.push( k * 1.25 );
+			if ( r < RINGS && s < SEG ) { const i = b + r * ( SEG + 1 ) + s, j = i + SEG + 1; I.push( i, i + 1, j, i + 1, j + 1, j ); }
+		}
+	}
+	const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'aR', new THREE.Float32BufferAttribute( R, 1 ) ); g.setIndex( I );
+	const m = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: - 4, polygonOffsetUnits: - 4 } );
+	{
+		const p = positionWorld.xz, r = attribute( 'aR', 'float' ), n = noise2( p.mul( 1.9 ) ).mul( 0.5 ).add( 0.5 );
+		const depth = U.puddle.mul( 1.08 ).sub( pow( r, 1.6 ).mul( n.mul( 0.7 ).add( 0.68 ) ) ).toVar();
+		// Ringe der Tropfen: je Kästchen einer, zwei Lagen versetzt
+		let slope = vec2( 0 );
+		for ( const [ size, off ] of [ [ 3.1, 0 ], [ 4.3, 0.37 ] ] ) {
+			const c = p.mul( size ).add( off ), id = c.floor(), h = sin( dot( id, vec2( 12.9898, 78.233 ) ) ).mul( 43758.5453 ).fract(), t = U.rainT.mul( 1.4 ).add( h ).fract(), f = c.fract().sub( 0.5 ).sub( vec2( h.sub( 0.5 ), h.mul( 7.3 ).fract().sub( 0.5 ) ).mul( 0.35 ) ), l = f.length().max( 0.001 );
+			slope = slope.add( f.div( l ).mul( sin( l.sub( t.mul( 0.33 ) ).mul( 60 ) ) ).mul( smoothstep( 0, 0.07, l.sub( t.mul( 0.33 ) ).abs() ).oneMinus() ).mul( t.oneMinus() ).mul( 0.3 ) );
+		}
+		slope = slope.mul( U.rain.mul( 1.6 ).min( 1 ) );
+		const o = p.sub( hit.xy ), l = o.length().max( 0.001 ), age = hit.z; // Wellen vom letzten Schritt oder Sprung
+		slope = slope.add( o.div( l ).mul( sin( l.mul( 26 ).sub( age.mul( 15 ) ) ) ).mul( l.mul( - 1.5 ).sub( age.mul( 1.7 ) ).exp() ).mul( hit.w ).mul( smoothstep( 0, 0.15, age.mul( 1.5 ).add( 0.1 ).sub( l ) ) ).mul( 0.5 ) );
+		const N = normalize( vec3( slope.x, 1, slope.y ) ), E = normalize( cameraPosition.sub( positionWorld ) ), c = max( dot( N, E ), 0.0 ), F = pow( c.oneMinus(), 4 ).mul( 0.9 ).add( 0.075 ), X = N.mul( c.mul( 2 ) ).sub( E ).toVar();
+		let sky = mix( U.skyLow, U.skyUp, smoothstep( 0, 0.7, X.y ) ).add( U.sunColor.mul( pow( max( dot( normalize( X ), U.sunDir ), 0 ), 700 ) ).mul( 2.2 ) );
+		if ( natur ) { const t = cubeTexture( natur.cube, vec3( X.x, X.y.abs(), X.z ) ); sky = sky.mul( t.a.clamp( 0, 1 ).oneMinus() ).add( t.rgb.mul( U.ambient ).mul( 0.42 ) ); }
+		m.colorNode = mix( vec3( 0.036, 0.029, 0.02 ).mul( U.ambient ).mul( smoothstep( 0.05, 0.6, depth ).mul( 0.5 ).oneMinus() ), sky, F );
+		m.opacityNode = smoothstep( 0, 0.14, depth ).mul( 0.93 );
+	}
+	const mesh = new THREE.Mesh( g, m ); mesh.renderOrder = 7; mesh.frustumCulled = false; scene.add( mesh );
+	const at = ( x, z ) => U.puddle.value < 0.22 ? null : PFUETZEN.find( q => Math.hypot( q.x - x, q.z - z ) < q.r * 0.92 * Math.sqrt( U.puddle.value ) );
+	const spray = pastime.bits( LOW ? 50 : 120, 0.013, pastime.dropMat ), _e = V(), _w = V(); // Kranz aus dicken Tropfen beim Sprung
+	let way = 0, cool = 0, air = false, warm = 4, hop = 0, hy = 0, vy = 0; const was = V(), arm = [ V(), V() ], down = [ 0, 0 ];
+	function splash( x, z, power ) {
+		const y = terrainHeight( x, z ) + 0.02; hit.value.set( x, z, 0, power );
+		const n = power > 0.9 ? 4 : 1; for ( let k = 0; k < n; k ++ ) { const a = k / n * 6.283 + Math.random(), r = n > 1 ? 0.2 : 0.05; pastime.splash( x + Math.cos( a ) * r, z + Math.sin( a ) * r, power * ( n > 1 ? 0.95 : 0.55 ), _d.set( Math.cos( a ) * 4 * power, 0, Math.sin( a ) * 4 * power ), y ); }
+		_p.set( x, y, z );
+		if ( power > 0.9 ) for ( let i = 0, c = LOW ? 45 : 105; i < c; i ++ ) { const a = i * 2.39996 + Math.random() * 0.3, s = 0.9 + Math.random() * 1.5, u = i % 4 ? 1.5 + Math.random() * 1.1 : 2.4 + Math.random() * 1.1; spray.emit( _e.set( x + Math.cos( a ) * 0.2, y, z + Math.sin( a ) * 0.2 ), _w.set( Math.cos( a ) * s, u, Math.sin( a ) * s ), 2 * u / 9.8 + 0.06 ); }
+		if ( power > 0.9 ) { pastime.audio.plop?.( _p, 0.85 ); pastime.audio.skip?.( _p ); quests.hit( 'pfuetze' ); } else touch.audio.dip?.( _p, power );
+	}
+	const near = ( p, dir ) => { // welche Pfütze liegt vor einem?
+		let best = null, d0 = 3; if ( U.puddle.value < 0.35 ) return null;
+		for ( const q of PFUETZEN ) { const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot( dx, dz ); if ( d < d0 && ( d < 0.5 || ( dx * dir.x + dz * dir.z ) / d > 0.72 * Math.hypot( dir.x, dir.z ) ) ) { best = q; d0 = d; } }
+		return best;
+	};
+	const api = { mesh, list: PFUETZEN, at, near, splash, leap: null,
+		jump( q ) { // PC und Handy: mit Anlauf mitten hinein
+			if ( ! player.onGround || steig.on ) return; const T = 2 * 4.1 / GRAVITY; api.leap = _l.set( ( q.x - player.pos.x ) / T, 0, ( q.z - player.pos.z ) / T ).clampLength( 0, 6 ); player.vy = 4.1; player.onGround = false;
+		},
+		set( v ) { U.puddle.value = v; },
+		update( dt ) {
+			if ( sleep.asleep ) return; spray.update( dt, 9.8, - 99 );
+			if ( warm > 0 ) warm --;
+			const r = U.rain.value, w = season.now === 'winter'; // voll nach einer knappen Minute Regen, trocken erst nach fünf Minuten Sonne (ohne Sonne dauert es länger)
+			U.puddle.value = w ? 0 : r > 0.02 ? Math.min( 1, U.puddle.value + dt * ( 0.4 + r ) / 60 ) : Math.max( 0, U.puddle.value - dt / ( weather.k > 0.5 || U.night.value > 0.5 ? 520 : 300 ) );
+			hit.value.z = Math.min( 9, hit.value.z + dt ); mesh.visible = U.puddle.value > 0.02 && place.now === 'lichtung' || warm > 0; cool -= dt;
+			if ( ! inVR && player.onGround ) api.leap = null;
+			if ( U.puddle.value < 0.22 || rest || transition.t >= 0 || place.now !== 'lichtung' ) { air = false; return; }
+			const e = U.eye.value, here = at( e.x, e.z ), step = Math.hypot( e.x - was.x, e.z - was.z ); was.copy( e );
+			if ( inVR ) { // wirklich hüpfen, oder im Sitzen beide Arme kräftig nach unten schwingen
+				const y = vrHead().pos.y, v = ( y - hy ) / Math.max( dt, 0.005 ); hy = y; vy += ( M.clamp( v, - 5, 5 ) - vy ) * Math.min( 1, dt * 25 );
+				if ( vy > 0.85 ) hop = 0.9; hop -= dt;
+				for ( let i = 0; i < 2; i ++ ) { if ( ! pastime.handAt( i, _p, _hq3 ) ) { down[ i ] = 0; continue; } const s = ( arm[ i ].y - ( _p.y - rig.position.y ) ) / Math.max( dt, 0.005 ); arm[ i ].set( 0, _p.y - rig.position.y, 0 ); down[ i ] = s > 1.5 && s < 12 ? 0.25 : down[ i ] - dt; }
+				if ( here && cool < 0 && ( hop > 0 && vy < - 0.45 || down[ 0 ] > 0 && down[ 1 ] > 0 ) ) { hop = 0; cool = 0.8; down[ 0 ] = down[ 1 ] = 0; splash( e.x, e.z, 1.35 ); for ( const s of inputs ) if ( s && ! s.hand ) s.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.6, 90 ); return; }
+			} else {
+				if ( air && player.onGround && here ) { cool = 0.3; splash( e.x, e.z, 1.35 ); }
+				air = ! player.onGround; if ( air ) return;
+			}
+			if ( ! here || step > 1 ) { way = here ? way : 9; return; }
+			way += step; if ( way > 0.55 && cool < 0 ) { const first = way > 5; way = 0; cool = 0.12; splash( e.x, e.z, first ? 0.7 : 0.4 ); }
+		} };
+	const _hq3 = new THREE.Quaternion();
+	for ( const ev of [ 'sessionstart', 'sessionend' ] ) renderer.xr.addEventListener( ev, () => { warm = 4; } );
+	return api;
+} )();
+
+// ---------------------------------------------------------------------------
+// Spielen in Schnee und Laub: Schneebälle formen und werfen (von Bäumen rieselt Schnee), einen Schneemann bauen,
+//   Laub zusammentragen und hochwerfen. VR: in den Schnee oder ins Laub greifen · PC: F · Handy: Knopf
+// ---------------------------------------------------------------------------
+
+const spiel = ( () => {
+	const M = THREE.MathUtils, rnd = ( a, b ) => a + Math.random() * ( b - a ), q0 = mulberry32( 4711 ), q = ( a, b ) => a + ( b - a ) * q0(), N0 = V3( 0, 0, 0 );
+	const _a = V3( 0, 0, 0 ), _b = V3( 0, 0, 0 ), _c = V3( 0, 0, 0 ), _q = new THREE.Quaternion(), _o = V3( 0, 0, 0 ), _r = V3( 0, 0, 0 );
+	const root = new THREE.Group(); scene.add( root );
+	const winter = () => season.now === 'winter', herbst = () => season.now === 'herbst' && place.now === 'lichtung';
+	const add = ( g, m, to = root ) => { const o = new THREE.Mesh( g, m ); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; to.add( o ); return o; };
+	const snow = pastime.snowMat, later = [];
+	const open = ( x, z ) => place.now === 'gipfel' ? true : ! onShelter( x, z, 0.1 ) && ! onDock( x, z, 0.05 ) && waterDist( x, z ) > 0.1 && ! nearFire( x, z, 1 ) && ! onBlanket( x, z, 0 );
+
+	// --- Schnee in der Luft: Klumpen und Puder
+	const flakeMat = new THREE.MeshBasicNodeMaterial(); flakeMat.colorNode = vec3( 1.5, 1.53, 1.6 ).mul( U.ambient.mul( 0.72 ).add( U.sunColor.mul( 0.2 ) ) );
+	const lumps = pastime.bits( LOW ? 50 : 130, 0.036, flakeMat ), dust = pastime.bits( LOW ? 70 : 170, 0.011, flakeMat ); lumps.mesh.userData.everywhere = dust.mesh.userData.everywhere = true;
+	const veil = ( () => { // weiche Wölkchen aus Pulverschnee, schauen immer zum Betrachter
+		const n = LOW ? 18 : 40, A = new THREE.InstancedBufferAttribute( new Float32Array( n ), 1 ).setUsage( THREE.DynamicDrawUsage ), g = new THREE.PlaneGeometry( 2, 2 ), m = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false } ), r = uv().sub( 0.5 ).mul( 2 );
+		g.setAttribute( 'aA', A ); m.colorNode = flakeMat.colorNode; m.opacityNode = smoothstep( 0, 1, r.length() ).oneMinus().mul( noise2( r.mul( 2.3 ).add( varying( attribute( 'aA', 'float' ) ).mul( 3 ) ) ).mul( 0.45 ).add( 0.65 ) ).mul( varying( attribute( 'aA', 'float' ) ) );
+		const o = new THREE.InstancedMesh( g, m, n ), t = new THREE.Object3D(), list = Array.from( { length: n }, () => ( { p: V3( 0, - 50, 0 ), v: V3( 0, 0, 0 ), life: 0, full: 1, s: 1 } ) ); let next = 0, alive = 1;
+		o.frustumCulled = false; o.renderOrder = 12.9; o.userData.everywhere = true; o.instanceMatrix.setUsage( THREE.DynamicDrawUsage ); scene.add( o );
+		return { mesh: o, emit( p, vy, s, life ) { const b = list[ next ++ % n ]; b.p.copy( p ); b.v.set( rnd( - 0.2, 0.2 ), vy, rnd( - 0.2, 0.2 ) ); b.life = b.full = life; b.s = s; alive = 1; },
+			update( dt ) { o.visible = alive > 0 || warm > 0; if ( ! o.visible ) return; alive = 0;
+				list.forEach( ( b, i ) => { if ( b.life > 0 ) { alive ++; b.life -= dt; b.v.y = Math.max( - 1.7, b.v.y - dt * 1.6 ); b.p.addScaledVector( b.v, dt ); } const k = Math.max( 0, b.life / b.full ); t.position.copy( b.p ); t.scale.setScalar( k > 0 ? b.s * ( 1.5 - 0.8 * k ) : 0.0001 ); t.lookAt( U.eye.value ); t.updateMatrix(); o.setMatrixAt( i, t.matrix ); A.array[ i ] = Math.min( 1, ( 1 - k ) * 8 ) * Math.min( 1, k * 1.7 ) * 0.62; } );
+				o.instanceMatrix.needsUpdate = A.needsUpdate = true; } };
+	} )();
+	function puff( p, n, power = 1 ) {
+		for ( let i = 0; i < 2 * power; i ++ ) veil.emit( _a.copy( p ).addScaledVector( n, 0.06 ), 0.35, 0.16 * power + 0.05, 0.7 );
+		for ( let i = 0; i < ( LOW ? 10 : 18 ) * power; i ++ ) dust.emit( p, _a.set( rnd( - 1, 1 ), rnd( - 0.2, 1.3 ), rnd( - 1, 1 ) ).multiplyScalar( 0.9 * power ).addScaledVector( n, 0.9 ), rnd( 0.35, 0.9 ) );
+		for ( let i = 0; i < 5 * power; i ++ ) lumps.emit( p, _a.set( rnd( - 1, 1 ), rnd( 0, 1.4 ), rnd( - 1, 1 ) ).addScaledVector( n, 1 ), rnd( 0.3, 0.6 ) );
+		pastime.audio.land?.( p, 'schnee', 0.55 * power );
+	}
+	// Krone: Radius in Höhe h. Nadelbäume als Kegel, Laubbäume als Ei
+	const crown = ( t, h ) => { const s = t.s || 1; if ( t.type === 'fichte' ) { const H = 12 * s; return h < 0.9 * s || h > H ? 0 : 2.2 * s * ( 1 - h / H ) + 0.08; } const k = ( h - 6.1 * s ) / ( 3.1 * s ); return k * k > 1 ? 0 : 2.5 * s * Math.sqrt( 1 - k * k ); };
+	function shake( t, p ) { // Schnee rutscht von den Zweigen: erst ein Schwall an der getroffenen Stelle, dann rieselt es nach
+		const y0 = terrainHeight( t.x, t.z ), low = t.type === 'fichte' ? 1.4 : 3.6 * ( t.s || 1 ), mid = Math.max( low, p.y - y0 ), a0 = Math.atan2( p.x - t.x, p.z - t.z ); quests.hit( 'schneeball' );
+		const fall = ( n, spread, up ) => { for ( let i = 0; i < n; i ++ ) { const h = Math.max( low, mid + rnd( - 0.8, up ) ), a = a0 + rnd( - spread, spread ), r = crown( t, h ) * rnd( 0.45, 1 ) + 0.15; _b.set( t.x + Math.sin( a ) * r, y0 + h, t.z + Math.cos( a ) * r ); ( Math.random() < 0.38 ? lumps : dust ).emit( _b, _a.set( rnd( - 0.25, 0.25 ), rnd( - 0.5, 0 ), rnd( - 0.25, 0.25 ) ), rnd( 1, 1.9 ) ); } };
+		const cloud = ( n, up ) => { for ( let i = 0; i < n; i ++ ) { const h = Math.max( low, mid + rnd( - 0.5, up ) ), a = a0 + rnd( - 0.9, 0.9 ), r = crown( t, h ) * rnd( 0.6, 1 ) + 0.25; veil.emit( _b.set( t.x + Math.sin( a ) * r, y0 + h, t.z + Math.cos( a ) * r ), rnd( - 0.9, - 0.2 ), rnd( 0.35, 0.75 ), rnd( 1.5, 2.6 ) ); } };
+		cloud( LOW ? 6 : 12, 1 ); for ( const k of [ 0.25, 0.55, 0.9 ] ) later.push( [ k, () => cloud( LOW ? 3 : 7, 1.5 ) ] );
+		fall( LOW ? 24 : 50, 0.9, 1 ); for ( let k = 1; k < 6; k ++ ) later.push( [ k * 0.17, () => fall( LOW ? 9 : 22, 1.1, 1.6 ) ] );
+		later.push( [ 0.45, () => pastime.audio.land?.( _b.set( t.x, y0, t.z ), 'schnee', 1 ) ], [ 0.8, () => pastime.audio.land?.( _b.set( t.x, y0, t.z ), 'schnee', 0.7 ) ] );
+	}
+	function fly( t ) { // ein Schneeball in der Luft: wo trifft er auf?
+		const p = t.mesh.position, done = ( n, k ) => { puff( p, n, k ); t.state = 'idle'; t.mesh.visible = false; t.hand = - 1; };
+		if ( t.t < 0.03 ) return;
+		for ( const c of man.balls ) if ( c.mesh.visible && ! c.roll && p.distanceTo( c.mesh.getWorldPosition( _b ) ) < c.R + 0.03 ) return done( _c.copy( p ).sub( _b ).normalize(), 1 );
+		if ( place.now === 'lichtung' ) for ( const s of treeSpots ) {
+			const dx = p.x - s.x, dz = p.z - s.z, d2 = dx * dx + dz * dz; if ( d2 > 9 ) continue;
+			const h = p.y - terrainHeight( s.x, s.z ), d = Math.sqrt( d2 ); if ( h > 12 || d > 0.24 && d > crown( s, h ) * 0.7 ) continue;
+			_c.set( dx / ( d || 1 ), 0, dz / ( d || 1 ) ); done( _c, 1 ); return shake( s, p );
+		}
+		if ( p.y < walkHeight( p.x, p.z ) + 0.02 ) { p.y = walkHeight( p.x, p.z ) + 0.03; done( _c.set( 0, 1, 0 ), 0.8 ); }
+	}
+
+	// --- Schneemann: drei Kugeln rollen und aufsetzen, dann Äste, Steine und einen Tannenzapfen holen
+	const SITE = V3( 2, 0, 6.3 ); SITE.y = terrainHeight( SITE.x, SITE.z );
+	const man = { stage: 0, balls: [], group: new THREE.Group(), age: 0 }; root.add( man.group ); man.group.position.copy( SITE ); man.group.rotation.y = Math.atan2( FIRE.x - SITE.x, FIRE.z - SITE.z );
+	for ( const [ R, y ] of [ [ 0.42, 0.36 ], [ 0.3, 0.95 ], [ 0.205, 1.37 ] ] ) {
+		const g = new THREE.SphereGeometry( R, LOW ? 20 : 32, LOW ? 14 : 22 ), p = g.attributes.position, a = q( 0, 6 );
+		for ( let i = 0; i < p.count; i ++ ) { const x = p.getX( i ) / R, yy = p.getY( i ) / R, z = p.getZ( i ) / R, f = 1 + 0.03 * Math.sin( x * 5 + a ) * Math.sin( z * 4 + a * 2 ) + 0.022 * Math.sin( yy * 9 + x * 4 + a ); p.setXYZ( i, p.getX( i ) * f, p.getY( i ) * f * 0.95, p.getZ( i ) * f ); }
+		g.computeVertexNormals(); const mesh = add( g, snow, man.group ); mesh.visible = false; man.balls.push( { mesh, R, y, roll: null } );
+	}
+	const wood = new THREE.MeshStandardNodeMaterial( { vertexColors: true, roughness: 0.9 } );
+	const dye = ( g, c ) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute( 'uv' ); g.setAttribute( 'color', new THREE.Float32BufferAttribute( Array.from( { length: g.attributes.position.count } ).flatMap( () => c ), 3 ) ); return g; };
+	const BARK = [ 0.09, 0.058, 0.036 ];
+	const twig = k => { const L = ( a, b, r, s ) => dye( limbGeo( V3( ...a ), V3( ...b ), r, s ), BARK ), m = k ? 1 : - 1; return mergeGeometries( [ L( [ 0, 0, 0 ], [ 0.02 * m, 0.27, 0.01 ], 0.0125, 0.01 ), L( [ 0.02 * m, 0.265, 0.01 ], [ - 0.02 * m, 0.5, 0.03 ], 0.01, 0.0055 ), L( [ 0.017 * m, 0.25, 0.01 ], [ 0.13 * m, 0.38, - 0.02 ], 0.0075, 0.004 ), L( [ - 0.004 * m, 0.4, 0.02 ], [ - 0.1 * m, 0.5, 0.0 ], 0.006, 0.0035 ), L( [ - 0.014 * m, 0.45, 0.026 ], [ 0.05 * m, 0.55, 0.05 ], 0.005, 0.003 ) ] ); };
+	const pebble = i => { const g = new THREE.SphereGeometry( 0.024, 10, 8 ).scale( 1.1, 0.95, 0.75 ); return dye( g.rotateZ( i ), [ 0.035 + 0.01 * ( i % 3 ), 0.036 + 0.01 * ( i % 3 ), 0.04 + 0.01 * ( i % 3 ) ] ); };
+	const cone = () => { const l = [ dye( new THREE.SphereGeometry( 0.021, 9, 8 ).scale( 1, 2.5, 1 ).translate( 0, 0.05, 0 ), [ 0.16, 0.075, 0.03 ] ) ]; for ( let k = 0; k < 34; k ++ ) { const a = k * 2.4, h = 0.008 + k * 0.0027, r = 0.021 * Math.sqrt( Math.max( 0.05, 1 - ( ( h - 0.05 ) / 0.056 ) ** 2 ) ); l.push( dye( new THREE.ConeGeometry( 0.0075, 0.016, 4 ).rotateX( Math.PI * 0.68 ).translate( 0, 0, r + 0.001 ).rotateY( a ).translate( 0, h, 0 ), k % 2 ? [ 0.24, 0.12, 0.05 ] : [ 0.18, 0.085, 0.035 ] ) ); } return mergeGeometries( l ); };
+	// Plätze am Schneemann: [ Art, Kugel, Ort, Drehung ]
+	const face = ( x, y, r ) => V3( x, y, Math.sqrt( Math.max( 0, r * r - x * x - y * y ) ) );
+	const SLOTS = [
+		...[ - 1, 1 ].map( s => ( { kind: 'ast', ball: 1, at: V3( s * 0.25, 0.08, 0.03 ), rot: new THREE.Euler( 0.15, 0, - s * 1.0 ) } ) ),
+		...[ - 1, 1 ].map( s => ( { kind: 'kiesel', ball: 2, at: face( s * 0.075, 0.05, 0.2 ), rot: new THREE.Euler( - 0.2, s * 0.4, 0 ) } ) ),
+		...[ 0.14, 0.02, - 0.1 ].map( y => ( { kind: 'kiesel', ball: 1, at: face( 0, y, 0.295 ), rot: new THREE.Euler( - y * 2, 0, 0 ) } ) ),
+		{ kind: 'zapfen', ball: 2, at: V3( 0, - 0.005, 0.185 ), rot: new THREE.Euler( Math.PI / 2, 0, 0 ) }
+	];
+	const NAME = { ast: 'Ast', kiesel: 'Stein', zapfen: 'Tannenzapfen' };
+	const items = [ [ 'ast', 1.9, 0.7 ], [ 'ast', 2.6, 2.1 ], [ 'kiesel', 1.5, 3.4 ], [ 'kiesel', 1.75, 3.6 ], [ 'kiesel', 1.6, 3.85 ], [ 'kiesel', 2.3, 5.1 ], [ 'kiesel', 2.1, 5.4 ], [ 'zapfen', 2.2, 4.4 ] ].map( ( [ kind, r, a ], i ) => {
+		const mesh = add( kind === 'ast' ? twig( i ) : kind === 'kiesel' ? pebble( i ) : cone(), wood ), home = V3( SITE.x + Math.sin( a ) * r, 0, SITE.z + Math.cos( a ) * r ), lay = new THREE.Quaternion().setFromEuler( kind === 'kiesel' ? new THREE.Euler( Math.PI / 2, 0, i ) : new THREE.Euler( Math.PI / 2, 0, a * 2, 'YXZ' ) );
+		home.y = terrainHeight( home.x, home.z ) + ( kind === 'ast' ? 0.035 : 0.022 );
+		return { i, kind, mesh, home, lay, size: kind === 'ast' ? 1 : 1.25, state: 'lie', hand: - 1, slot: null, t: 9, from: V3( 0, 0, 0 ), fq: new THREE.Quaternion(), at: home.clone() };
+	} );
+	const reset = it => { it.slot = null; it.state = 'lie'; it.hand = - 1; it.at.copy( it.home ); if ( it.mesh.parent !== root ) root.add( it.mesh ); it.mesh.position.copy( it.home ); it.mesh.quaternion.copy( it.lay ); it.mesh.scale.setScalar( it.size ); };
+	function fresh() { man.stage = 0; man.age = 0; for ( const b of man.balls ) { b.mesh.visible = false; b.roll = null; } for ( const i of items ) if ( i.state !== 'hand' ) reset( i ); }
+	const rolling = () => man.balls.some( b => b.roll ), whole = () => man.stage === 3 && items.every( i => i.slot );
+	const freeSlot = it => man.stage && SLOTS.find( s => s.kind === it.kind && ( man.stage > s.ball && ! man.balls[ s.ball ].roll ) && ! items.some( o => o.slot === s ) );
+	function roll() { if ( man.stage === 3 ) return fresh(); if ( rolling() ) return; man.balls[ man.stage ].roll = { t: 0, tick: 0 }; man.stage ++; }
+	function put( it ) { // losgelassen: am Schneemann anstecken oder fallen lassen
+		const p = it.mesh.position, s = Math.hypot( p.x - SITE.x, p.z - SITE.z ) < 0.95 && freeSlot( it ); it.hand = - 1; it.t = 0;
+		if ( s ) { it.slot = s; it.state = 'an'; man.group.attach( it.mesh ); it.from.copy( it.mesh.position ); it.fq.copy( it.mesh.quaternion ); if ( whole() ) { quests.hit( 'schneemann' ); man.age = 0; } } else it.state = 'fall';
+	}
+	// Vorrat: kleine Haufen mit fertigen Schneebällen, auch im Sitzen erreichbar
+	const HEAPS = [ [ 3.6, 4.5 ], [ - 2.7, 3.5 ] ].map( ( [ x, z ] ) => V3( x, terrainHeight( x, z ), z ) ), heapGeo = ( () => {
+		const l = [ new THREE.SphereGeometry( 0.34, 20, 12 ).scale( 1, 0.55, 1 ) ]; for ( let i = 0; i < 9; i ++ ) { const a = i * 2.4, r = i < 6 ? 0.15 : 0.06; l.push( new THREE.SphereGeometry( q( 0.05, 0.06 ), 12, 9 ).translate( Math.cos( a ) * r, i < 6 ? 0.19 : 0.25, Math.sin( a ) * r ) ); } return mergeGeometries( l );
+	} )();
+	for ( const h of HEAPS ) { h.mesh = add( heapGeo, snow ); h.mesh.position.copy( h ); h.top = V3( h.x, h.y + 0.22, h.z ); }
+
+	// --- Laub: Blätter in der Luft und Haufen am Boden
+	const COLORS = [ [ 0.6, 0.38, 0.05 ], [ 0.55, 0.19, 0.03 ], [ 0.36, 0.06, 0.025 ], [ 0.24, 0.13, 0.06 ], [ 0.66, 0.46, 0.08 ] ];
+	const leafGeo = s => { const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( [ 0, 0, - 1, 0.55, 0.14, - 0.25, 0.42, 0.1, 0.5, 0, 0, 1.05, - 0.42, 0.1, 0.5, - 0.55, 0.14, - 0.25 ].map( v => v * s ), 3 ) ); g.setIndex( [ 0, 3, 1, 1, 3, 2, 0, 5, 3, 5, 4, 3 ] ); g.computeVertexNormals(); return g; };
+	const leafMat = pastime.leafMat, LN = LOW ? 90 : 190, airMat = new THREE.MeshStandardNodeMaterial( { side: THREE.DoubleSide, roughness: 0.8 } ), cloud = new THREE.InstancedMesh( leafGeo( 0.05 ), airMat, LN ), obj = new THREE.Object3D();
+	cloud.frustumCulled = false; cloud.castShadow = ! LITE; cloud.receiveShadow = true; cloud.instanceMatrix.setUsage( THREE.DynamicDrawUsage ); root.add( cloud );
+	const leaves = Array.from( { length: LN }, ( _, i ) => { const c = COLORS[ i % 5 ], k = q( 0.8, 1.2 ); cloud.setColorAt( i, new THREE.Color( c[ 0 ] * k, c[ 1 ] * k, c[ 2 ] * k ) ); return { p: V3( 0, - 50, 0 ), v: V3( 0, 0, 0 ), r: V3( 0, 0, 0 ), w: V3( q( - 5, 5 ), q( - 5, 5 ), q( - 5, 5 ) ), ph: q( 0, 9 ), life: 0, lie: false, s: q( 0.75, 1.2 ) }; } );
+	let nextLeaf = 0, flying = 1;
+	function burst( p, v, n, wide = 0.9 ) { for ( let i = 0; i < n; i ++ ) { const l = leaves[ nextLeaf ++ % LN ]; l.p.copy( p ).add( _a.set( rnd( - 0.16, 0.16 ), rnd( - 0.08, 0.1 ), rnd( - 0.16, 0.16 ) ) ); l.v.copy( v ).multiplyScalar( rnd( 0.65, 1.15 ) ).add( _a.set( rnd( - 1, 1 ), rnd( - 0.3, 1 ), rnd( - 1, 1 ) ).multiplyScalar( wide ) ); l.r.set( rnd( 0, 6 ), rnd( 0, 6 ), rnd( 0, 6 ) ); l.life = rnd( 13, 18 ); l.lie = false; } flying = 1; touch.audio.rub?.( p, 1, false ); }
+	const heapG = ( () => { // Kuppel aus vielen Blättern, darunter dunkles Laub, damit keine Lücken bleiben
+		const l = [ dye( new THREE.SphereGeometry( 0.93, 18, 9, 0, 6.2832, 0, Math.PI / 2 ), [ 0.2, 0.09, 0.025 ] ) ]; for ( let i = 0; i < ( LOW ? 230 : 520 ); i ++ ) { const a = q( 0, 6.283 ), y = i % 3 ? q0() : 0.55 + 0.45 * q0(), r = Math.sqrt( 1 - y * y ) * q( 0.94, 1.16 ), c = COLORS[ Math.floor( q( 0, 5 ) ) ], k = q( 0.7, 1.15 ); l.push( dye( leafGeo( 0.115 ).rotateX( q( - 0.8, 0.8 ) ).rotateZ( q( - 0.8, 0.8 ) ).rotateY( q( 0, 6 ) ).translate( Math.cos( a ) * r, y * 0.97 + 0.03, Math.sin( a ) * r ), c.map( v => v * k ) ) ); } return mergeGeometries( l );
+	} )();
+	const heaps = Array.from( { length: 3 }, () => { const o = { mesh: add( heapG, leafMat ), k: 0, show: 0, at: V3( 0, - 9, 0 ), t: 0, get r() { return 0.26 + 0.11 * this.k; } }; return o; } );
+	const START = V3( - 1.9, 0, 5.4 ); START.y = terrainHeight( START.x, START.z );
+	function pile( x, z, n = 1 ) { let h = heaps.find( h => h.k > 0 && Math.hypot( h.at.x - x, h.at.z - z ) < 0.95 ); if ( ! h ) { h = heaps.find( h => h.k <= 0 ) || heaps.reduce( ( a, b ) => a.t < b.t ? a : b ); h.k = h.show = 0; h.at.set( x, terrainHeight( x, z ), z ); h.mesh.rotation.y = rnd( 0, 6 ); } h.k = Math.min( 5, h.k + n ); h.t = performance.now(); if ( h.k >= 2 && n < 2 ) quests.hit( 'laubhaufen' ); return h; }
+	const _u = V3( 0, 0, 0 );
+	function thrown( p, v ) { // ein Armvoll losgelassen: sanft abgelegt wird ein Haufen daraus, mit Schwung fliegt es
+		if ( v.length() < 1.3 && place.now === 'lichtung' && open( p.x, p.z ) ) { pile( p.x, p.z ); _b.copy( p ); burst( _b, N0, 8, 0.4 ); return; }
+		burst( p, _u.copy( v ).multiplyScalar( 0.85 ).clampLength( 0, 6 ), LOW ? 30 : 64 ); if ( v.y > 0.8 ) quests.hit( 'laub' );
+	}
+	season.on( s => { if ( s !== 'winter' ) fresh(); for ( const h of heaps ) h.k = h.show = 0; if ( s === 'herbst' ) { const h = pile( START.x, START.z, 3 ); h.show = 3; } for ( const l of leaves ) l.life = 0; } );
+
+	// --- VR: in Schnee oder Laub greifen, mit dem Controller auch auf den Boden zeigen
+	const what = () => winter() ? 'schnee' : herbst() ? 'laub' : null, hold = s => `${ usingHands() ? 'Finger schließen' : 'Trigger halten' }${ s }`;
+	for ( const n of [ 0, 1 ] ) {
+		const at = V3( 0, 0, 0 ), x = { id: 'boden' + n, at, r: 0.14, up: 0.3, weak: true, quiet: false, gives: what, label: () => winter() ? `Schnee\n${ hold( ': Schneeball formen' ) }` : `Laub\n${ hold( ' · hochwerfen oder ablegen' ) }`, take() {}, drop() {},
+			free( i ) {
+				if ( i !== n || ! what() || rest || steig.on || gipfel.zone === 'fuss' && place.now === 'gipfel' || ! pastime.handAt( i, _o, _q ) ) return false;
+				const up = _o.y - walkHeight( _o.x, _o.z ); if ( up < 0.45 && up > - 0.4 ) { x.quiet = false; at.copy( _o ); return open( at.x, at.z ); }
+				if ( inputs[ i ]?.hand || vrAim || ! pointer( i, _o, _r ) || _r.y > - 0.35 ) return false;
+				const t = ( _o.y - walkHeight( _o.x, _o.z ) ) / - _r.y; if ( t > 3 ) return false;
+				x.quiet = true; at.copy( _o ).addScaledVector( _r, t ); return open( at.x, at.z );
+			} };
+		pastime.extras.push( x );
+	}
+	for ( const h of HEAPS ) pastime.extras.push( { id: 'vorrat', at: h.top, r: 0.26, up: 0.3, gives: () => 'schnee', free: () => winter() && place.now === 'lichtung', label: () => `Schneebälle\n${ hold( ': nehmen · loslassen: werfen' ) }` } );
+	for ( const h of heaps ) pastime.extras.push( { id: 'laubhaufen', at: h.at, r: 0.4, up: 0.7, gives: () => { h.k = Math.max( 0, h.k - 0.5 ); return 'laub'; }, free: () => herbst() && h.k > 0, label: () => `Laubhaufen\n${ hold( ' · hochwerfen' ) }` } );
+	const manAt = V3( SITE.x, SITE.y, SITE.z ); // Ziel wandert mit: immer dort, wo die nächste Kugel hinkommt
+	pastime.extras.push( { id: 'schneemann', at: manAt, r: 0.5, up: 0.75, free: () => ( manAt.y = SITE.y + [ 0.45, 0.75, 1.1, 1.1 ][ man.stage ], winter() ) && place.now === 'lichtung' && ! rolling() && ( man.stage < 3 || whole() && man.age > 20 ), label: () => `Schneemann\n${ usingHands() ? 'Finger schließen' : 'Trigger drücken' }: ${ step() }`, take: roll, drop() {} } );
+	for ( const it of items ) pastime.extras.push( { id: it.kind + it.i, at: it.at, r: 0.12, up: 0.22, free: () => winter() && place.now === 'lichtung' && it.state === 'lie', label: () => `${ NAME[ it.kind ] }\n${ hold( ' · zum Schneemann bringen' ) }`, take( i ) { it.state = 'hand'; it.hand = i; it.t = 0; it.from.copy( it.mesh.position ); it.fq.copy( it.mesh.quaternion ); }, drop: () => put( it ) } );
+	const step = () => [ 'große Kugel rollen', 'zweite Kugel rollen', 'Kopf rollen', 'neu anfangen' ][ man.stage ];
+
+	// --- PC und Handy
+	let mine = null, again = 0; const shown = { schnee: add( pastime.things.find( t => t.kind === 'schnee' ).mesh.geometry, snow ), laub: add( pastime.things.find( t => t.kind === 'laub' ).mesh.geometry, leafMat ) }; for ( const o of Object.values( shown ) ) { o.castShadow = false; o.visible = false; root.remove( o ); o.userData.everywhere = true; scene.add( o ); }
+	const TEXT = { 'sp-ball': () => 'Schneeball formen', 'sp-wurf': () => 'Schneeball werfen', 'sp-laub': () => 'Laub aufheben', 'sp-hoch': () => 'Laub hochwerfen', 'sp-haufen': () => 'Auf einen Haufen legen', 'sp-mann': () => `Schneemann: ${ step() }`, 'sp-ding': () => `${ NAME[ seen?.kind ] ?? 'Stein' } aufheben`, 'sp-an': () => 'Anstecken', 'sp-weg': () => 'Hinlegen', 'sp-pfuetze': () => 'In die Pfütze springen' };
+	let seen = null, pool = null;
+	const _f = V3( 0, 0, 0 ), gaze = () => _f.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ), flat = ( p, d ) => Math.hypot( camera.position.x - p.x, camera.position.z - p.z ) < d, looks = ( x, y, z, k ) => _a.set( x, y, z ).sub( camera.position ).normalize().dot( _f ) > k;
+	function ground() { if ( _f.y > - 0.42 ) return null; const t = ( camera.position.y - walkHeight( camera.position.x, camera.position.z ) ) / - _f.y; _b.copy( camera.position ).addScaledVector( _f, t ); return open( _b.x, _b.z ) ? _b : null; }
+	const own = { // was zuerst kommt, wenn man schon etwas in der Hand hat
+		get busy() { return !! mine; },
+		offer() {
+			if ( rest || steig.on || transition.t >= 0 ) return null; gaze();
+			if ( mine ) return mine === 'schnee' ? 'sp-wurf' : mine === 'laub' ? ground() && place.now === 'lichtung' ? 'sp-haufen' : 'sp-hoch' : flat( SITE, 3 ) && freeSlot( mine ) ? 'sp-an' : 'sp-weg';
+			if ( place.now === 'lichtung' && ( pool = pfuetzen.near( camera.position, _f ) ) ) return 'sp-pfuetze';
+			if ( winter() && place.now === 'lichtung' ) {
+				seen = null; let best = 0.955; for ( const it of items ) if ( it.state === 'lie' && flat( it.at, 2.6 ) ) { const d = _a.copy( it.at ).sub( camera.position ).normalize().dot( _f ); if ( d > best ) { best = d; seen = it; } } if ( seen ) return 'sp-ding';
+				if ( flat( SITE, 3.4 ) && ! rolling() && ( man.stage < 3 || whole() && man.age > 20 ) && ( looks( SITE.x, SITE.y + 0.5, SITE.z, 0.9 ) || looks( SITE.x, SITE.y + 1.2, SITE.z, 0.93 ) ) ) return 'sp-mann';
+				if ( HEAPS.some( h => flat( h, 2.4 ) && looks( h.x, h.y + 0.2, h.z, 0.93 ) ) ) return 'sp-ball';
+			}
+			if ( winter() && ( again > 0 || ground() ) ) return 'sp-ball';
+			if ( herbst() && ( again > 0 || ground() || heaps.some( h => h.k > 0 && flat( h.at, 2.2 ) && looks( h.at.x, h.at.y + 0.2, h.at.z, 0.9 ) ) ) ) return 'sp-laub';
+			return null;
+		},
+		text: k => TEXT[ k ]?.(),
+		act( k ) {
+			gaze();
+			if ( k === 'sp-ball' ) { mine = 'schnee'; again = 0; pastime.audio.land?.( camera.position, 'schnee', 0.5 ); }
+			else if ( k === 'sp-laub' ) { const h = heaps.find( h => h.k > 0 && flat( h.at, 2.2 ) ); if ( h && looks( h.at.x, h.at.y + 0.2, h.at.z, 0.86 ) ) h.k = Math.max( 0, h.k - 0.5 ); mine = 'laub'; again = 0; touch.audio.rub?.( camera.position, 1, false ); }
+			else if ( k === 'sp-wurf' ) { const t = pastime.take( 'schnee' ); mine = null; again = 7; if ( ! t ) return; hand( t.mesh.position ); t.vel.copy( _f ).multiplyScalar( 13 ).add( _a.set( player.vel.x, 1.7, player.vel.z ) ); t.spin.set( rnd( - 6, 6 ), 0, rnd( - 6, 6 ) ); t.state = 'fly'; t.t = 0; }
+			else if ( k === 'sp-hoch' ) { mine = null; again = 7; hand( _b ); thrown( _b, _c.set( _f.x * 1.3, 4.3, _f.z * 1.3 ) ); }
+			else if ( k === 'sp-haufen' ) { const g = ground(); mine = null; again = 7; if ( g ) { _c.copy( g ); thrown( _c, N0 ); } }
+			else if ( k === 'sp-mann' ) roll();
+			else if ( k === 'sp-ding' && seen ) { mine = seen; seen.state = 'bild'; seen.t = 0; seen.from.copy( seen.mesh.position ); seen.fq.copy( seen.mesh.quaternion ); }
+			else if ( k === 'sp-an' ) { const it = mine; mine = null; it.mesh.position.set( SITE.x, it.mesh.position.y, SITE.z ).lerp( _a.copy( camera.position ).setY( it.mesh.position.y ), 0.3 ); it.mesh.position.x = SITE.x + M.clamp( it.mesh.position.x - SITE.x, - 0.5, 0.5 ); it.mesh.position.z = SITE.z + M.clamp( it.mesh.position.z - SITE.z, - 0.5, 0.5 ); put( it ); }
+			else if ( k === 'sp-weg' ) { const it = mine; mine = null; put( it ); }
+			else if ( k === 'sp-pfuetze' && pool ) pfuetzen.jump( pool );
+		}
+	};
+	const hand = o => o.set( 0.2 * ( camera.aspect < 1 ? 0.5 : 1 ), - 0.23, - 0.62 ).applyMatrix4( camera.matrixWorld );
+	pastime.spiel = { own, fly, splat: ( t, n ) => { puff( t.mesh.position, n ); t.state = 'idle'; t.mesh.visible = false; }, thrown };
+
+	let warm = 4, rub = 0; const last = V3( 0, 0, 0 ); let wasAir = false;
+	function update( dt ) {
+		if ( sleep.asleep ) return;
+		if ( warm > 0 ) warm --;
+		const near = place.now === 'lichtung' && Math.hypot( U.eye.value.x, U.eye.value.z ) < 60, w = winter() && near, h = season.now === 'herbst' && near; again -= dt; man.age += dt;
+		root.position.y = warm > 0 ? - 60 : 0; root.visible = warm > 0 || w || h;
+		for ( let i = later.length; i --; ) if ( ( later[ i ][ 0 ] -= dt ) < 0 ) later.splice( i, 1 )[ 0 ][ 1 ]();
+		if ( mine && ( inVR || rest || steig.on || transition.t >= 0 || mine === 'laub' && ! herbst() || mine === 'schnee' && ! winter() ) ) { if ( mine.kind ) reset( mine ); mine = null; }
+		for ( const k in shown ) { const o = shown[ k ]; o.visible = mine === k || warm > 0; if ( warm > 0 ) o.position.set( 0, - 50, 0 ); else if ( o.visible ) { hand( o.position ); o.quaternion.copy( camera.quaternion ); } }
+		man.group.visible = w || warm > 0; for ( const o of HEAPS ) o.mesh.visible = w || warm > 0;
+		for ( const it of items ) {
+			if ( it.mesh.parent === root ) it.mesh.visible = w || warm > 0; if ( ! w ) { if ( it.state !== 'lie' && it.state !== 'an' ) reset( it ); continue; }
+			it.t += dt; const m = it.mesh, k = M.smoothstep( it.t, 0, 0.3 );
+			if ( it.state === 'hand' ) { if ( pastime.handAt( it.hand, _a, _q ) ) { m.position.lerpVectors( it.from, _a, k ); m.quaternion.slerpQuaternions( it.fq, _q, k ); } }
+			else if ( it.state === 'bild' ) { _a.set( 0.22 * ( camera.aspect < 1 ? 0.5 : 1 ), it.kind === 'ast' ? - 0.38 : - 0.2, - 0.55 ).applyMatrix4( camera.matrixWorld ); m.position.lerpVectors( it.from, _a, k ); m.quaternion.slerpQuaternions( it.fq, camera.quaternion, k ); }
+			else if ( it.state === 'fall' ) { m.position.y -= Math.min( 3, it.t * 9.8 ) * dt; const y = terrainHeight( m.position.x, m.position.z ) + ( it.kind === 'ast' ? 0.035 : 0.022 ); m.quaternion.slerp( it.lay, Math.min( 1, dt * 8 ) ); if ( m.position.y <= y ) { m.position.y = y; m.quaternion.copy( it.lay ); it.state = 'lie'; it.at.copy( m.position ); } }
+			else if ( it.state === 'an' ) { const s = it.slot, b = man.balls[ s.ball ]; _a.copy( s.at ); _a.y += b.y; m.position.lerpVectors( it.from, _a, k ); m.quaternion.slerpQuaternions( it.fq, _q.setFromEuler( s.rot ), k ); if ( it.t > 0.3 && it.t - dt <= 0.3 ) { puff( m.getWorldPosition( _b ), _c.set( 0, 0, 0 ), 0.3 ); } }
+		}
+		for ( const [ n, b ] of man.balls.entries() ) { // die Kugel wächst beim Rollen, am Ende hebt sie sich auf ihren Platz
+			const r = b.roll; if ( ! r ) { b.mesh.visible = warm > 0 || n < man.stage; continue; }
+			r.t += dt; const T = 3.6, k = Math.min( 1, r.t / T ), g = M.lerp( 0.2, 1, M.smoothstep( k, 0, 0.85 ) ), end = n ? 0.85 : 0, a = ( 1 - k ) * 7 + n * 2 + 0.6, d = M.lerp( 1.9, end, k ), R = b.R * g; b.mesh.visible = true;
+			if ( r.t < T ) { b.mesh.position.set( Math.sin( a ) * d, R * 0.9 + terrainHeight( SITE.x, SITE.z ) * 0, Math.cos( a ) * d ); b.mesh.scale.setScalar( g ); _a.set( Math.cos( a ), 0, - Math.sin( a ) ).applyAxisAngle( V3( 0, 1, 0 ), Math.PI / 2 ); b.mesh.quaternion.premultiply( _q.setFromAxisAngle( _a.normalize(), dt * 7 * d / Math.max( 0.1, R ) / T * 1.0 ) ); if ( ( r.tick -= dt ) < 0 ) { r.tick = 0.34; pastime.audio.land?.( b.mesh.getWorldPosition( _b ), 'schnee', 0.4 ); dust.emit( _b, _a.set( 0, 0.6, 0 ), 0.5 ); } r.from = b.mesh.position.clone(); continue; }
+			const e = Math.min( 1, ( r.t - T ) / 0.7 ), s = M.smoothstep( e, 0, 1 ); b.mesh.position.lerpVectors( r.from, _a.set( 0, b.y, 0 ), s ); b.mesh.position.y += Math.sin( s * Math.PI ) * 0.3 * ( n > 0 ); b.mesh.scale.setScalar( 1 );
+			if ( e >= 1 ) { b.roll = null; puff( b.mesh.getWorldPosition( _b ).add( _c.set( 0, - b.R * 0.8, 0 ) ), _c.set( 0, 0, 0 ), 0.6 ); }
+		}
+		veil.update( dt ); lumps.update( dt, 7, - 99 ); dust.update( dt, 2.2, - 99 );
+
+		// Laubhaufen wachsen weich; wer hindurchläuft oder hineinspringt, wirbelt sie auf
+		const e = U.eye.value, sp = Math.hypot( e.x - last.x, e.z - last.z ) / Math.max( dt, 0.005 ), landed = ! inVR && wasAir && player.onGround; wasAir = ! player.onGround; rub -= dt;
+		for ( const o of heaps ) {
+			o.show += ( o.k - o.show ) * Math.min( 1, dt * 5 ); o.mesh.visible = warm > 0 || h && o.show > 0.15; if ( ! h || ! o.mesh.visible ) continue;
+			o.mesh.position.copy( o.at ); o.mesh.position.y -= 0.03; const r = 0.26 + 0.11 * o.show; o.mesh.scale.set( r, 0.1 + 0.075 * o.show, r );
+			if ( rest || transition.t >= 0 || o.k <= 0 || Math.hypot( e.x - o.at.x, e.z - o.at.z ) > r + 0.12 || ! inVR && ! player.onGround ) continue;
+			if ( landed ) { burst( _b.copy( o.at ).setY( o.at.y + 0.2 ), _c.set( 0, 2.6, 0 ), LOW ? 40 : 80, 1.9 ); o.k -= 1.5; quests.hit( 'laub' ); }
+			else if ( sp > 0.5 && sp < 9 && rub < 0 ) { rub = 0.12; _c.set( e.x - last.x, 0, e.z - last.z ).normalize().multiplyScalar( Math.min( 3, sp * 0.8 ) ).setY( 1.5 ); burst( _b.set( e.x, o.at.y + 0.15, e.z ), _c, LOW ? 5 : 9 ); o.k -= 0.16; }
+		}
+		last.copy( e );
+		cloud.visible = warm > 0 || h && flying > 0;
+		if ( cloud.visible ) {
+			flying = 0;
+			leaves.forEach( ( l, i ) => {
+				if ( l.life > 0 ) {
+					flying ++; l.life -= dt;
+					if ( ! l.lie ) { // leicht: schnell abgebremst, dann schaukelnd abwärts
+						const drag = Math.exp( - dt * 2.1 ); l.v.x *= drag; l.v.z *= drag; l.v.y = Math.max( - 1.15, l.v.y - 7 * dt ); l.ph += dt * 4.5; l.p.addScaledVector( l.v, dt ); l.p.x += Math.sin( l.ph ) * 0.45 * dt; l.p.z += Math.cos( l.ph * 0.83 ) * 0.45 * dt; l.r.addScaledVector( l.w, dt );
+						const y = walkHeight( l.p.x, l.p.z ) + 0.018; if ( l.p.y < y ) { l.p.y = y; l.lie = true; l.r.set( l.r.x % 0.35, l.r.y, l.r.z % 0.35 ); }
+					}
+				}
+				obj.position.copy( l.p ); obj.rotation.set( l.r.x, l.r.y, l.r.z ); obj.scale.setScalar( l.life > 0 ? l.s * Math.min( 1, l.life ) : 0.0001 ); obj.updateMatrix(); cloud.setMatrixAt( i, obj.matrix );
+			} );
+			cloud.instanceMatrix.needsUpdate = true;
+		}
+	}
+	for ( const ev of [ 'sessionstart', 'sessionend' ] ) renderer.xr.addEventListener( ev, () => { warm = 4; } );
+	return { root, man, items, heaps, leaves, SITE, START, HEAPS, own, update, roll, fresh, pile, thrown, whole, lumps, dust, get mine() { return mine; },
+		tile: () => winter() ? 'Schneemann' : season.now === 'herbst' && U.puddle.value < 0.35 ? 'Laubhaufen' : 'Pfützen',
+		visit() { // Kachel im Menü: hinstellen, wo es losgeht
+			const k = spiel.tile(), t = k === 'Schneemann' ? SITE : k === 'Laubhaufen' ? START : PFUETZEN[ 0 ], d = k === 'Pfützen' ? 2.3 : 2.1, a = Math.atan2( - t.x, - t.z );
+			fadeTo( () => { if ( rest ) { rest = null; restChanged(); } stopGlide(); if ( k === 'Pfützen' && U.puddle.value < 0.35 ) { params.rain = params.rain || 0.6; rain.jump(); updateSun(); refreshMenus(); } const x = t.x + Math.sin( a ) * d, z = t.z + Math.cos( a ) * d; standAt( V3( x, terrainHeight( x, z ), z ), Math.atan2( x - t.x, z - t.z ) ); } );
+		} };
+} )();
+
+// ---------------------------------------------------------------------------
 // Was durch die Luft kommt: Blütenblätter im Frühling, bunte Blätter im Herbst, Schneeflocken im Winter.
 //   Ein Kasten wandert mit dem Betrachter; dazu liegen Blütenblätter bzw. Laub auf der Wiese.
 // ---------------------------------------------------------------------------
@@ -7996,6 +8363,7 @@ const falling = ( () => {
 		T.value = ( T.value + dt * ( 0.6 + 0.5 * U.windStrength.value ) ) % 7200;
 		const n = season.now; // im Winter schneit es immer ein klein wenig, bei „Schneefall“ richtig
 		amount.value = n === 'winter' ? 0.035 + 0.96 * U.rain.value : ( LOW ? 1.6 : 1.2 ) * ( 1 - 0.7 * weather.k ) * ( n === 'herbst' ? 0.03 : n === 'fruehling' ? 0.045 : 0 );
+		if ( place.now === 'gipfel' && n !== 'winter' ) amount.value = 0; // über der Baumgrenze fällt kein Laub
 		air.visible = amount.value > 0.001 || warm > 0;
 		lying.visible = n === 'herbst' || n === 'fruehling' || warm > 0;
 	} };
@@ -8815,7 +9183,7 @@ fSo.add( sound, 'klang', 0, 1.5, 0.05 ).name( 'Klangstationen' );
 fSo.add( sound, 'musicOn' ).name( 'Musik' );
 fSo.add( sound, 'music', 0, 1, 0.05 ).name( 'Musik-Lautstärke' );
 
-gui.hide(); // erscheint über die Kachel „Mehr“
+gui.hide(); // erscheint über die Kachel „Alle Regler“
 
 // ---------------------------------------------------------------------------
 // VR-Menü: dasselbe lil-gui als Fläche in der 3D-Welt (HTMLMesh), bedient per Laserstrahl
@@ -8987,6 +9355,12 @@ const ART = { // g, Breite 300, Höhe 210
 	steg: g => { skyFill( g, 300, 210, [ '#2b3f5c', '#8a7a78', '#d9a173' ] ); firs( g, 300, 108, 40, 80, '#25352f', 51, 9 ); g.fillStyle = '#3f5563'; g.fillRect( 0, 106, 300, 104 ); g.save(); g.translate( 0, 212 ); g.scale( 1, - 1 ); g.globalAlpha = 0.45; firs( g, 300, 106, 35, 70, '#1b2a2a', 51, 9 ); g.restore(); glow( g, 190, 125, 70, '#ffd9a0', 0.5 ); for ( const [ x, y, r ] of [ [ 52, 140, 20 ], [ 88, 158, 24 ], [ 250, 150, 22 ] ] ) { g.fillStyle = '#4f7a45'; g.beginPath(); g.ellipse( x, y, r, r * 0.36, 0, 0.3, 6.1 ); g.lineTo( x, y ); g.fill(); } g.fillStyle = '#6d5a45'; g.beginPath(); g.moveTo( 128, 146 ); g.lineTo( 172, 146 ); g.lineTo( 216, 210 ); g.lineTo( 84, 210 ); g.fill(); stroke( g, 'rgba(30,20,12,.5)', 3, () => { for ( const [ y, w ] of [ [ 154, 27 ], [ 164, 34 ], [ 177, 43 ], [ 193, 54 ] ] ) { g.moveTo( 150 - w, y ); g.lineTo( 150 + w, y ); } } ); },
 	matte: g => { skyFill( g, 300, 210, [ '#6f8ba0', '#e2b07a', '#f3cd8a' ] ); firs( g, 300, 160, 40, 85, '#7d7a55', 41, 9 ); g.fillStyle = '#3a4a2c'; g.fillRect( 0, 160, 300, 50 ); g.fillStyle = '#e9e2d0'; g.fillRect( 30, 0, 21, 178 ); g.fillStyle = '#4a3423'; g.fillRect( 247, 0, 25, 178 ); g.fillStyle = '#3a3a34'; for ( const y of [ 20, 58, 101, 140 ] ) g.fillRect( 30 + y % 3 * 4, y, 11, 5 ); stroke( g, '#d8c49a', 4, () => { g.moveTo( 48, 66 ); g.lineTo( 88, 104 ); g.moveTo( 250, 66 ); g.lineTo( 212, 104 ); } ); g.fillStyle = '#f0e3c4'; g.beginPath(); g.moveTo( 84, 100 ); g.quadraticCurveTo( 150, 190, 216, 100 ); g.quadraticCurveTo( 150, 146, 84, 100 ); g.fill(); stroke( g, '#2f7472', 7, () => { g.moveTo( 92, 108 ); g.quadraticCurveTo( 150, 176, 208, 108 ); } ); }
 };
+Object.assign( ART, {
+	Morgens: g => { skyFill( g, 300, 210, [ '#7fa6c4', '#f0c9a4', '#ffe3ad' ] ); glow( g, 92, 150, 120, '#fff3c8', 1 ); g.fillStyle = '#fff8dc'; g.beginPath(); g.arc( 92, 150, 20, 0, 7 ); g.fill(); firs( g, 300, 178, 35, 70, '#8d9c86', 21, 9 ); glow( g, 190, 196, 150, '#f6ecd4', 0.6 ); firs( g, 300, 212, 40, 80, '#40584a', 22, 6 ); },
+	Mittags: g => { skyFill( g, 300, 210, [ '#3f8fce', '#86bfe2', '#cfe8ec' ] ); glow( g, 150, 52, 90, '#fffbe0', 0.9 ); g.fillStyle = '#fffbe2'; g.beginPath(); g.arc( 150, 52, 22, 0, 7 ); g.fill(); firs( g, 300, 175, 45, 80, '#6fa06a', 23, 9 ); firs( g, 300, 212, 50, 95, '#2f6138', 24, 6 ); },
+	Abends: g => { skyFill( g, 300, 210, [ '#4b4a7c', '#d0705a', '#ffb45e' ] ); glow( g, 212, 148, 120, '#ffe09a', 1 ); g.fillStyle = '#ffedb8'; g.beginPath(); g.arc( 212, 148, 20, 0, 7 ); g.fill(); firs( g, 300, 178, 40, 75, '#7a4238', 25, 9 ); firs( g, 300, 212, 45, 95, '#2b2227', 26, 6 ); },
+	Nachts: g => { skyFill( g, 300, 210, [ '#060c22', '#0f2048', '#25396a' ] ); dots( g, 300, 130, 48, 27, '#eef2ff', 1.6 ); glow( g, 96, 62, 62, '#fbf1d2', 0.4 ); g.fillStyle = '#fbf1d2'; g.beginPath(); g.arc( 96, 62, 24, 0.7, 4.9 ); g.quadraticCurveTo( 84, 74, 114.4, 77.5 ); g.fill(); firs( g, 300, 205, 50, 100, '#060f16', 28, 7 ); }
+} );
 const ICON = { // um den Nullpunkt, Größe etwa ±40
 	quest: g => { for ( let i = 0; i < 10; i ++ ) { const a = i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? 17 : 38; g[ i ? 'lineTo' : 'moveTo' ]( Math.cos( a ) * r, Math.sin( a ) * r + 3 ); } g.closePath(); },
 	glocke: g => { g.moveTo( - 28, 18 ); g.quadraticCurveTo( - 18, 8, - 18, - 8 ); g.quadraticCurveTo( - 16, - 30, 0, - 30 ); g.quadraticCurveTo( 16, - 30, 18, - 8 ); g.quadraticCurveTo( 18, 8, 28, 18 ); g.closePath(); g.moveTo( - 8, 28 ); g.quadraticCurveTo( 0, 36, 8, 28 ); },
@@ -9012,35 +9386,95 @@ const ICON = { // um den Nullpunkt, Größe etwa ±40
 	herbst: g => { g.moveTo( - 30, 32 ); g.lineTo( 14, - 14 ); g.moveTo( - 18, 20 ); g.bezierCurveTo( - 34, - 6, - 6, - 34, 32, - 32 ); g.bezierCurveTo( 34, 6, 6, 34, - 18, 20 ); g.moveTo( - 4, 5 ); g.lineTo( - 6, - 12 ); g.moveTo( - 4, 5 ); g.lineTo( 13, 6 ); },
 	winter: g => { for ( let i = 0; i < 6; i ++ ) { const a = i * Math.PI / 3, p = ( r, o ) => [ Math.cos( a ) * r - Math.sin( a ) * o, Math.sin( a ) * r + Math.cos( a ) * o ]; g.moveTo( 0, 0 ); g.lineTo( ...p( 35, 0 ) ); g.moveTo( ...p( 31, - 10 ) ); g.lineTo( ...p( 21, 0 ) ); g.lineTo( ...p( 31, 10 ) ); } },
 	raus: g => { g.moveTo( 6, - 30 ); g.lineTo( - 28, - 30 ); g.lineTo( - 28, 30 ); g.lineTo( 6, 30 ); g.moveTo( - 8, 0 ); g.lineTo( 34, 0 ); g.moveTo( 20, - 14 ); g.lineTo( 34, 0 ); g.lineTo( 20, 14 ); },
+	ort: g => { g.moveTo( 0, 36 ); g.bezierCurveTo( - 40, - 4, - 28, - 36, 0, - 36 ); g.bezierCurveTo( 28, - 36, 40, - 4, 0, 36 ); g.moveTo( 10, - 10 ); g.arc( 0, - 10, 10, 0, 7 ); },
+	mond: g => { g.moveTo( 30, 12 ); g.arc( 0, 0, 32, 0.38, 4.6 ); g.quadraticCurveTo( - 12, 20, 30, 12 ); g.moveTo( 24, - 32 ); g.lineTo( 24, - 14 ); g.moveTo( 15, - 23 ); g.lineTo( 33, - 23 ); },
+	schuh: g => { for ( const [ x, y ] of [ [ - 16, 8 ], [ 16, - 8 ] ] ) { g.moveTo( x + 11, y - 10 ); g.ellipse( x, y - 10, 11, 16, 0, 0, 7 ); g.moveTo( x + 8, y + 18 ); g.ellipse( x, y + 18, 8, 8, 0, 0, 7 ); } },
+	mann: g => { g.arc( 0, 16, 20, 0, 7 ); g.moveTo( 13, - 17 ); g.arc( 0, - 17, 13, 0, 7 ); g.moveTo( - 20, 8 ); g.lineTo( - 36, - 8 ); g.moveTo( 20, 8 ); g.lineTo( 36, - 8 ); g.moveTo( - 4, - 19 ); g.lineTo( - 4, - 18 ); g.moveTo( 5, - 19 ); g.lineTo( 5, - 18 ); },
+	pfuetze: g => { g.ellipse( 0, 22, 36, 11, 0, 0, 7 ); for ( const [ x, y, a ] of [ [ - 22, - 6, - 9 ], [ 0, - 20, 0 ], [ 22, - 6, 9 ] ] ) { g.moveTo( x * 0.5, 12 ); g.quadraticCurveTo( x * 0.7, y, x + a, y - 8 ); } },
 	zu: g => { g.moveTo( - 22, - 22 ); g.lineTo( 22, 22 ); g.moveTo( 22, - 22 ); g.lineTo( - 22, 22 ); }
 };
-const isAt = ( key, lie ) => !! rest && rest.spot === SPOTS[ key ] && ( lie === undefined || !! rest.pose.lie === lie );
-const TILES = [
-	{ row: 5, wide: true, label: () => `Freiwillige Quests  ·  ${ quests.total() } von ${ quests.LIST.length }`, act: () => questPage.show() },
-	...Object.keys( MOODS ).map( name => ( { row: 0, art: g => ART[ name === 'Froschkonzert' && season.cold ? 'steg' : name ]( g ), label: () => name === 'Froschkonzert' && season.cold ? 'Mond überm Teich' : name === 'Sommerregen' ? { fruehling: 'Frühlingsregen', sommer: name, herbst: 'Herbstregen', winter: 'Schneefall' }[ season.now ] : name, on: () => moodNow === name && ! params.cycle, act: () => setMood( name ), close: true } ) ),
-	{ row: 1, art: ART.sitzen, label: () => 'Am Feuer sitzen', on: () => isAt( 'decke', false ), act: () => sitDown( 'decke', 'sitzen' ), close: true },
-	{ row: 1, art: ART.liegen, label: () => 'Am Feuer liegen', on: () => isAt( 'decke', true ), act: () => sitDown( 'decke', 'liegen' ), close: true },
-	{ row: 1, art: ART.stamm, label: () => 'Baumstamm', on: () => isAt( 'stamm' ), act: () => sitDown( 'stamm' ), close: true },
-	{ row: 1, art: ART.steg, label: () => 'Am Teich', on: () => isAt( 'steg' ), act: () => sitDown( 'steg', 'sitzen' ), close: true },
-	{ row: 1, art: ART.huette, label: () => 'Unterstand', on: () => isAt( 'huette' ), act: () => sitDown( 'huette', 'sitzen' ), close: true },
-	{ row: 1, art: ART.matte, label: () => 'Hängematte', on: () => isAt( 'matte' ), act: () => sitDown( 'matte' ), close: true },
-	{ row: 2, icon: ICON.atem, off: () => place.now === 'gipfel', label: () => pastime.breath.on ? 'Atmen beenden' : 'Atemübung', on: () => pastime.breath.on, act: () => pastime.breathe( ! pastime.breath.on ), close: true },
-	...[ [ 'tee', 'Tee trinken', ICON.tee ], [ 'marshmallow', 'Marshmallow', ICON.stock ], [ 'laterne', 'Wasserlaterne', ICON.laterne ] ].map( ( [ k, name, icon ] ) => ( { row: 2, icon, off: () => place.now === 'gipfel', label: () => name, on: () => ritual.busy( k ), act: () => { if ( ritual.busy( k ) ) ritual.end(); else ritual.start( k ); }, close: true } ) ),
-	{ row: 2, icon: ICON.musik, label: () => sound.musicOn ? 'Musik an' : 'Musik aus', on: () => sound.musicOn, act: () => { sound.musicOn = ! sound.musicOn; } },
-	{ row: 2, icon: ICON.timer, label: () => sleep.minutes ? `Schlaf ${ sleep.minutes } min` : 'Schlaf-Timer', on: () => sleep.minutes > 0, act: () => setTimer( TIMES[ ( TIMES.indexOf( sleep.minutes ) + 1 ) % TIMES.length ] ) },
-	...Object.keys( SEASONS ).map( k => ( { row: 3, icon: ICON[ k ], label: () => SEASONS[ k ], on: () => season.now === k, act: () => setSeason( k ), close: true } ) ),
+// Gehknopf: einmal drücken = langsam losgehen, noch einmal = stehen bleiben. Für alle, denen Joystick oder Gesten zu schwierig sind;
+// man lenkt nur mit dem Blick. Im Menü zuschaltbar. Freie Hände tippen auf den schwebenden Knopf, Controller nehmen Taste A
+const gehen = ( () => {
+	const KEY = 'waldlichtung-gehknopf', el = document.getElementById( 'gehen' ), paint = on => {
+		const c = Object.assign( document.createElement( 'canvas' ), { width: 256, height: 256 } ), g = c.getContext( '2d' ), t = new THREE.CanvasTexture( c ); t.colorSpace = THREE.SRGBColorSpace;
+		g.fillStyle = on ? '#7a3524' : '#2f5a38'; g.beginPath(); g.arc( 128, 128, 118, 0, 7 ); g.fill(); g.strokeStyle = '#ffe3b0'; g.lineWidth = 9; g.stroke();
+		g.fillStyle = '#fff4dc'; g.beginPath(); if ( on ) g.roundRect( 92, 58, 72, 72, 12 ); else { g.moveTo( 98, 50 ); g.lineTo( 176, 96 ); g.lineTo( 98, 142 ); g.closePath(); } g.fill();
+		g.font = '600 40px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText( on ? 'Stehen' : 'Gehen', 128, 190 ); return t;
+	};
+	const faces = [ paint( false ), paint( true ) ], btn = new THREE.Mesh( new THREE.CircleGeometry( 0.042, 40 ), new THREE.MeshBasicNodeMaterial( { map: faces[ 0 ], transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false } ) );
+	btn.visible = false; btn.renderOrder = 941; rig.add( btn );
+	const _g = new THREE.Vector3(), _f = new THREE.Vector3(); let yaw = null, follow = false, ready = false, pop = 0, told = false, opt = false; try { opt = localStorage.getItem( KEY ) === 'an'; } catch { /* ohne Speicher: aus */ }
+	renderer.xr.addEventListener( 'sessionstart', () => { yaw = null; told = false; api.set( false ); } ); renderer.xr.addEventListener( 'sessionend', () => { btn.visible = false; api.set( false ); } );
+	const show = () => { const s = opt && ! inVR && ! rest && ! steig.on ? 'block' : 'none'; if ( el.style.display !== s ) el.style.display = s; };
+	el.addEventListener( 'click', () => { el.blur(); api.set( ! api.on ); } );
+	const api = { on: false, btn, get opt() { return opt; },
+		choose( v ) { opt = v; told = false; yaw = null; try { localStorage.setItem( KEY, v ? 'an' : 'aus' ); } catch { /* gilt dann nur bis zum Schließen */ } if ( ! v ) api.set( false ); show(); },
+		set( v ) {
+			if ( v === api.on ) return; api.on = v; pop = 1;
+			el.textContent = v ? 'Stehen bleiben' : 'Losgehen'; el.classList.toggle( 'on', v ); btn.material.map = faces[ + v ]; btn.material.needsUpdate = true;
+			if ( inVR ) for ( const s of inputs ) if ( s && ! s.hand ) s.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.35, v ? 60 : 30 );
+		},
+		step( dt ) { // liefert das Tempo (0 = stehen)
+			show();
+			if ( ! opt || rest || steig.on || transition.t >= 0 || sleep.k > 0 ) { if ( api.on ) api.set( false ); btn.visible = false; return 0; }
+			if ( inVR ) {
+				btn.visible = ! vrMenuOpen && [ hands.left, hands.right ].some( h => h?.seen && h.tracked );
+				if ( ! told && ! vrMenuOpen && ! btn.visible && inputs.some( s => s && ! s.hand ) ) { told = true; showVRLabel( 'Taste A (rechts)\nlosgehen und stehen bleiben', 5 ); placeLabel(); }
+				if ( btn.visible ) {
+					const h = vrHead(), diff = yaw === null ? 0 : Math.atan2( Math.sin( h.yaw - yaw ), Math.cos( h.yaw - yaw ) ); let near = 9;
+					if ( yaw === null ) yaw = h.yaw;
+					for ( const s of [ 'left', 'right' ] ) if ( hands[ s ]?.seen && hands[ s ].tracked ) near = Math.min( near, hands[ s ].bones[ 'index-finger-tip' ].position.distanceTo( btn.position ) );
+					if ( Math.abs( diff ) > 0.5 ) follow = true; else if ( Math.abs( diff ) < 0.04 ) follow = false;
+					if ( near > 0.16 ) { // folgt dem Blick erst, wenn man sich deutlich dreht; wartet, solange ein Finger hinwill
+						if ( follow ) yaw += diff * Math.min( 1, dt * 4 );
+						_g.set( - Math.sin( yaw ) * 0.38 + Math.cos( yaw ) * 0.1, - 0.21, - Math.cos( yaw ) * 0.38 - Math.sin( yaw ) * 0.1 ).add( h.pos );
+						if ( btn.position.distanceTo( _g ) > 0.6 ) btn.position.copy( _g ); else btn.position.lerp( _g, Math.min( 1, dt * 6 ) );
+					}
+					btn.quaternion.setFromRotationMatrix( _m2.lookAt( h.pos, btn.position, UP ) );
+					if ( near < 0.036 && ready ) { ready = false; api.set( ! api.on ); } else if ( near > 0.07 ) ready = true;
+					pop = Math.max( 0, pop - dt * 3 ); btn.scale.setScalar( 1 + 0.25 * Math.sin( pop * Math.PI ) + ( near < 0.16 ? 0.1 : 0 ) );
+				}
+				return api.on && ! vrMenuOpen ? 0.38 : 0;
+			}
+			btn.visible = false;
+			return api.on && ! screenMenu.classList.contains( 'open' ) ? 0.34 : 0;
+		} };
+	const placeLabel = () => { const c = renderer.xr.getCamera(); vrLabel.position.set( 0, - 0.05, - 1.6 ).applyMatrix4( c.matrixWorld ); vrLabel.scale.setScalar( 0.7 ); _f.setFromMatrixPosition( c.matrixWorld ); vrLabel.lookAt( _f ); };
+	return api;
+} )();
 
-	{ row: 3, icon: ICON.regen, label: () => `${ season.now === 'winter' ? 'Schneefall' : 'Regen' } ${ params.rain > 0 ? 'an' : 'aus' }`, on: () => params.rain > 0, act: () => { params.rain = params.rain > 0 ? 0 : 0.8; } },
-	{ row: 3, icon: ICON.tag, label: () => params.cycle ? 'Zeit läuft' : 'Zeit steht', on: () => params.cycle, act: () => { params.cycle = ! params.cycle; } },
-	{ row: 4, icon: ICON.leiser, label: () => 'Leiser', act: () => { sound.master = Math.max( 0, Math.round( sound.master * 10 - 1 ) / 10 ); } },
-	{ row: 4, icon: ICON.lauter, label: () => `Lauter (${ Math.round( sound.master * 10 ) })`, act: () => { sound.master = Math.min( 1, Math.round( sound.master * 10 + 1 ) / 10 ); sound.on = true; } },
-	{ row: 4, icon: ICON.berg, label: () => place.now === 'gipfel' ? 'Zur Lichtung' : 'Zum Gipfel', on: () => place.now === 'gipfel', act: () => travel( place.now === 'gipfel' ? 'lichtung' : 'gipfel' ), close: true },
-	{ row: 4, icon: ICON.auf, label: () => 'Aufstehen', off: () => ! rest, act: standUp, close: true },
-	{ row: 4, icon: ICON.richten, label: () => 'Ausrichten', vr: true, off: () => ! rest, act: alignSoft, close: true },
-	{ row: 4, icon: ICON.auge, label: () => `Schärfe: ${ vrOpts.sharp === 'Automatisch' ? 'Auto' : vrOpts.sharp }`, vr: true, act: () => { vrRes.next(); nameQuality(); } },
-	{ row: 4, icon: ICON.mehr, label: () => 'Mehr', act: () => { if ( inVR ) showVRPage( vrMenuMesh ); else { closeScreenMenu(); showTech( ! document.body.classList.contains( 'tech' ) ); } } },
-	{ row: 4, icon: ICON.raus, label: () => 'VR beenden', vr: true, act: exitVR },
-	{ row: 4, icon: ICON.zu, label: () => 'Schließen', act: () => {}, close: true }
+const isAt = ( key, lie ) => !! rest && rest.spot === SPOTS[ key ] && ( lie === undefined || !! rest.pose.lie === lie );
+let tab = 'zeit'; // offener Reiter; bleibt beim nächsten Öffnen
+const TILES = [
+	...[ [ 'zeit', 'Zeit & Wetter', 'tag' ], [ 'stimmung', 'Stimmungen', 'mond' ], [ 'orte', 'Orte', 'ort' ], [ 'tun', 'Erleben', 'quest' ], [ 'mehr', 'Ton & mehr', 'mehr' ] ].map( ( [ k, name, icon ] ) => ( { tab: k, row: 0, icon: ICON[ icon ], label: () => name, on: () => tab === k, act: () => showTab( k ) } ) ),
+	...Object.keys( DAY ).map( k => ( { page: 'zeit', row: 1, art: ART[ k ], label: () => k, on: () => isDay( k ), act: () => setDay( k ), close: true } ) ),
+	...Object.keys( SEASONS ).map( k => ( { page: 'zeit', row: 2, icon: ICON[ k ], label: () => SEASONS[ k ], on: () => season.now === k, act: () => setSeason( k ), close: true } ) ),
+	{ page: 'zeit', row: 3, icon: ICON.regen, label: () => `${ season.now === 'winter' ? 'Schneefall' : 'Regen' } ${ params.rain > 0 ? 'an' : 'aus' }`, on: () => params.rain > 0, act: () => { params.rain = params.rain > 0 ? 0 : 0.8; } },
+	{ page: 'zeit', row: 3, icon: ICON.tag, label: () => params.cycle ? 'Zeit läuft' : 'Zeit steht', on: () => params.cycle, act: () => { params.cycle = ! params.cycle; } },
+	...Object.keys( MOODS ).map( ( name, i ) => ( { page: 'stimmung', row: i < 3 ? 1 : 2, art: g => ART[ name === 'Froschkonzert' && season.cold ? 'steg' : name ]( g ), label: () => name === 'Froschkonzert' && season.cold ? 'Mond überm Teich' : name === 'Sommerregen' ? { fruehling: 'Frühlingsregen', sommer: name, herbst: 'Herbstregen', winter: 'Schneefall' }[ season.now ] : name, on: () => moodNow === name && ! params.cycle, act: () => setMood( name ), close: true } ) ),
+	{ page: 'orte', row: 1, art: ART.sitzen, label: () => 'Am Feuer sitzen', on: () => isAt( 'decke', false ), act: () => sitDown( 'decke', 'sitzen' ), close: true },
+	{ page: 'orte', row: 1, art: ART.liegen, label: () => 'Am Feuer liegen', on: () => isAt( 'decke', true ), act: () => sitDown( 'decke', 'liegen' ), close: true },
+	{ page: 'orte', row: 1, art: ART.stamm, label: () => 'Baumstamm', on: () => isAt( 'stamm' ), act: () => sitDown( 'stamm' ), close: true },
+	{ page: 'orte', row: 2, art: ART.steg, label: () => 'Am Teich', on: () => isAt( 'steg' ), act: () => sitDown( 'steg', 'sitzen' ), close: true },
+	{ page: 'orte', row: 2, art: ART.huette, label: () => 'Unterstand', on: () => isAt( 'huette' ), act: () => sitDown( 'huette', 'sitzen' ), close: true },
+	{ page: 'orte', row: 2, art: ART.matte, label: () => 'Hängematte', on: () => isAt( 'matte' ), act: () => sitDown( 'matte' ), close: true },
+	{ page: 'orte', row: 3, icon: ICON.berg, label: () => place.now === 'gipfel' ? 'Zur Lichtung' : 'Zum Gipfel', on: () => place.now === 'gipfel', act: () => travel( place.now === 'gipfel' ? 'lichtung' : 'gipfel' ), close: true },
+	{ page: 'orte', row: 3, icon: ICON.auf, label: () => 'Aufstehen', off: () => ! rest, act: standUp, close: true },
+	{ page: 'orte', row: 3, icon: ICON.richten, label: () => 'Ausrichten', vr: true, off: () => ! rest, act: alignSoft, close: true },
+	{ page: 'tun', row: 1, wide: true, label: () => `Freiwillige Quests  ·  ${ quests.total() } von ${ quests.LIST.length }`, act: () => questPage.show() },
+	{ page: 'tun', row: 2, icon: ICON.atem, off: () => place.now === 'gipfel', label: () => pastime.breath.on ? 'Atmen beenden' : 'Atemübung', on: () => pastime.breath.on, act: () => pastime.breathe( ! pastime.breath.on ), close: true },
+	...[ [ 'tee', 'Tee trinken', ICON.tee ], [ 'marshmallow', 'Marshmallow', ICON.stock ], [ 'laterne', 'Wasserlaterne', ICON.laterne ] ].map( ( [ k, name, icon ] ) => ( { page: 'tun', row: 2, icon, off: () => place.now === 'gipfel', label: () => name, on: () => ritual.busy( k ), act: () => { if ( ritual.busy( k ) ) ritual.end(); else ritual.start( k ); }, close: true } ) ),
+	{ page: 'tun', row: 3, icon: g => ICON[ { Schneemann: 'mann', Laubhaufen: 'herbst', 'Pfützen': 'pfuetze' }[ spiel.tile() ] ]( g ), off: () => place.now === 'gipfel', label: () => spiel.tile(), act: () => spiel.visit(), close: true },
+	{ page: 'mehr', row: 1, icon: ICON.musik, label: () => sound.musicOn ? 'Musik an' : 'Musik aus', on: () => sound.musicOn, act: () => { sound.musicOn = ! sound.musicOn; } },
+	{ page: 'mehr', row: 1, icon: ICON.leiser, label: () => 'Leiser', act: () => { sound.master = Math.max( 0, Math.round( sound.master * 10 - 1 ) / 10 ); } },
+	{ page: 'mehr', row: 1, icon: ICON.lauter, label: () => `Lauter (${ Math.round( sound.master * 10 ) })`, act: () => { sound.master = Math.min( 1, Math.round( sound.master * 10 + 1 ) / 10 ); sound.on = true; } },
+	{ page: 'mehr', row: 2, icon: ICON.timer, label: () => sleep.minutes ? `Schlaf ${ sleep.minutes } min` : 'Schlaf-Timer', on: () => sleep.minutes > 0, act: () => setTimer( TIMES[ ( TIMES.indexOf( sleep.minutes ) + 1 ) % TIMES.length ] ) },
+	{ page: 'mehr', row: 3, icon: ICON.schuh, label: () => gehen.opt ? 'Gehknopf an' : 'Gehknopf aus', on: () => gehen.opt, act: () => gehen.choose( ! gehen.opt ) },
+	{ page: 'mehr', row: 2, icon: ICON.auge, label: () => `Schärfe: ${ vrOpts.sharp === 'Automatisch' ? 'Auto' : vrOpts.sharp }`, vr: true, act: () => { vrRes.next(); nameQuality(); } },
+	{ page: 'mehr', row: 2, icon: ICON.mehr, label: () => 'Alle Regler', act: () => { if ( inVR ) showVRPage( vrMenuMesh ); else { closeScreenMenu(); showTech( ! document.body.classList.contains( 'tech' ) ); } } },
+	{ row: 9, icon: ICON.raus, label: () => 'VR beenden', vr: true, act: exitVR },
+	{ row: 9, icon: ICON.zu, label: () => 'Schließen', vr: true, act: () => {}, close: true }
 ];
 function runTile( t ) {
 	if ( t.off?.() ) return;
@@ -9050,6 +9484,7 @@ function runTile( t ) {
 }
 function drawTile( t ) {
 	if ( t.wide ) return drawWide( t );
+	if ( t.tab ) return drawTab( t );
 	const c = t.canvas, g = c.getContext( '2d' ), big = !! t.art, W = big ? 300 : 200, H = big ? 270 : 200, on = !! t.on?.(), off = !! t.off?.();
 	g.setTransform( c.width / ( W + 16 ), 0, 0, c.width / ( W + 16 ), 0, 0 );
 	g.clearRect( 0, 0, W + 16, H + 16 );
@@ -9069,6 +9504,17 @@ function drawTile( t ) {
 	g.globalAlpha = 1;
 }
 
+function drawTab( t ) { // Reiter: schlichter als die Kacheln, der offene leuchtet
+	const c = t.canvas, g = c.getContext( '2d' ), W = c.width, H = c.height, on = t.on();
+	g.setTransform( 1, 0, 0, 1, 0, 0 ); g.clearRect( 0, 0, W, H );
+	g.fillStyle = on ? 'rgba(107,84,50,.95)' : 'rgba(22,32,26,.72)'; g.beginPath(); g.roundRect( 4, 4, W - 8, H - 8, 38 ); g.fill();
+	if ( on ) stroke( g, '#ffcf7a', 5, () => g.roundRect( 4, 4, W - 8, H - 8, 38 ) );
+	g.save(); g.translate( W / 2, 58 ); g.scale( 0.92, 0.92 ); stroke( g, on ? '#ffdf9a' : CREAM, 6, t.icon ); g.restore();
+	g.fillStyle = on ? '#ffdf9a' : CREAM; g.textAlign = 'center'; g.textBaseline = 'middle';
+	let size = 36; do g.font = `600 ${ size -- }px ${ FONT }`; while ( g.measureText( t.text ).width > W - 24 );
+	g.fillText( t.text, W / 2, 124 );
+}
+
 function drawWide( t ) { // flache Leiste über die ganze Breite, mit Fortschritt
 	const c = t.canvas, g = c.getContext( '2d' ), W = c.width, H = c.height, k = quests.total() / quests.LIST.length;
 	g.setTransform( 1, 0, 0, 1, 0, 0 ); g.clearRect( 0, 0, W, H );
@@ -9084,32 +9530,44 @@ function drawWide( t ) { // flache Leiste über die ganze Breite, mit Fortschrit
 // In VR: Bogen um den Betrachter; Kacheln wiegen sich leicht und kommen beim Anzeigen entgegen
 const tiles3D = new THREE.Group(), screenMenu = document.getElementById( 'tiles' ), menuBtn = document.getElementById( 'menu' );
 {
-	const R = 1.15, rows = [ [ 0.2, 0.175 ], [ 0.018, 0.175 ], [ - 0.155, 0.122 ], [ - 0.288, 0.122 ], [ - 0.421, 0.122 ], [ 0.338, 0.68 ] ], grid = screenMenu.firstElementChild; // Höhe, Breite
-	for ( const [ r, [ y, w ] ] of rows.entries() ) {
-		const list = TILES.filter( t => t.row === r );
+	const R = 1.15, grid = screenMenu.firstElementChild;
+	const size = t => t.wide ? [ 0.68, 0.11, 1000 ] : t.tab ? [ 0.142, 0.6, 256 ] : t.art ? [ 0.175, 286 / 316, 384 ] : [ 0.122, 1, 256 ]; // Breite (m), Höhe/Breite, Bildpunkte
+	const groups = new Map(); for ( const t of TILES ) { const k = `${ t.page || '' }|${ t.row }`; if ( ! groups.has( k ) ) groups.set( k, [] ); groups.get( k ).push( t ); }
+	const top = {};
+	for ( const list of groups.values() ) {
+		const { page, row } = list[ 0 ], high = Math.max( ...list.map( t => size( t )[ 0 ] * size( t )[ 1 ] ) ), line = document.createElement( 'div' );
+		const y = row === 0 ? 0.245 : row === 9 ? - 0.345 : ( top[ page ] ??= 0.18 ) - high / 2; if ( page ) top[ page ] = y - high / 2 - 0.012; // in VR: Reiter oben, „Schließen“ immer an derselben Stelle
+		const span = list.reduce( ( n, t ) => n + size( t )[ 0 ] + 0.012, - 0.012 ); let x = - span / 2;
+		line.className = `line${ row === 0 ? ' tabs' : '' }${ list.length === 4 ? ' four' : '' }`; if ( page ) line.dataset.page = page;
 		list.forEach( ( t, i ) => {
-			const big = !! t.art, ratio = t.wide ? 0.11 : big ? 286 / 316 : 1, cw = t.wide ? 1000 : big ? 384 : 256;
+			const [ w, ratio, cw ] = size( t );
 			t.canvas = Object.assign( document.createElement( 'canvas' ), { width: cw, height: Math.round( cw * ratio ) } );
 			t.tex = new THREE.CanvasTexture( t.canvas );
 			t.tex.colorSpace = THREE.SRGBColorSpace; t.tex.anisotropy = 4;
 			t.mesh = new THREE.Mesh( new THREE.PlaneGeometry( w, w * ratio ), new THREE.MeshBasicNodeMaterial( { map: t.tex, transparent: true, depthWrite: false, fog: false, toneMapped: false } ) );
 			t.mesh.renderOrder = 950; t.mesh.userData.tile = t;
-			const a = ( i - ( list.length - 1 ) / 2 ) * ( w + 0.012 ) / R;
+			const a = ( x + w / 2 ) / R; x += w + 0.012;
 			t.home = new THREE.Vector3( Math.sin( a ) * R, y, - Math.cos( a ) * R );
-			t.out = new THREE.Vector3( - Math.sin( a ), 0, Math.cos( a ) ); t.push = 0; t.size = w; t.high = w * ratio;
+			t.out = new THREE.Vector3( - Math.sin( a ), 0, Math.cos( a ) ); t.push = 0; t.size = w; t.high = w * ratio; t.since = 0; t.nr = i + Math.min( row, 4 ) * 2;
 			t.mesh.rotation.y = - a;
 			tiles3D.add( t.mesh );
 			if ( t.vr ) return;
 			const b = document.createElement( 'button' );
-			b.className = t.wide ? 'wide' : big ? 'big' : 'small';
-			b.style.transitionDelay = `${ ( r * 3 + i ) * 18 }ms`;
+			b.className = t.wide ? 'wide' : t.tab ? 'tab' : t.art ? 'big' : 'small';
 			b.addEventListener( 'click', () => { b.blur(); runTile( t ); } );
 			t.button = b;
 			// dieselbe Zeichenfläche dient als Bild im Knopf und als Textur in VR
 			b.appendChild( t.canvas );
-			grid.appendChild( b );
+			line.appendChild( b );
 		} );
+		if ( line.children.length ) grid.appendChild( line );
 	}
+}
+function showTab( k ) {
+	tab = k;
+	for ( const l of screenMenu.querySelectorAll( '[data-page]' ) ) l.hidden = l.dataset.page !== k;
+	for ( const t of TILES ) if ( t.page ) { const on = t.page === k; if ( on && ! t.mesh.visible ) t.since = menuAge; t.mesh.visible = on; }
+	screenMenu.scrollTop = 0;
 }
 function refreshTiles() {
 	for ( const t of TILES ) {
@@ -9122,7 +9580,8 @@ function refreshTiles() {
 		if ( t.button ) { t.button.setAttribute( 'aria-label', t.text ); t.button.disabled = !! t.off?.(); }
 	}
 }
-refreshTiles();
+let menuAge = 0;
+showTab( tab ); refreshTiles();
 
 // Die Quest-Liste: am Bildschirm eine Tafel über dem Menü, in VR eine Tafel an seiner Stelle
 const questPage = ( () => {
@@ -9313,7 +9772,7 @@ function beam( i, to, on = 1 ) { // kurzes Stück ab der Hand, das nur die Richt
 }
 
 const hover = [ null, null ], tileRay = new THREE.Raycaster();
-let menuAge = 0, pokeReady = true;
+let pokeReady = true;
 const _tp = new THREE.Vector3();
 function updateTiles3D( dt ) {
 	for ( const b of beams ) b.userData.dot.visible = false;
@@ -9322,7 +9781,7 @@ function updateTiles3D( dt ) {
 	const free = usingHands(), before = [ ...hover ];
 	hover.fill( null );
 	let touching = false;
-	const flat = tiles3D.parent ? tiles3D : questPage.group.parent ? questPage.group : null, active = flat ? flat.children.filter( m => m.userData.tile && ! m.userData.tile.off?.() ) : [ vrMenuMesh ];
+	const flat = tiles3D.parent ? tiles3D : questPage.group.parent ? questPage.group : null, active = flat ? flat.children.filter( m => m.visible && m.userData.tile && ! m.userData.tile.off?.() ) : [ vrMenuMesh ];
 	for ( let i = 0; i < 2; i ++ ) {
 		const c = renderer.xr.getController( i );
 		if ( ! c.visible ) continue;
@@ -9350,9 +9809,11 @@ function updateTiles3D( dt ) {
 	if ( ! touching ) pokeReady = true;
 	for ( let i = 0; i < 2; i ++ ) if ( hover[ i ] && hover[ i ] !== before[ i ] ) inputs[ i ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.15, 15 );
 	const k = 1 - Math.exp( - 14 * dt );
-	( flat === questPage.group ? questPage.tiles : TILES ).forEach( ( t, i ) => {
+	( flat === questPage.group ? questPage.tiles : TILES ).forEach( ( t, n ) => {
+		if ( ! t.mesh.visible ) return;
+		const i = t.nr ?? n, age = menuAge - ( t.since || 0 );
 		t.push += ( ( hover.includes( t ) ? 1 : 0 ) - t.push ) * k;
-		const born = THREE.MathUtils.smootherstep( menuAge, i * 0.022, i * 0.022 + 0.45 );
+		const born = THREE.MathUtils.smootherstep( age, i * 0.022, i * 0.022 + 0.45 );
 		t.mesh.position.copy( t.home ).addScaledVector( t.out, t.push * 0.045 - ( 1 - born ) * 0.25 );
 		t.mesh.position.y += Math.sin( menuAge * 0.9 + i * 0.8 ) * 0.0022;
 		t.mesh.scale.setScalar( 1 + t.push * 0.07 );
@@ -9364,7 +9825,7 @@ function updateTiles3D( dt ) {
 const vrMenuAnchor = new THREE.Group();
 function showVRPage( page ) {
 	vrMenuAnchor.remove( tiles3D, questPage.group ); vrMenu.remove( vrMenuMesh );
-	if ( page === questPage.group ) { vrMenuAnchor.add( page ); menuAge = 0; } else if ( page === tiles3D ) { vrMenuAnchor.add( tiles3D ); refreshTiles(); menuAge = 0; } else vrMenu.add( vrMenuMesh );
+	if ( page === questPage.group ) { vrMenuAnchor.add( page ); menuAge = 0; } else if ( page === tiles3D ) { vrMenuAnchor.add( tiles3D ); refreshTiles(); menuAge = 0; for ( const t of TILES ) t.since = 0; } else vrMenu.add( vrMenuMesh );
 }
 vrMenuMesh.scale.setScalar( 1.2 );
 vrMenuMesh.position.set( 0, - 0.02, - 1.05 );
@@ -9434,8 +9895,9 @@ function pollMenuButton( session ) {
 	for ( const src of session.inputSources ) {
 		const b = src.gamepad?.buttons;
 		if ( ! b ) continue;
+		const walks = gehen.opt && src.handedness === 'right' && b[ 4 ]?.pressed; // mit Gehknopf: A = losgehen und stehen bleiben, B, X und Y bleiben fürs Menü
 		const down = !! ( b[ 4 ]?.pressed || b[ 5 ]?.pressed );
-		if ( down && ! menuButtonWasDown.get( src ) ) setVRMenu( ! vrMenuOpen );
+		if ( down && ! menuButtonWasDown.get( src ) ) { if ( ! walks ) setVRMenu( ! vrMenuOpen ); else if ( vrMenuOpen ) setVRMenu( false ); else gehen.set( ! gehen.on ); }
 		menuButtonWasDown.set( src, down );
 	}
 }
@@ -10055,7 +10517,7 @@ function updateBee( now ) {
 let lastStepPhase = 0, wasOnGround = true, vrStepDist = 0, foot = 1, lastStepV = - 1;
 const lastRigPos = new THREE.Vector3();
 function footstep( vol, x, z ) {
-	const grass = place.now === 'gipfel' || Math.hypot( x, z ) < CLEARING + 1, name = onDock( x, z ) || onShelter( x, z ) ? 'steg' : waterDist( x, z ) < 0 ? 'plitsch' : grass ? 'wiese' : 'waldboden';
+	const grass = place.now === 'gipfel' || Math.hypot( x, z ) < CLEARING + 1, name = onDock( x, z ) || onShelter( x, z ) ? 'steg' : waterDist( x, z ) < 0 || place.now === 'lichtung' && pfuetzen.at( x, z ) ? 'plitsch' : grass ? 'wiese' : 'waldboden';
 	let v;
 	do v = Math.floor( Math.random() * VARIANTS[ name ] ); while ( v === lastStepV ); // nie zweimal derselbe
 	lastStepV = v; foot = - foot;
@@ -10189,7 +10651,7 @@ const tossVoice = spatial( new THREE.Vector3(), 2.6, 1.1 ), anyOf = n => sfx( n,
 const toss = ( pos, vol, wet ) => { tossVoice.pa.position.copy( pos ); tossVoice.setVolume( vol, wet ); return sound.on; };
 pastime.audio.plop = ( p, power ) => { if ( toss( p, sound.water * 0.75, 0.25 ) ) play( anyOf( 'platsch' ), tossVoice.input, { gain: 0.5 + 0.5 * power, rate: power > 0.8 ? rnd( 0.6, 0.75 ) : rnd( 0.95, 1.2 ) } ); };
 pastime.audio.skip = p => { if ( toss( p, sound.water * 0.75, 0.25 ) ) play( anyOf( 'plitsch' ), tossVoice.input, { gain: 0.4, rate: rnd( 1.5, 1.8 ) } ); };
-pastime.audio.land = ( p, kind, power ) => { if ( toss( p, sound.steps * 1.2, 0.1 ) ) play( anyOf( kind === 'wiese' || kind === 'stein' ? 'wiese' : 'steg' ), tossVoice.input, { gain: 0.3 + 0.6 * power, rate: kind === 'eis' ? rnd( 1.9, 2.4 ) : kind === 'holz' ? rnd( 1.1, 1.3 ) : rnd( 1.3, 1.6 ) } ); };
+pastime.audio.land = ( p, kind, power ) => { if ( toss( p, sound.steps * 1.2, 0.1 ) ) play( anyOf( kind === 'wiese' || kind === 'stein' || kind === 'schnee' ? 'wiese' : 'steg' ), tossVoice.input, { gain: 0.3 + 0.6 * power, rate: kind === 'schnee' ? rnd( 0.75, 0.95 ) : kind === 'eis' ? rnd( 1.9, 2.4 ) : kind === 'holz' ? rnd( 1.1, 1.3 ) : rnd( 1.3, 1.6 ) } ); };
 const touchVoice = spatial( new THREE.Vector3(), 0.6, 1.2 ), touching = ( p, v ) => { touchVoice.pa.position.copy( p ); touchVoice.setVolume( v, 0.06 ); return sound.on; };
 touch.audio.rub = ( p, power, reed ) => { if ( touching( p, sound.steps * 0.7 ) ) play( anyOf( 'streif' ), touchVoice.input, { gain: ( reed ? 0.55 : 0.65 ) * power, rate: reed ? rnd( 0.75, 0.95 ) : rnd( 1, 1.25 ) } ); };
 touch.audio.dip = ( p, power ) => { if ( touching( p, sound.water * 0.7 ) ) play( anyOf( 'plitsch' ), touchVoice.input, { gain: 0.12 + 0.4 * Math.min( 1, power ), rate: rnd( 0.95, 1.35 ) } ); };
@@ -10381,7 +10843,7 @@ function goPlace( to ) { // nur im Dunkeln aufrufen
 	if ( up ) { if ( pastime.breath.on ) pastime.breathe( false ); for ( const o of [ ...scene.children ] ) if ( ! everywhere.has( o ) && ! o.userData.everywhere ) parked.add( o ); }
 	else for ( const o of [ ...parked.children ] ) scene.add( o );
 	place.now = to; gipfel.group.visible = up;
-	camera.far = up ? 6000 : 600; camera.updateProjectionMatrix();
+	camera.far = up ? 6000 : 600; if ( inVR ) camera.near = up ? 0.05 : 0.03; camera.updateProjectionMatrix(); // oben reicht der Blick kilometerweit: mehr Genauigkeit in der Ferne, sonst flackert sie
 	updateSun(); eye.k = 0; sun.shadow.needsUpdate = true;
 	if ( ! up && place.stale ) { place.stale = false; natur?.capture(); }
 }
@@ -10408,7 +10870,7 @@ const werte = ( () => {
 	const canvas = Object.assign( document.createElement( 'canvas' ), { width: 1024, height: 48 } ), g = canvas.getContext( '2d' ), tex = new THREE.CanvasTexture( canvas );
 	tex.colorSpace = THREE.SRGBColorSpace;
 	const board = new THREE.Mesh( new THREE.PlaneGeometry( 0.72, 0.72 * 48 / 1024 ), new THREE.MeshBasicNodeMaterial( { map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false } ) );
-	board.position.set( 0, - 0.512, - 1.15 ); board.renderOrder = 950;
+	board.position.set( 0, - 0.435, - 1.15 ); board.renderOrder = 950;
 	tiles3D.add( board );
 
 	const stage = ( LOW ? 'Sparsam' : MID ? 'Mittel' : 'Hoch' ) + ( quality === 'Automatisch' ? ' (automatisch)' : '' );
@@ -10498,7 +10960,7 @@ function animateNow() {
 	fireflies.grow( dt );
 	shade.follow( U.eye.value ); waldpfad.update(); klang.update( dt ); U.nah.value = THREE.MathUtils.smoothstep( Math.hypot( U.eye.value.x, U.eye.value.z ), 30, 100 ); // Kopf, nicht player.pos: das ruht in der Brille
 	eye.update( dt, player.pos.x, player.pos.z );
-	rain.update( dt );
+	rain.update( dt ); pfuetzen.update( dt );
 	const down = place.now === 'lichtung'; // am Gipfel ruhen die Tiere und Dinge der Lichtung
 	if ( ! sleep.asleep && down ) frogs.update( dt );
 	if ( ! down ) { gipfel.update( dt ); steig.update( dt ); }
@@ -10520,7 +10982,7 @@ function animateNow() {
 		body.update( dt );
 		wild.update( dt );
 		pastime.update( dt );
-		ritual.update( dt );
+		ritual.update( dt ); spiel.update( dt );
 		if ( down ) { touch.update( dt ); tame.update( dt ); kit.update( U.eye.value ); }
 		heaven.update( dt );
 		air.update( dt );
@@ -10535,7 +10997,7 @@ function animateNow() {
 		body.update( dt );
 		wild.update( dt );
 		pastime.update( dt );
-		ritual.update( dt );
+		ritual.update( dt ); spiel.update( dt );
 		if ( down ) { touch.update( dt ); tame.update( dt ); kit.update( U.eye.value ); }
 		heaven.update( dt );
 		air.update( dt );
@@ -10643,7 +11105,7 @@ function setSeason( name ) {
 }
 natur?.capture();
 if ( query.has( 'gipfel' ) || place.first === 'gipfel' ) { goPlace( 'gipfel' ); if ( place.first ) applyPlayerCamera( 0 ); else standAt( gipfel.start, gipfel.yaw ); }
-window.__demo = { steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { gehknopf: gehen, spiel, pfuetzen, steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
