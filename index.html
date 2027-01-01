@@ -263,7 +263,7 @@ import {
 	positionLocal, normalLocal, tangentLocal, sqrt, floor, positionWorld, normalWorld, cameraPosition, mx_noise_float, mx_fractal_noise_float, mx_cell_noise_float,
 	atan, asin, cross, step, min, hash, instanceIndex, pass, mrt, output, velocity, renderOutput, texture, screenUV,
 	normalViewGeometry, positionGeometry, normalGeometry, transformNormalToView, varying, select, positionView, fog, reference,
-	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix, specularColor, specularColorBlended, specularF90, context, sign, uniformArray, modelViewProjection, BRDF_GGX, BRDF_Lambert, F_Schlick, diffuseContribution, roughness, positionViewDirection, normalView
+	cubeTexture, normalMap, normalWorldGeometry, cameraViewMatrix, specularColor, specularColorBlended, specularF90, frontFacing, context, sign, uniformArray, modelViewProjection, BRDF_GGX, BRDF_Lambert, F_Schlick, diffuseContribution, roughness, positionViewDirection, normalView
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
@@ -384,12 +384,12 @@ const WEG = ( () => {
 	const S = THREE.MathUtils.smoothstep;
 	const side = ( i, o ) => { const a = pts[ Math.min( i, pts.length - 2 ) ], b = pts[ Math.min( i, pts.length - 2 ) + 1 ], l = Math.hypot( b.x - a.x, b.z - a.z ); return [ a.x - ( b.z - a.z ) / l * o, a.z + ( b.x - a.x ) / l * o ]; }; // o = Meter rechts vom Weg, bergauf gesehen
 	// Plätze, die frei von Bäumen, Felsen und Farn bleiben: Wegweiser, Kugelbahn, Klangstationen ( x, z, Radius )
-	const signAt = [ at( 13.1, 3.9 ), at( 99.6, 3.1 ) ], RUN = [ 131, 96 ], SPIEL = [ 58, - 1.9 ], HOLZ = [ 168, - 1.7 ], HARFE = [ 292, 1.9 ], SPIRALE = [ 36, 2.5 ], MOBILE = [ 214, - 2.1 ], TOR = 262, keep = signAt.map( p => [ ...p, 3.4 ] ); keep.push( [ ...at( ...FELS ), 5 ] );
+	const signAt = [ at( 13.1, 3.9 ), at( 99.6, 3.1 ) ], RUN = [ 131, 96 ], SPIEL = [ 58, - 1.9 ], HOLZ = [ 168, - 1.7 ], HARFE = [ 292, 1.9 ], SPIRALE = [ 36, 2.5 ], MOBILE = [ 214, - 2.1 ], TOR = 262, keep = signAt.map( p => [ ...p, 3.4 ] ); keep.push( [ ...at( ...FELS ), 5 ] ); const HAUS = [ 96.4, - 7.6 ]; keep.push( [ ...at( ...HAUS ), 5.8 ] );
 	const BACH = 192; for ( let o = - 12; o <= 10; o += 2 ) keep.push( [ ...side( BACH, o ), o > - 8 && o < 0 ? 3.4 : 2 ] ); keep.push( [ ...side( BACH + 9, - 2.5 ), 2.6 ] ); // Wildbach mit Wasserfall, daneben die Rastbank
 	for ( let i = RUN[ 1 ] - 1; i <= RUN[ 0 ] + 2; i += 3 ) keep.push( [ ...side( i, - 1.8 ), 2.5 ] );
 	for ( const p of [ SPIEL, HOLZ, HARFE, SPIRALE, MOBILE, [ TOR, 0 ] ] ) keep.push( [ ...side( ...p ), 2.9 ] );
 	const taken = ( x, z, k = 1 ) => keep.some( p => Math.hypot( p[ 0 ] - x, p[ 1 ] - z ) < p[ 2 ] * k );
-	return { at, of, len, pts, top, dist, tex, side, taken, BACH, RUN, SPIEL, HOLZ, HARFE, SPIRALE, MOBILE, TOR, FELS, EINSTIEG, marks: [], signAt,
+	return { at, of, len, pts, top, dist, tex, side, taken, BACH, RUN, SPIEL, HOLZ, HARFE, SPIRALE, MOBILE, TOR, FELS, HAUS, EINSTIEG, marks: [], signAt,
 		open: ( x, z ) => { const [ a, c ] = of( x, z ); return Math.hypot( a - 104, c ) < 9.5 || a > 100 && Math.abs( c ) < 8 + 0.45 * ( a - 100 ); }, // Baumgrenze: freier Blick zum Berg
 		rise: ( x, z ) => { const a = - 0.719 * x + 0.695 * z; if ( a < 24 ) return 0; const c = Math.abs( 0.695 * x + 0.719 * z ); return c > 56 ? 0 : 14 * S( a, 24, 102 ) * ( 1 - S( a, 110, 152 ) ) * ( 1 - S( c, 24, 56 ) ); },
 		blob: ( x, z, r, k ) => stamp( x, z, r, ( i, d ) => { dark[ i ] *= 1 - k * ( 1 - ( d / r ) ** 2 ) ** 2; } ),
@@ -457,6 +457,18 @@ const pfuetzeHier = ( x, z ) => { let k = 9; for ( const q of PFUETZEN ) k = Mat
 	for ( let u = - 1.2; u <= 1.3; u += 0.25 ) for ( let v = - 1.75; v <= 1.8; v += 0.35 ) top = Math.max( top, terrainHeight( ...shelterPoint( v, u ) ) );
 	SHELTER.y = top + 0.09; SHELTER.seat = SHELTER.y + 0.52;
 }
+// Berghütte an der Baumgrenze: fx, fz = Blickrichtung der Terrasse (zur Felswand). Maße ab Mitte: hw = halbe Breite, back bis front = Stube, bis deck = Terrasse
+const ALM = ( () => {
+	const [ x, z ] = WEG.at( ...WEG.HAUS ), [ fx, fz ] = WEG.at( 0.934, 0.357 ), A = { x, z, fx, fz, hw: 2.6, back: - 2.05, front: 1.75, deck: 3.6, ridge: 3.35, slope: 0.52, eave: 3.15, roof0: - 2.5, roof1: 3.25 };
+	A.point = ( v, u ) => [ x + fx * u + fz * v, z + fz * u - fx * v ]; // v = nach links, u = nach vorn
+	A.on = ( px, pz, pad = 0 ) => { const dx = px - x, dz = pz - z, u = dx * fx + dz * fz; return u > A.back - pad && u < A.deck + pad && Math.abs( dx * fz - dz * fx ) < A.hw + 0.15 + pad; };
+	let top = - 9; for ( let u = A.back; u <= A.deck + 0.01; u += 0.35 ) for ( let v = - A.hw; v <= A.hw + 0.01; v += 0.4 ) top = Math.max( top, terrainHeight( ...A.point( v, u ) ) );
+	A.y = top + 0.1;
+	// Dachflächen, unter denen es trocken bleibt: Mitte, Richtung des Gefälles, Höhe von Traufe und First, halbe Ausdehnung
+	const m = ( A.roof0 + A.roof1 ) / 2; A.dach = { at: A.point( 0, m ), dir: [ fz, - fx ], y: [ A.y + A.ridge - A.slope * A.eave, A.y + A.ridge + 0.1 ], size: [ A.eave, ( A.roof1 - A.roof0 ) / 2 ] };
+	return A;
+} )();
+SHELTER.dach = { at: [ SHELTER.x, SHELTER.z ], dir: [ SHELTER.fx, SHELTER.fz ], y: [ SHELTER.y + SHELTER.eaveY, SHELTER.y + SHELTER.ridgeY ], size: [ SHELTER.eaveZ, SHELTER.roofX ] };
 const place = { now: 'lichtung', stale: false }; // Ort, an dem man gerade ist: 'lichtung' oder 'gipfel' (gewechselt wird mit goPlace)
 // Freiwillige Quests: Anregungen, was man hier alles tun kann. Sie haken sich von selbst ab, sobald man es tut; nichts drängt, nichts geht verloren.
 //   quests.hit( Schlüssel, Kennung ) zählt; was man nur sieht oder abwartet, prüft watchQuests. n = so viele verschiedene braucht es
@@ -486,6 +498,9 @@ const quests = ( () => {
 		[ 'weg', 'fall', 'Dem Wasserfall lauschen', 'Auf der Bank neben der Brücke sitzen' ],
 		[ 'weg', 'grenze', 'Zu Fuß bis zur Baumgrenze', 'Immer dem Pfad nach, bis der Wald aufhört' ],
 		[ 'weg', 'rast', 'An der Baumgrenze rasten', 'Auf der Bank sitzen und zur Felswand schauen' ],
+		[ 'weg', 'einkehr', 'In der Berghütte einkehren', 'Sie steht an der Baumgrenze; drinnen auf die Bank setzen' ],
+		[ 'weg', 'kakao', 'Eine heiße Schokolade trinken', 'Kanne und Tasse stehen in der Berghütte auf dem Tisch' ],
+		[ 'weg', 'brezel', 'Eine Brezel essen', 'In der Schale auf dem Hüttentisch' ],
 		[ 'gipfel', 'seil', 'Mit der Seilrutsche zurück zur Lichtung schweben', 'Das Holzgestell links neben der Bank' ],
 		[ 'weg', 'aufstieg', 'Über den Klettersteig auf den Gipfel', 'Er beginnt am Felsen hinter der Baumgrenze' ],
 		[ 'gipfel', 'oben', 'Auf den Gipfel kommen', 'Über Waldpfad und Klettersteig oder im Menü auf „Zum Gipfel“' ],
@@ -528,7 +543,7 @@ const quests = ( () => {
 		reset() { st.seen = {}; save(); api.changed?.(); } };
 	return api;
 } )();
-const walkHeight = ( x, z ) => place.now === 'gipfel' ? gipfel.high( x, z ) : onDock( x, z ) ? DOCK.y : onShelter( x, z ) ? SHELTER.y : x < - 20 && aufBruecke( x, z ) ? WILD.deck( WILD.of( x, z )[ 1 ] ) : terrainHeight( x, z ); // begehbare Höhe: Steg und Hüttenboden zählen mit
+const walkHeight = ( x, z ) => place.now === 'gipfel' ? gipfel.high( x, z ) : onDock( x, z ) ? DOCK.y : onShelter( x, z ) ? SHELTER.y : x < - 20 && ALM.on( x, z ) ? ALM.y : x < - 20 && aufBruecke( x, z ) ? WILD.deck( WILD.of( x, z )[ 1 ] ) : terrainHeight( x, z ); // begehbare Höhe: Steg und Hüttenboden zählen mit
 
 // ---------------------------------------------------------------------------
 // Renderer, Szene, Kamera
@@ -634,7 +649,7 @@ const U = {
 	translucency: uniform( 0.35 ),
 	fireflyGlow: uniform( 6.0 ),
 	fireflyShare: uniform( 0 ), // Anteil der Glühwürmchen, die schon unterwegs sind
-	puddle: uniform( 0 ), rain: uniform( 0 ), wet: uniform( 0 ), drip: uniform( 0 ), rainT: uniform( 0 ) // Regen 0–1, Nässe, Nachtropfen, eigene Uhr
+	puddle: uniform( 0 ), rain: uniform( 0 ), wet: uniform( 0 ), drip: uniform( 0 ), rainT: uniform( 0 ), dach: { now: SHELTER.dach, at: uniform( new THREE.Vector2( ...SHELTER.dach.at ) ), dir: uniform( new THREE.Vector2( ...SHELTER.dach.dir ) ), y: uniform( new THREE.Vector2( ...SHELTER.dach.y ) ), size: uniform( new THREE.Vector2( ...SHELTER.dach.size ) ) } /* Dach, unter dem es trocken bleibt */ // Regen 0–1, Nässe, Nachtropfen, eigene Uhr
 };
 // Farbstimmung je Tageszeit: eigener Farbton für dunkle und helle Stellen, dazu die Sättigung. Nur Malnehmen, damit Schwarz schwarz bleibt
 U.toneLow = uniform( new THREE.Color( 1, 1, 1 ) ); U.toneHigh = uniform( new THREE.Color( 1, 1, 1 ) ); U.toneSat = uniform( 1 );
@@ -767,6 +782,7 @@ const natur = ! plainNature ? await ( async () => {
 } )().catch( e => { console.warn( 'Fotografierte Natur nicht geladen, einfache Fassung:', e ); return null; } ) : null;
 const lum = c => dot( c, vec3( 0.3, 0.59, 0.11 ) );
 
+const ganzHinten = ( k = 1 ) => Fn( () => { const p = modelViewProjection.toVar(); p.z.assign( p.w.mul( k ) ); return p; } )(); // Tiefe „unendlich“: auch der fernste Berg steht davor
 const sky = new SkyMesh();
 sky.scale.setScalar( 4000 );
 sky.turbidity.value = 4;
@@ -785,6 +801,7 @@ const himmel = ( () => {
 	const RT = [ 0, 1 ].map( () => new THREE.CubeRenderTarget( N, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, depthBuffer: false } ) ), cams = RT.map( rt => { const c = new THREE.CubeCamera( 0.1, 100, rt ); c.coordinateSystem = renderer.coordinateSystem; c.updateCoordinateSystem(); c.updateMatrixWorld( true ); return c; } );
 	const WERTE = [ 'turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG', 'sunPosition', 'cloudCoverage' ], last = new THREE.Vector3( 0, - 2, 0 );
 	const uhr = () => Math.max( 0.001, renderer._nodes.nodeFrame.time ), ZUG = quelle.cloudSpeed.value;
+	quelle.userData.immerNeu = true; // sonst bekäme nur jede dritte, vierte Seite neue Werte, und die Wolken brächen an den Würfelkanten ab
 	let side = 6, back = 1, wait = 0, fade = 0, zeit = 0;
 	const merke = () => { zeit = uhr(); for ( const w of WERTE ) { const v = sky[ w ].value; if ( v.isVector3 ) quelle[ w ].value.copy( v ); else quelle[ w ].value = v; } last.copy( sky.sunPosition.value ); };
 	const male = ( b, i ) => {
@@ -793,6 +810,7 @@ const himmel = ( () => {
 		try { renderer.setRenderTarget( RT[ b ], i ); renderer.render( szene, cams[ b ].children[ i ] ); } finally { renderer.setRenderTarget( rt, face ); renderer.xr.enabled = xr; }
 	};
 	return {
+		RT, k,
 		at: d => mix( cubeTexture( RT[ 0 ].texture, d ).rgb, cubeTexture( RT[ 1 ].texture, d ).rgb, k ),
 		neu() { merke(); for ( let i = 0; i < 6; i ++ ) male( 1 - back, i ); k.value = 1 - back; side = 6; fade = 0; wait = 0; },
 		update( dt ) {
@@ -806,7 +824,7 @@ const himmel = ( () => {
 } )();
 {
 	const m = new THREE.NodeMaterial(); m.side = THREE.BackSide; m.depthWrite = false; m.fog = false;
-	m.vertexNode = Fn( () => { const p = modelViewProjection.toVar(); p.z.assign( p.w ); return p; } )(); // hinter allem anderen
+	m.vertexNode = ganzHinten(); // hinter allem anderen
 	m.colorNode = vec4( himmel.at( normalize( positionWorld.sub( cameraPosition ) ) ), 1 );
 	sky.material = m;
 }
@@ -927,7 +945,7 @@ const stars = ( () => {
 	const galaxy = texture( milkyTex, vec2( gl, gb.clamp( 0.004, 0.996 ) ) ).rgb.mul( horizon );
 	const starC = mix( vec3( 1.0, 0.86, 0.7 ), vec3( 0.75, 0.86, 1.0 ), h2 ).mul( star ).mul( twinkle ).mul( horizon ).mul( 2.2 );
 	mat.colorNode = night.add( galaxy.mul( galaxy.mul( 0.6 ).add( 0.4 ) ).mul( vec3( 0.075, 0.08, 0.115 ) ) ).add( starC );
-	mat.opacityNode = U.night;
+	mat.opacityNode = U.night; mat.vertexNode = ganzHinten();
 	const mesh = new THREE.Mesh( new THREE.SphereGeometry( 450, 32, 16 ), mat );
 	mesh.frustumCulled = false;
 	mesh.renderOrder = - 1;
@@ -938,12 +956,14 @@ const stars = ( () => {
 // --- Mond: leuchtende Kugel gegenüber der Sonne (Bloom gibt den Hof)
 const moon = new THREE.Mesh( new THREE.SphereGeometry( 7, 24, 12 ), new THREE.MeshBasicNodeMaterial( { fog: false } ) );
 moon.material.colorNode = vec3( 1.0, 0.96, 0.86 ).mul( U.night.mul( 2.2 ) );
+moon.material.vertexNode = ganzHinten( 0.9999995 ); // knapp vor dem Himmel
 scene.add( moon );
 
 // --- Sonne: eigene Scheibe mit maßvoller Helligkeit (die des Himmels-Shaders überstrahlt per Bloom alles)
 sky.showSunDisc.value = 0;
 const sunDisc = new THREE.Mesh( new THREE.SphereGeometry( 8, 24, 12 ), new THREE.MeshBasicNodeMaterial( { fog: false } ) );
 sunDisc.material.colorNode = U.sunColor.mul( vec3( 1.0, 0.92, 0.75 ) ).mul( 40 );
+sunDisc.material.vertexNode = ganzHinten( 0.9999995 );
 scene.add( sunDisc );
 
 // --- Regenwolken: graue Kuppel vor Himmel, Sonne, Mond und Sternen
@@ -2909,7 +2929,13 @@ const gipfel = ( () => {
 		const edge = fine.b.add( soil ).sub( 1 ).mul( 0.45 ).add( t.b.sub( 0.5 ).mul( 0.5 ) ), meadow = smoothstep( 0.22, 0.5, W.x.add( edge ) ), worn = smoothstep( 0.3, 0.7, W.z.add( edge ) ), snow = smoothstep( 0.4, 0.55, W.y.add( edge.mul( 0.5 ) ) );
 		c = mix( c, turf, meadow ); c = mix( c, mix( turf, turf.mul( vec3( 1.9, 1.15, 0.7 ) ), U.autumn ), meadow ); c = mix( c, gravel, worn );
 		c = mix( c, texture( colTex, wuv ).rgb.mul( fine.b.mul( 0.5 ).add( 0.75 ) ), smoothstep( vOf( 20 ), vOf( 40 ), wuv.y ) ); // wuv.y = Entfernung vom Gipfel; 0 = immer der nahe Fels
+		{ // am Rand dieselbe Farbe wie das ferne Gelände, in das er übergeht: moosiger Waldboden statt blassem Fels
+			const fern = smoothstep( vOf( 24 ), vOf( 38 ), wuv.y ), green = smoothstep( 0.1, 0.3, lum( texture( colTex, wuv ).rgb ) ).oneMinus();
+			c = mix( c, mix( vec3( 0.088, 0.064, 0.036 ), vec3( 0.066, 0.092, 0.024 ), smoothstep( - 0.25, 0.3, big ) ).mul( soil.mul( 0.9 ).add( 0.35 ) ), fern.mul( green ).mul( 0.85 ) );
+			c = c.mul( mix( float( 1 ), smoothstep( 0.25, 0.95, texture( norTex, wuv ).g ).mul( 0.8 ).add( 0.2 ), fern ) ); // vorab gerechneter Schluchtschatten
+		}
 		nearMat.roughnessNode = mix( float( 0.97 ), float( 0.8 ), t.b );
+		nearMat.fog = false; nearMat.outputNode = vec4( air( output.rgb, false ), 1 ); // dieselbe Luft wie in der Ferne, nicht der Nebel der Lichtung
 		nearMat.colorNode = c; wetted( nearMat, 0.4, 0.4 );
 		const white = max( snow, smoothstep( 0.42, 0.72, N.y.add( t.b.mul( 0.25 ) ) ).mul( U.winter ) );
 		nearMat.colorNode = mix( nearMat.colorNode, SNOW.mul( 1.12 ).mul( big.mul( 0.08 ).add( fine.b.mul( 0.06 ) ).add( 0.95 ) ), white );
@@ -2941,7 +2967,7 @@ const gipfel = ( () => {
 		for ( let j = 0; j < rows.length - 1; j ++ ) for ( let i = 0; i < W - 1; i ++ ) { const k = j * W + i; I.push( k, k + W, k + 1, k + 1, k + W, k + W + 1 ); }
 		const [ p, nx, nz ] = rows.at( - 1 ), base = P.length / 3, FAN = LITE ? 14 : 24; // halber Kreis um das Ende
 		for ( let a = 0; a <= FAN; a ++ ) for ( const o of O ) { const w = a / FAN * Math.PI, x = nx * Math.cos( w ) - nz * Math.sin( w ), z = nz * Math.cos( w ) + nx * Math.sin( w ); put( p.x + x * o, p.z + z * o ); }
-		for ( let a = 0; a < FAN; a ++ ) for ( let i = 0; i < O.length - 1; i ++ ) { const k = base + a * O.length + i; I.push( k, k + 1, k + O.length, k + 1, k + O.length + 1, k + O.length ); }
+		for ( let a = 0; a < FAN; a ++ ) for ( let i = 0; i < O.length - 1; i ++ ) { const k = base + a * O.length + i; I.push( k, k + O.length, k + 1, k + 1, k + O.length, k + O.length + 1 ); }
 		const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); g.setAttribute( 'normal', new THREE.Float32BufferAttribute( Ns, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( T, 2 ) ); g.setAttribute( 'aW', new THREE.Float32BufferAttribute( A, 3 ) ); g.setIndex( I );
 		const m = new THREE.Mesh( g, nearMat ); m.receiveShadow = true; m.renderOrder = 4.9; group.add( m ); grat.mesh = m;
 	}
@@ -3249,7 +3275,7 @@ const waldpfad = ( () => {
 	const post = ( list, group = scene ) => { const m = new THREE.Mesh( mergeGeometries( list ), grauholz ); m.castShadow = m.receiveShadow = true; group.add( m ); return m; };
 
 	// --- Wegweiser: Pfosten und Bretter mit Spitze; die Schrift ist dunkel eingebrannt
-	const words = [ [ 'Gipfel', '10 Min' ], [ 'Baumgrenze', '3 Min' ], [ 'Gipfel', '7 Min' ], [ 'Lichtung', '3 Min' ], [ 'Baumgrenze', '5 Min' ], [ 'Klettersteig', '5 Min' ], [ 'Gratweg', '1 Min' ] ], RH = 144;
+	const words = [ [ 'Gipfel', '10 Min' ], [ 'Baumgrenze', '3 Min' ], [ 'Gipfel', '7 Min' ], [ 'Lichtung', '3 Min' ], [ 'Baumgrenze', '5 Min' ], [ 'Klettersteig', '5 Min' ], [ 'Gratweg', '1 Min' ], [ 'Berghütte', 'Einkehr' ] ], RH = 144;
 	const c = Object.assign( document.createElement( 'canvas' ), { width: 1024, height: RH * words.length } ), g2 = c.getContext( '2d' ), tex = new THREE.CanvasTexture( c );
 	tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
 	words.forEach( ( [ a, b ], i ) => {
@@ -3281,8 +3307,8 @@ const waldpfad = ( () => {
 	}
 	const ground = ( x, z ) => terrainHeight( x, z ), block = ( x, z, r ) => obstacles.push( { ax: x, az: z, bx: x, bz: z, r } );
 	const [ [ sx, sz ], [ tx, tz ] ] = WEG.signAt;
-	const fore = WEG.at( 0.62, - 0.78 ), fore2 = WEG.at( 0.75, - 0.66 ), up = WEG.at( 0.9, 0.44 ), down = WEG.at( - 0.55, 0.835 );
-	const first = sign( sx, sz, ground( sx, sz ), [ [ 0, ...fore ], [ 1, ...fore2 ] ], scene ), second = sign( tx, tz, ground( tx, tz ), [ [ 2, ...up ], [ 3, ...down ] ], scene );
+	const fore = WEG.at( 0.62, - 0.78 ), fore2 = WEG.at( 0.75, - 0.66 ), up = WEG.at( 0.9, 0.44 ), down = WEG.at( - 0.55, 0.835 ), haus = ( ( [ x, z ] ) => { const l = Math.hypot( x - tx, z - tz ); return [ ( x - tx ) / l, ( z - tz ) / l ]; } )( ALM.point( - 1.2, ALM.deck ) );
+	const first = sign( sx, sz, ground( sx, sz ), [ [ 0, ...fore ], [ 1, ...fore2 ] ], scene ), second = sign( tx, tz, ground( tx, tz ), [ [ 2, ...up ], [ 7, ...haus ], [ 3, ...down ] ], scene );
 	block( sx, sz, 0.45 ); block( tx, tz, 0.45 );
 	const P = gipfel.Q, gx = gipfel.C.x + gipfel.F.x * - 0.4 + P.x * 4.3, gz = gipfel.C.z + gipfel.F.z * - 0.4 + P.z * 4.3, third = sign( gx, gz, gipfel.high( gx, gz ), [ [ 4, 0.45 * gipfel.F.x + 0.89 * P.x, 0.45 * gipfel.F.z + 0.89 * P.z ] ], gipfel.group ); // oben, neben dem Kreuz
 	gipfel.blocks.push( [ gx, gz, 0.45 ] );
@@ -3328,7 +3354,7 @@ const waldpfad = ( () => {
 		for ( let i = 0; i < n; i ++, w *= 0.8 ) { const top = y - ( i ? 0.022 : 0.06 ); y = rock( x + q( - 0.03, 0.03 ), z + q( - 0.03, 0.03 ), w, 0, 0.15, () => top, 0.62 ); }
 	}
 	for ( let i = 0; i < ( LOW ? 12 : 22 ); i ++ ) { const f = q( 0.1, 0.9 ), side = q0() < 0.5 ? - 1 : 1, w = q( 0.35, 1.5 ), [ x, z ] = beside( f, side * ( 1.15 + w * 0.6 + q( 0, 2.5 ) ) ); if ( WEG.dist( x, z ) < 0.8 + w * 0.5 || WEG.taken( x, z, 0.75 ) || treeSpots.some( t => Math.hypot( t.x - x, t.z - z ) < 0.4 + w * 0.5 ) ) continue; rock( x, z, w, 0.22, 1 ); if ( w > 0.6 ) block( x, z, w * 0.5 + 0.25 ); }
-	for ( const [ a, c, w ] of [ [ 111.5, - 5.4, 2.9 ], [ 97.5, - 5.6, 1.6 ], [ 105.6, 8.4, 1.5 ], [ 113.5, 0.6, 1.3 ], [ 106.6, - 6.8, 1 ], [ 101, 8.2, 0.9 ], [ 109, - 2.2, 0.45 ] ] ) { const [ x, z ] = WEG.at( a, c ); rock( x, z, w, 0.2, 0.35 ); if ( w > 0.8 ) block( x, z, w * 0.5 + 0.3 ); }
+	for ( const [ a, c, w ] of [ [ 111.5, - 5.4, 2.9 ], [ 92.5, 0.6, 1.6 ], [ 105.6, 8.4, 1.5 ], [ 113.5, 0.6, 1.3 ], [ 106.6, - 6.8, 1 ], [ 101, 8.2, 0.9 ], [ 109, - 2.2, 0.45 ] ] ) { const [ x, z ] = WEG.at( a, c ); rock( x, z, w, 0.2, 0.35 ); if ( w > 0.8 ) block( x, z, w * 0.5 + 0.3 ); }
 	if ( natur ) for ( const [ f, o ] of [ [ 0.27, 3.1 ], [ 0.68, - 3 ] ] ) { const [ x, z ] = beside( f, o ); if ( treeSpots.every( t => Math.hypot( t.x - x, t.z - z ) > 1 ) ) { stones.push( natur.scan( 'tree_stump_01', x, z, 1.5, 0.34, f * 9, 0.6 ) ); block( x, z, 0.6 ); } }
 
 	// --- Bewuchs in Abschnitten: Farne im Wald, Gras am Wegrand und oben
@@ -3790,7 +3816,7 @@ const steig = ( () => {
 		const g = new THREE.BufferGeometry(), R = 5, n = ( ROPE + 1 ) * R, pos = new THREE.BufferAttribute( new Float32Array( n * 3 ), 3 ), nor = new THREE.BufferAttribute( new Float32Array( n * 3 ), 3 ), I = []; pos.usage = nor.usage = THREE.DynamicDrawUsage;
 		for ( let a = 0; a < ROPE; a ++ ) for ( let b = 0; b < R; b ++ ) { const c = a * R + b, d = a * R + ( b + 1 ) % R; I.push( c, d, c + R, d, d + R, c + R ); } g.setAttribute( 'position', pos ); g.setAttribute( 'normal', nor ); g.setIndex( I ); paint( g, col[ 0 ] * 0.9, col[ 1 ] * 0.9, col[ 2 ] * 0.9, 0 );
 		const sling = new THREE.Mesh( g, stoff ); sling.frustumCulled = false; sling.castShadow = true; group.add( sling );
-		return { m, sling, pos, nor, seg: 0, at: V3( 0, 0, 0 ), from: V3( 0, 0, 0 ), t: 1, hand: - 1, R };
+		return { m, sling, pos, nor, seg: 0, at: V3( 0, 0, 0 ), from: V3( 0, 0, 0 ), free: V3( 0, 0, 0 ), arc: 1, t: 1, hand: - 1, R };
 	} );
 	{ const m = new THREE.Mesh( mergeGeometries( parts.map( g => { const o = g.index ? g.toNonIndexed() : g; for ( const k of Object.keys( o.attributes ) ) if ( ! [ 'position', 'normal', 'aC', 'aS' ].includes( k ) ) o.deleteAttribute( k ); return o; } ) ), stoff ); m.castShadow = ! LITE; m.receiveShadow = true; group.add( m ); }
 
@@ -3823,7 +3849,7 @@ const steig = ( () => {
 	const pending = () => { if ( api.mode === 'seil' ) return - 1; const [ lo, hi ] = range(); if ( api.dir > 0 && api.s > hi - 0.06 && hi < END ) return clips[ 0 ].seg <= clips[ 1 ].seg ? 0 : 1; if ( api.dir < 0 && api.s < lo + 0.06 && lo > 0 ) return clips[ 0 ].seg >= clips[ 1 ].seg ? 0 : 1; return - 1; };
 	function hook( i = pending() ) { // umhängen: aufschnappen, hinüber, zuschnappen
 		if ( i < 0 || ! api.on ) return false;
-		const c = clips[ i ]; c.from.copy( c.at ); c.seg += api.dir; c.t = 0; c.hand = - 1; audio.ding( 'haken', 0, c.at, 0.3 ); setTimeout( () => { if ( api.on ) audio.ding( 'haken', 1, c.at, 0.42 ); }, 380 ); return true;
+		const c = clips[ i ]; c.from.copy( c.at ); c.seg += api.dir; c.t = 0; c.arc = 1; c.hand = - 1; audio.ding( 'haken', 0, c.at, 0.3 ); setTimeout( () => { if ( api.on ) audio.ding( 'haken', 1, c.at, 0.42 ); }, 380 ); return true;
 	}
 	function place2() { P( api.s, api.here ); api.eye.copy( api.here ).setY( api.here.y + EYE ); }
 	function begin( fromTop ) {
@@ -3860,44 +3886,61 @@ const steig = ( () => {
 	// VR: Hand schließt sich an der Wand = Griff; der Körper bewegt sich entgegengesetzt zur Hand, aber immer entlang der Route
 	const palm = ( h, out ) => out.copy( h.bones[ 'middle-finger-phalanx-proximal' ].position ), world = V3( 0, 0, 0 ), before = V3( 0, 0, 0 );
 	const near = p => { const x = p.x - C.x, z = p.z - C.z, v = x * Q.x + z * Q.z, y = Math.min( p.y - C.y, Y1 ); return x * F.x + z * F.z - wall( v, y ) < 0.9; }; // großzügig: die Hand muss nur vor der Brust zugreifen
+	const PINCH = [ 'thumb-tip', 'index-finger-tip' ], tipOf = ( h, out ) => out.addVectors( h.bones[ PINCH[ 0 ] ].position, h.bones[ PINCH[ 1 ] ].position ).multiplyScalar( 0.5 ).applyMatrix4( rig.matrixWorld );
+	// Darf dieser Karabiner gerade vor ( d = 1 ) oder zurück ( d = –1 )? Nur an einer Halterung in Reichweite, und der andere bleibt immer am Seil
+	const may = ( k, d ) => { const a = clips[ k ].seg, b = clips[ 1 - k ].seg; return d > 0 ? a <= b && a < N - 1 && Math.abs( anchors[ a + 1 ] - api.s ) < 1.1 : a >= b && a > 0 && Math.abs( anchors[ a ] - api.s ) < 1.1; };
+	const spotAt = V3( 0, 0, 0 );
+	function ropeNear( k, p ) { // nächste Stelle am Seil jenseits der Halterung: { Richtung, Abstand }, Ort in spotAt
+		let best = 9, dir = 0; for ( const d of [ 1, - 1 ] ) { if ( ! may( k, d ) ) continue; const a = anchors[ clips[ k ].seg + ( d > 0 ? 1 : 0 ) ]; for ( let o = 0.06; o < 1; o += 0.06 ) { const l = cable( a + d * o, _c ).distanceTo( p ); if ( l < best ) { best = l; dir = d; spotAt.copy( _c ); } } }
+		return { best, dir };
+	}
 	function grab( i ) { // true = die Hand hat etwas zu fassen
 		const h = inputs[ i ] && hands[ inputs[ i ].handedness ], g = grips[ i ]; if ( ! api.on || api.mode === 'seil' || ! h?.seen || g.on || g.clip >= 0 ) return g.on || g.clip >= 0;
-		palm( h, g.last ); world.copy( g.last ).applyMatrix4( rig.matrixWorld );
-		const k = pending();
-		if ( k >= 0 && clips[ k ].hand < 0 && clips[ k ].t >= 1 ) {
-			if ( clips[ k ].at.distanceTo( world ) < 0.2 ) { g.clip = k; g.shut = true; clips[ k ].hand = i; audio.ding( 'haken', 0, world, 0.3 ); touch.buzz?.( i, 0.4, 30 ); return true; }
-			if ( pointer( i, _a, _b ) && _c.copy( pins[ pin() ] ).sub( _a ).cross( _b ).length() < 0.22 && world.distanceTo( pins[ pin() ] ) > 0.3 ) { hook( k ); return true; }
+		palm( h, g.last ); world.copy( g.last ).applyMatrix4( rig.matrixWorld ); tipOf( h, _a );
+		let k = - 1, l = 0.19; clips.forEach( ( c, n ) => { if ( c.hand >= 0 || ! may( n, 1 ) && ! may( n, - 1 ) ) return; const mid = _b.copy( c.at ).setY( c.at.y - 0.05 ), e = Math.min( mid.distanceTo( _a ), mid.distanceTo( world ) + 0.03 ); if ( e < l ) { l = e; k = n; } } );
+		if ( k >= 0 ) {
+			if ( clips[ 1 - k ].hand >= 0 || clips[ 1 - k ].t < 1 ) { touch.buzz?.( i, 0.15, 60 ); return true; } // einer bleibt immer am Seil
+			const c = clips[ k ]; g.clip = k; g.shut = true; g.lost = 0; c.hand = i; c.near = false; audio.ding( 'haken', 0, world, 0.3 ); touch.buzz?.( i, 0.4, 30 ); return true;
 		}
 		if ( ! near( world ) ) return false;
-		g.on = g.shut = true; touch.buzz?.( i, 0.35, 25 ); audio.ding( 'haken', 2, world, 0.12 ); return true;
+		g.on = g.shut = true; g.lost = 0; lead = i; touch.buzz?.( i, 0.35, 25 ); audio.ding( 'haken', 2, world, 0.12 ); return true;
 	}
+	let lead = - 1; // die zuletzt zugreifende Hand zieht, die andere hält nur
 	const pin = () => { let b = 0, e = 1e9; anchors.forEach( ( a, i ) => { if ( Math.abs( a - api.s ) < e ) { e = Math.abs( a - api.s ); b = i; } } ); return b; };
 	function drop( i ) {
 		const g = grips[ i ]; g.on = false; if ( g.clip < 0 ) return;
-		const c = clips[ g.clip ], k = g.clip; g.clip = - 1; c.hand = - 1; T( anchors[ pin() ], _a );
-		if ( _d.copy( c.at ).sub( pins[ pin() ] ).dot( _a ) * api.dir > - 0.02 && k === pending() ) { hook( k ); } else { c.from.copy( c.at ); c.t = 0; } // daneben: rutscht zurück ans alte Seilstück
+		const c = clips[ g.clip ], k = g.clip, r = ropeNear( k, c.free ); g.clip = - 1; c.hand = - 1; c.from.copy( c.at ); c.t = 0;
+		if ( r.dir && r.best < 0.17 ) { c.seg += r.dir; c.arc = 0; audio.ding( 'haken', 1, c.at, 0.42 ); touch.buzz?.( i, 0.6, 35 ); }
+		else c.arc = 1; // nicht am Seil: rutscht zurück an die alte Stelle
 	}
 	function vr( move, dt ) {
 		if ( api.mode === 'seil' ) { if ( glide.on ) return; before.copy( api.here ); zip.go( - dead( move[ 1 ] ), dt ); rig.position.add( _a.subVectors( api.here, before ) ); rig.updateMatrixWorld(); return; }
 		if ( transition.t >= 0 ) return;
 		let pull = 0, n = 0;
 		for ( let i = 0; i < 2; i ++ ) {
-			const src = inputs[ i ], h = src && hands[ src.handedness ], g = grips[ i ]; if ( ! h?.seen ) { drop( i ); g.shut = false; continue; }
-			const b = src.gamepad?.buttons, shut = src.hand ? ( g.shut ? h.pinch < 0.038 || h.fist < 1.5 : h.pinch < 0.02 || h.fist < 1.28 ) : Math.max( b?.[ 0 ]?.value || 0, b?.[ 1 ]?.value || 0 ) > ( g.shut ? 0.3 : 0.55 );
-			if ( shut && ! g.shut && ! knobs[ i ].on ) grab( i ); if ( ! shut && g.shut ) drop( i ); g.shut = shut;
-			if ( g.on ) { T( api.s, _d ); _d.y = Math.max( _d.y, 0.55 ); palm( h, _a ); _b.subVectors( _a, g.last ).applyQuaternion( rig.quaternion ); g.last.copy( _a ); pull -= _b.dot( _d ); n ++; } // erst T: es benutzt _b und _c selbst; auch in den Querungen zieht man sich nach unten weiter
-			if ( g.clip >= 0 ) { palm( h, _a ); clips[ g.clip ].at.copy( _a ).applyMatrix4( rig.matrixWorld ); }
+			const src = inputs[ i ], h = src && hands[ src.handedness ], g = grips[ i ]; if ( ! h?.seen ) { g.lost = ( g.lost ?? 0 ) + dt; if ( g.lost > 0.7 ) { drop( i ); g.shut = false; } continue; } // kurz verdeckt ist nicht losgelassen
+			const b = src.gamepad?.buttons, tight = src.hand ? ( g.shut ? h.pinch < 0.045 || h.fist < 1.62 : h.pinch < 0.026 || h.fist < 1.4 ) : Math.max( b?.[ 0 ]?.value || 0, b?.[ 1 ]?.value || 0 ) > ( g.shut ? 0.3 : 0.55 );
+			if ( g.lost ) { palm( h, g.last ); g.lost = 0; } // wieder da: ohne Ruck weiter
+			g.open = tight ? 0 : ( g.open ?? 0 ) + dt; const shut = tight || g.shut && !! src.hand && g.open < 0.12; // ein einzelnes wackliges Bild öffnet den Griff nicht
+			g.age = shut ? ( g.age ?? 0 ) + dt : 0;
+			if ( shut && ! g.on && g.clip < 0 && g.age < 0.45 && ! knobs[ i ].on ) grab( i ); if ( ! shut && g.shut ) drop( i ); g.shut = shut; // wer etwas zu früh zugreift, hat noch einen Moment Zeit
+			if ( g.on ) { T( api.s, _d ); _d.y = Math.max( _d.y, 0.55 ); palm( h, _a ); _b.subVectors( _a, g.last ).applyQuaternion( rig.quaternion ); g.last.copy( _a ); if ( lead === i || ! grips[ lead ]?.on ) { lead = i; pull = - _b.dot( _d ) * ( src.hand ? 1.25 : 1 ); } n ++; } // erst T: es benutzt _b und _c selbst; auch in den Querungen zieht man sich nach unten weiter
+			if ( g.clip >= 0 ) { // in der Hand; dicht am Seil zieht er sich an die richtige Stelle, beim Öffnen der Hand schnappt er zu
+				const c = clips[ g.clip ]; tipOf( h, c.free ); c.free.y += 0.05; const r = ropeNear( g.clip, c.free ), at = r.dir && r.best < 0.13;
+				if ( at && ! c.near ) { touch.buzz?.( i, 0.5, 25 ); audio.ding( 'haken', 2, spotAt, 0.16 ); } c.near = at;
+				_a.copy( at ? spotAt : c.free ); c.at.lerp( _a, at ? 1 - Math.exp( - 22 * dt ) : 1 - Math.exp( - 45 * dt ) );
+			}
 		}
 		before.copy( api.here ); const stick2 = dead( move[ 1 ] ) ? - move[ 1 ] : 0;
-		go( M.clamp( stick2, - 1, 1 ), n ? M.clamp( pull / n * 1.2, - 0.12, 0.12 ) : 0, dt );
+		go( M.clamp( stick2, - 1, 1 ), n ? M.clamp( pull * 1.2, - 0.12, 0.12 ) : 0, dt );
 		rig.position.add( _a.subVectors( api.here, before ) ); rig.updateMatrixWorld();
 	}
 	function update( dt ) { // Karabiner und Schlingen; nur am Gipfel
 		const show = api.on && api.mode === 'steig'; for ( const c of clips ) c.m.visible = c.sling.visible = show; if ( ! show ) return;
 		const eye = U.eye.value, gurt = _d.copy( api.here ).setY( Math.min( eye.y - 0.72, api.here.y + 1.05 ) ).addScaledVector( F, - 0.14 ).clone();
 		clips.forEach( ( c, i ) => {
-			const goal = cable( M.clamp( api.s + 0.1 + i * 0.11, anchors[ c.seg ] + 0.07, anchors[ c.seg + 1 ] - 0.07 ), _a );
-			if ( c.hand < 0 ) { if ( c.t < 1 ) { c.t = Math.min( 1, c.t + dt / 0.42 ); const e = S( c.t, 0, 1 ); c.at.lerpVectors( c.from, goal, e ).addScaledVector( F, 0.13 * Math.sin( Math.PI * e ) ); } else c.at.copy( goal ); }
+			const goal = cable( M.clamp( api.s + 0.1 + i * 0.11, anchors[ c.seg ] + 0.07 + i * 0.1, anchors[ c.seg + 1 ] - 0.17 + i * 0.1 ), _a ); // nebeneinander, damit man jeden einzeln greifen kann
+			if ( c.hand < 0 ) { if ( c.t < 1 ) { c.t = Math.min( 1, c.t + dt / 0.42 ); const e = S( c.t, 0, 1 ); c.at.lerpVectors( c.from, goal, e ).addScaledVector( F, 0.13 * c.arc * Math.sin( Math.PI * e ) ); } else c.at.copy( goal ); }
 			c.m.position.copy( c.at ); c.m.rotation.set( 0, face + Math.PI / 2 + ( i ? 0.5 : - 0.4 ), 0 );
 			const a = _b.copy( c.at ).setY( c.at.y - 0.105 ), sag = Math.max( 0.04, 0.95 - a.distanceTo( gurt ) ) * 0.55, mid = _c.copy( a ).add( gurt ).multiplyScalar( 0.5 ); mid.y -= sag; mid.addScaledVector( Q, i ? 0.07 : - 0.05 ).addScaledVector( F, 0.06 );
 			const { pos, nor, R } = c; for ( let k = 0; k <= ROPE; k ++ ) { const t = k / ROPE, x = a.x * ( 1 - t ) ** 2 + 2 * mid.x * t * ( 1 - t ) + gurt.x * t * t, y = a.y * ( 1 - t ) ** 2 + 2 * mid.y * t * ( 1 - t ) + gurt.y * t * t, z = a.z * ( 1 - t ) ** 2 + 2 * mid.z * t * ( 1 - t ) + gurt.z * t * t, r = k > 7 ? 0.011 : 0.0075; for ( let b = 0; b < R; b ++ ) { const w = b / R * 6.2832, cx = Math.cos( w ), sn = Math.sin( w ), nx = Q.x * cx + F.x * sn * 0.7, ny = sn * 0.7, nz = Q.z * cx + F.z * sn * 0.7; pos.setXYZ( k * R + b, x + nx * r, y + ny * r, z + nz * r ); nor.setXYZ( k * R + b, nx, ny, nz ); } }
@@ -3969,7 +4012,7 @@ const steig = ( () => {
 	Object.assign( api, { mode: 'steig', zip } );
 	const [ fx, fz ] = at2( LEDGE.u + 0.5, LEDGE.v + 0.3 ), rung = mix2( 1.3, a => V( a.wall + 0.1, a.v, a.y ) ), exit = P( END, V3( 0, 0, 0 ) );
 	const arrive = () => { travel( 'gipfel', V3( fx, 0, fz ), face, 'fuss' ); };
-	Object.assign( api, { begin, hook, stop, desk, vr, grab, drop, update, footAt, pending, range, place: place2, pinNow: () => pins[ pin() ], foot: V3( fx, high( fx, fz ), fz ), grips, spots: {
+	Object.assign( api, { held: () => Math.max( grips[ 0 ].clip, grips[ 1 ].clip ), nextRope: k => { const d = api.dir > 0 && may( k, 1 ) || ! may( k, - 1 ) ? 1 : - 1; return cable( anchors[ clips[ k ].seg + ( d > 0 ? 1 : 0 ) ] + d * 0.3, V3( 0, 0, 0 ) ); }, free: () => ! grips[ 0 ].on && ! grips[ 1 ].on && grips[ 0 ].clip < 0 && grips[ 1 ].clip < 0, begin, hook, stop, desk, vr, grab, drop, update, footAt, pending, range, place: place2, pinNow: () => pins[ pin() ], foot: V3( fx, high( fx, fz ), fz ), grips, spots: {
 		klettersteig: { name: 'Klettersteig zum Gipfel', verb: 'einsteigen', wide: 1.3, aim: entry, go: arrive },
 		losklettern: { name: 'Karabiner einhängen und losklettern', verb: 'losklettern', place: 'gipfel', when: () => ! api.on && gipfel.zone === 'fuss', wide: 1.2, aim: rung, go: () => begin( false ) },
 		zurueck: { name: 'Zurück zur Baumgrenze', verb: 'zurückgehen', place: 'gipfel', when: () => ! api.on && gipfel.zone === 'fuss', aim: ( () => { const [ x, z ] = at2( LEDGE.u + 0.9, LEDGE.v + 2.6 ); return V3( x, high( x, z ) + 1.95, z ); } )(), go: () => travel( 'lichtung', waldpfad.arrive, waldpfad.yaw + Math.PI ) },
@@ -4996,6 +5039,206 @@ const hammock = ( () => {
 	for ( const s of [ - 1, 1 ] ) wall( s * 1.68, - 1.1, s * 1.68, 1.12, 0.3 );
 }
 
+// ---------------------------------------------------------------------------
+// Brezel: ein Teigstrang, zweimal über Kreuz gelegt. r = halbe Breite
+function brezelGeo( r, seg = 7 ) {
+	const half = [ [ - 0.45, - 0.5, 0.1 ], [ - 0.16, - 0.1, 0.13 ], [ 0.1, 0.2, 0.04 ], [ 0.48, 0.56, 0 ], [ 0.86, 0.3, 0 ], [ 0.9, - 0.25, 0 ], [ 0.52, - 0.72, 0 ] ], pts = [ ...half, [ 0, - 0.86, 0 ], ...half.slice().reverse().map( ( [ x, y, z ] ) => [ - x, y, - z ] ) ];
+	return new THREE.TubeGeometry( new THREE.CatmullRomCurve3( pts.map( p => new THREE.Vector3( ...p ).multiplyScalar( r ) ) ), seg * 8, r * 0.19, seg + 1 );
+}
+
+// Berghütte an der Baumgrenze (Ort und Maße: ALM): Blockhaus mit Schindeldach, Terrasse zur Felswand und einer Stube, in die man hineingehen kann.
+//   Lokale Achsen: +z zeigt nach vorn (Terrasse), +x nach links, y = 0 ist der Bretterboden.
+//   Die Stube rechnet ihr Licht selbst: Himmelslicht durch Tür und Fenster, Sonnenflecken am Boden, Lampe und Ofen. Das kostet keine echten Lichter.
+// ---------------------------------------------------------------------------
+const alm = ( () => {
+	const q0 = mulberry32( 7321 ), q = ( a, b ) => a + ( b - a ) * q0(), { hw, back, front, deck, ridge, slope, eave, roof0, roof1 } = ALM, V = V3;
+	const group = new THREE.Group(); group.position.set( ALM.x, ALM.y, ALM.z ); group.rotation.y = Math.atan2( ALM.fx, ALM.fz ); scene.add( group ); group.updateMatrixWorld( true );
+	const world = ( x, y, z ) => V( x, y, z ).applyMatrix4( group.matrixWorld );
+	// Art der Fläche: 0 Holz, 1 glatt, 2 rot-weiß kariert, 3 leuchtet, 4 Stein, 5 Kacheln, 6 Blumen
+	const A = [], D = [], I = []; // außen, Dach, Stube
+	const put = ( list, g, along, color, kind = 0 ) => {
+		const p = g.attributes.position, n = p.count, G = new Float32Array( n * 4 ), C = new Float32Array( n * 4 ), off = q( 0, 40 );
+		for ( let i = 0; i < n; i ++ ) { const v = [ p.getX( i ), p.getY( i ), p.getZ( i ) ]; G.set( [ v[ along ] + off, v[ ( along + 1 ) % 3 ] + off, v[ ( along + 2 ) % 3 ], 1 ], i * 4 ); C.set( [ ...color, kind ], i * 4 ); }
+		g.setAttribute( 'aG', new THREE.BufferAttribute( G, 4 ) ); g.setAttribute( 'aC', new THREE.BufferAttribute( C, 4 ) ); g.deleteAttribute( 'uv' ); list.push( g ); return g;
+	};
+	const shade = ( c, k ) => c.map( v => v * k ), DARK = [ 0.15, 0.085, 0.045 ], PALE = [ 0.4, 0.26, 0.14 ], STONE = [ 0.34, 0.33, 0.3 ], GREEN = [ 0.05, 0.13, 0.07 ], WHITE = [ 0.72, 0.68, 0.6 ], RED = [ 0.42, 0.035, 0.03 ];
+	const box = ( list, w, h, l, x, y, z, color, along = 0, kind = 0, turn = null ) => { const g = put( list, new THREE.BoxGeometry( w, h, l ), along, color, kind ); if ( turn ) g.rotateX( turn[ 0 ] ).rotateY( turn[ 1 ] ).rotateZ( turn[ 2 ] ); return g.translate( x, y, z ); };
+	const rod = ( list, a, b, r, color, kind = 0, seg = LOW ? 6 : 9, r2 = r ) => { const d = b.clone().sub( a ), g = put( list, new THREE.CylinderGeometry( r2, r, d.length(), seg ), 1, color, kind ); return g.applyQuaternion( new THREE.Quaternion().setFromUnitVectors( V( 0, 1, 0 ), d.normalize() ) ).translate( ( a.x + b.x ) / 2, ( a.y + b.y ) / 2, ( a.z + b.z ) / 2 ); };
+	const turned = ( list, pts, color, x, y, z, kind = 1, seg = LOW ? 12 : 20 ) => put( list, new THREE.LatheGeometry( pts.map( p => new THREE.Vector2( ...p ) ), seg ), 1, color, kind ).translate( x, y, z );
+	const under = x => ridge - slope * Math.abs( x ); // Unterkante des Dachs
+
+	// --- Öffnungen: [ Wand, von, bis, unten, oben ]. Wand: v = vorn, l = links, r = rechts
+	const DOOR = [ 'v', - 1.75, - 0.72, 0, 1.98 ], WIN = [ [ 'v', 0.3, 2.0, 0.84, 1.87 ], [ 'l', - 1.0, 0.2, 0.9, 1.75 ], [ 'r', - 0.1, 1.0, 0.95, 1.75 ] ], HOLES = [ DOOR, ...WIN ];
+	const cut = ( wall, y0, y1, a, b ) => { let parts = [ [ a, b ] ]; for ( const [ w, u0, u1, h0, h1 ] of HOLES ) if ( w === wall && y1 > h0 + 0.03 && y0 < h1 - 0.03 ) parts = parts.flatMap( ( [ s, e ] ) => [ [ s, Math.min( e, u0 ) ], [ Math.max( s, u1 ), e ] ].filter( ( [ m, n ] ) => n - m > 0.04 ) ); return parts; };
+
+	// --- Blockwände: runde Stämme außen, glatte Bretter innen; an den Ecken überkreuz
+	const H = 0.2, R = 0.112, EX = 0.24;
+	for ( let r = 0; r < 18; r ++ ) {
+		const y = 0.1 + r * H, t = 0.82 + 0.3 * q0();
+		for ( const [ wall, z ] of [ [ 'v', front ], [ 'h', back ] ] ) { const half = Math.min( hw + EX, ( ridge - y - 0.14 ) / slope ); if ( half < 0.15 ) continue; for ( const [ a, b ] of cut( wall, y - H / 2, y + H / 2, - half, half ) ) rod( A, V( a, y, z ), V( b, y, z ), R, shade( DARK, t ) ); }
+		const ys = y + H / 2; if ( ys < under( hw ) - 0.02 ) for ( const [ wall, x ] of [ [ 'l', hw ], [ 'r', - hw ] ] ) for ( const [ a, b ] of cut( wall, ys - H / 2, ys + H / 2, back - EX, front + EX ) ) rod( A, V( x, ys, a ), V( x, ys, b ), R, shade( DARK, 0.82 + 0.3 * q0() ) );
+	}
+	const P = 0.17, IN = 0.125, GAP = [ 0.05, 0.03, 0.018 ]; // Täfelung, dahinter dunkle Fugen
+	for ( let r = 0; r < 21; r ++ ) {
+		const y = ( r + 0.5 ) * P, c = () => shade( PALE, q( 0.82, 1.1 ) );
+		for ( const [ wall, z ] of [ [ 'v', front - IN ], [ 'h', back + IN ] ] ) { const half = Math.min( hw - IN, ( ridge - y - 0.02 ) / slope ); if ( half > 0.1 ) for ( const [ a, b ] of cut( wall, y - P / 2, y + P / 2, - half, half ) ) { box( I, b - a, P - 0.006, 0.03, ( a + b ) / 2, y, z, c() ); box( I, b - a, P + 0.002, 0.01, ( a + b ) / 2, y, z + ( wall === 'v' ? 0.012 : - 0.012 ), GAP ); } }
+		if ( y < under( hw ) + 0.02 ) for ( const [ wall, x ] of [ [ 'l', hw - IN ], [ 'r', IN - hw ] ] ) for ( const [ a, b ] of cut( wall, y - P / 2, y + P / 2, back + IN, front - IN ) ) { box( I, 0.03, P - 0.006, b - a, x, y, ( a + b ) / 2, c(), 2 ); box( I, 0.01, P + 0.002, b - a, x + ( wall === 'l' ? 0.012 : - 0.012 ), y, ( a + b ) / 2, GAP, 2 ); }
+	}
+	// Rahmen, Sprossen, Fensterläden
+	const frame = ( [ wall, u0, u1, h0, h1 ], bars ) => {
+		const side = wall !== 'v', at = wall === 'v' ? front : wall === 'l' ? hw : - hw, out = wall === 'r' ? - 1 : 1, piece = ( w, h, u, y, d = 0.27, off = 0, list = I, c = PALE ) => side ? box( list, d, h, w, at + off, y, u, c, h > w ? 1 : 2 ) : box( list, w, h, d, u, y, at + off, c, h > w ? 1 : 0 ), m = ( u0 + u1 ) / 2;
+		for ( const u of [ u0 + 0.02, u1 - 0.02 ] ) { piece( 0.045, h1 - h0, u, ( h0 + h1 ) / 2 ); piece( 0.1, h1 - h0 + 0.14, u + ( u < m ? - 0.05 : 0.05 ), ( h0 + h1 ) / 2 + ( h0 ? 0 : 0.03 ), 0.04, out * 0.125, A, shade( PALE, 0.8 ) ); }
+		piece( u1 - u0, 0.045, m, h1 - 0.02 ); piece( u1 - u0 + 0.28, 0.1, m, h1 + 0.05, 0.05, out * 0.13, A, shade( PALE, 0.8 ) );
+		if ( ! bars ) return;
+		piece( u1 - u0 + 0.1, 0.045, m, h0 + 0.02, 0.34, 0 ); piece( u1 - u0 + 0.24, 0.05, m, h0 - 0.03, 0.12, out * 0.15, A, shade( PALE, 0.8 ) );
+		for ( let i = 1; i < bars; i ++ ) piece( 0.03, h1 - h0, u0 + ( u1 - u0 ) * i / bars, ( h0 + h1 ) / 2, 0.04 ); piece( u1 - u0, 0.026, m, h0 + ( h1 - h0 ) * 0.62, 0.04 );
+		const w = Math.min( 0.52, ( u1 - u0 ) / 2 ); for ( const s of [ - 1, 1 ] ) { const u = ( s < 0 ? u0 : u1 ) + s * ( w / 2 + 0.11 ); if ( ! side && u - w / 2 < DOOR[ 2 ] + 0.1 ) continue; piece( w, h1 - h0 + 0.08, u, ( h0 + h1 ) / 2, 0.035, out * 0.15, A, GREEN ).getAttribute( 'aC' ).array.forEach( ( v, i, a ) => { if ( i % 4 === 3 ) a[ i ] = 1; } ); for ( const k of [ - 1, 1 ] ) piece( w - 0.06, 0.06, u, ( h0 + h1 ) / 2 + k * ( h1 - h0 ) * 0.33, 0.05, out * 0.155, A, shade( GREEN, 1.35 ) ); }
+	};
+	frame( DOOR ); frame( WIN[ 0 ], 3 ); frame( WIN[ 1 ], 2 ); frame( WIN[ 2 ], 2 );
+	// Tür: steht offen, außen an der Wand
+	for ( let i = 0; i < 5; i ++ ) box( A, 0.165, 1.92, 0.04, - 2.66 + i * 0.172, 0.98, front + 0.17, shade( PALE, q( 0.55, 0.7 ) ), 1 ); for ( const y of [ 0.35, 1.6 ] ) box( A, 0.84, 0.1, 0.03, - 2.31, y, front + 0.2, shade( PALE, 0.5 ) );
+
+	// --- Sockel, Boden, Terrasse
+	for ( let i = 0; i < ( LOW ? 26 : 46 ); i ++ ) { const per = q( 0, 1 ) * 4, k = Math.floor( per ), f = per - k, x = k === 0 ? - hw + f * 2 * hw : k === 1 ? hw : k === 2 ? hw - f * 2 * hw : - hw, z = k === 1 ? back + f * ( front - back ) : k === 3 ? front - f * ( front - back ) : k ? back : front, r = q( 0.14, 0.26 ), g = new THREE.SphereGeometry( r, 7, 5 ).scale( 1.2, 0.75, 0.9 ).rotateY( q( 0, 6 ) ); put( A, g, 0, shade( STONE, q( 0.75, 1.15 ) ), 4 ).translate( x, q( - 0.42, - 0.1 ), z ); }
+	box( A, 2 * hw, 0.6, front - back, 0, - 0.36, ( front + back ) / 2, shade( STONE, 0.5 ), 0, 4 );
+	for ( let i = 0, n = 22; i < n; i ++ ) box( I, 2 * hw / n - 0.006, 0.04, front - back + 0.1, - hw + ( i + 0.5 ) * 2 * hw / n, - 0.021, ( front + back ) / 2, shade( PALE, q( 0.55, 0.78 ) ), 2 );
+	for ( let i = 0, n = 17, L = deck - front - 0.06; i < n; i ++ ) box( A, 2 * hw + 0.3 + q( - 0.02, 0.02 ), 0.04, L / n - 0.012, 0, - 0.021, front + 0.08 + ( i + 0.5 ) * L / n, shade( PALE, q( 0.55, 0.8 ) ) );
+	for ( const x of [ - hw, 0, hw ] ) for ( const z of [ front + 0.5, deck - 0.15 ] ) rod( A, V( x, - 0.9, z ), V( x, - 0.04, z ), 0.09, DARK );
+	box( A, 2 * hw + 0.3, 0.14, 0.07, 0, - 0.11, deck - 0.02, shade( DARK, 1.1 ) ); box( A, 1.5, 0.05, 0.34, - 1.2, - 0.16, deck + 0.2, shade( PALE, 0.65 ) ); // Stufe
+	const rail = ( a, b ) => { const n = Math.max( 1, Math.round( a.distanceTo( b ) / 1.25 ) ); for ( let i = 0; i <= n; i ++ ) { const p = a.clone().lerp( b, i / n ); rod( A, p.clone().setY( - 0.1 ), p.clone().setY( 0.92 ), 0.042, DARK ); } for ( const y of [ 0.45, 0.88 ] ) rod( A, a.clone().setY( y ), b.clone().setY( y ), y > 0.5 ? 0.045 : 0.03, shade( DARK, 1.2 ) ); };
+	rail( V( hw + 0.06, 0, front + 0.35 ), V( hw + 0.06, 0, deck - 0.08 ) ); rail( V( - hw - 0.06, 0, front + 0.35 ), V( - hw - 0.06, 0, deck - 0.08 ) );
+
+	// --- Dach: Sparren und Schalung sieht man von innen, außen Schindeln, mit Steinen beschwert
+	const ang = Math.atan( slope ), L = eave / Math.cos( ang ), zm = ( roof0 + roof1 ) / 2, zl = roof1 - roof0;
+	for ( const s of [ - 1, 1 ] ) {
+		const on = ( d, lift ) => [ s * ( d * Math.cos( ang ) + lift * Math.sin( ang ) ), ridge - d * Math.sin( ang ) + lift * Math.cos( ang ) ], tilt = [ 0, 0, - s * ang ];
+		for ( let i = 0; i < 16; i ++ ) { const [ x, y ] = on( ( i + 0.5 ) * L / 16, 0.05 ); box( I, L / 16 - 0.005, 0.03, zl - 0.05, x, y, zm, shade( PALE, q( 0.5, 0.68 ) ), 2, 0, tilt ); }
+		for ( let i = 0; i < 7; i ++ ) { const [ x, y ] = on( L / 2, - 0.03 ); box( I, L - 0.02, 0.13, 0.1, x, y, roof0 + 0.1 + i * ( zl - 0.2 ) / 6, shade( PALE, 0.48 ), 0, 0, tilt ); }
+		for ( const d of [ L * 0.5, L - 0.25 ] ) { const [ x, y ] = on( d, - 0.15 ); rod( A, V( x, y, front - 0.1 ), V( x, y, roof1 - 0.06 ), 0.08, DARK ); }
+		const rows = LOW ? 8 : 12, n = LOW ? 11 : 20, lap = L / rows, w = zl / n;
+		for ( let r = 0; r < rows; r ++ ) for ( let i = 0; i <= n; i ++ ) { const z = roof0 + ( i + ( r % 2 ? 0 : 0.5 ) ) * w; if ( z > roof1 - w * 0.2 || z < roof0 + w * 0.1 ) continue; const [ x, y ] = on( ( r + 0.5 ) * lap + 0.05 + q( - 0.015, 0.015 ), 0.095 ); box( D, lap * 1.35, 0.024, w - q( 0.008, 0.02 ), x, y, z, shade( [ 0.2, 0.175, 0.15 ], q( 0.65, 1.2 ) ), 0, 0, [ 0, 0, - s * ( ang - 0.045 ) ] ); }
+		for ( const d of [ L * 0.3, L * 0.72 ] ) { const [ x, y ] = on( d, 0.14 ); rod( D, V( x, y, roof0 + 0.05 ), V( x, y, roof1 - 0.05 ), 0.04, [ 0.2, 0.17, 0.14 ] ); for ( let i = 0; i < 6; i ++ ) { const [ X, Y ] = on( d - 0.13, 0.17 ); put( D, new THREE.SphereGeometry( q( 0.11, 0.17 ), 8, 6 ).scale( 1, 0.62, 1.2 ).rotateY( q( 0, 6 ) ), 0, shade( STONE, q( 0.7, 1.1 ) ), 4 ).translate( X, Y, roof0 + 0.5 + i * ( zl - 1 ) / 5 + q( - 0.2, 0.2 ) ); } }
+		const [ bx, by ] = on( L / 2, 0.03 ); box( A, L + 0.05, 0.2, 0.04, bx, by, roof1 + 0.01, shade( PALE, 0.55 ), 0, 0, tilt ); box( A, L + 0.05, 0.2, 0.04, bx, by, roof0 - 0.01, shade( PALE, 0.5 ), 0, 0, tilt );
+		box( D, 0.2, 0.03, zl + 0.04, ...on( 0.09, 0.135 ), zm, [ 0.15, 0.13, 0.11 ], 2, 0, tilt );
+	}
+	box( I, 0.3, 0.05, zl - 0.06, 0, ridge + 0.01, zm, shade( PALE, 0.5 ), 2 ); box( I, 0.13, 0.2, front - back, 0, ridge - 0.1, ( front + back ) / 2, shade( PALE, 0.5 ), 2 ); // Firstbalken von innen
+	for ( const s of [ - 1, 1 ] ) for ( const z of [ front - IN - 0.025, back + IN + 0.025 ] ) { const d = L * 0.43; box( I, L * 0.88, 0.3, 0.05, s * ( d * Math.cos( ang ) - 0.13 * Math.sin( ang ) ), ridge - d * Math.sin( ang ) - 0.13 * Math.cos( ang ), z, shade( PALE, 0.62 ), 0, 0, [ 0, 0, - s * ang ] ); } // Leisten am Giebel
+	rod( A, V( 0, ridge - 0.16, front - 0.1 ), V( 0, ridge - 0.16, roof1 - 0.06 ), 0.09, DARK );
+	// Schornstein
+	const CH = V( - 1.75, ridge + 0.75, - 1.45 ); box( D, 0.54, 1.45, 0.54, CH.x, CH.y - 0.725, CH.z, WHITE, 1, 4 ); box( D, 0.66, 0.08, 0.66, CH.x, CH.y, CH.z, shade( STONE, 0.9 ), 0, 4 ); for ( const s of [ - 1, 1 ] ) box( D, 0.08, 0.16, 0.5, CH.x + s * 0.2, CH.y + 0.1, CH.z, STONE, 0, 4 ); box( D, 0.6, 0.05, 0.6, CH.x, CH.y + 0.2, CH.z, shade( STONE, 0.8 ), 0, 4 );
+
+	// --- Draußen: Bank und Tisch auf der Terrasse, Blumenkasten, Brennholz
+	const TX = 1.1, BX = 0.13, OUT = { z: front + 0.42, t: front + 1.05 }, INN = { z: back + 0.42, t: back + 1.02 };
+	const table = ( list, z, cloth ) => { for ( let i = 0; i < 4; i ++ ) box( list, 1.5, 0.045, 0.155, TX, 0.725, z - 0.24 + i * 0.16, shade( PALE, q( 0.75, 0.95 ) ) ); for ( const s of [ - 1, 1 ] ) { rod( list, V( TX + s * 0.58, 0, z - 0.24 ), V( TX + s * 0.58, 0.7, z + 0.2 ), 0.036, shade( PALE, 0.6 ) ); rod( list, V( TX + s * 0.58, 0, z + 0.24 ), V( TX + s * 0.58, 0.7, z - 0.2 ), 0.036, shade( PALE, 0.6 ) ); } rod( list, V( TX - 0.58, 0.34, z ), V( TX + 0.58, 0.34, z ), 0.03, shade( PALE, 0.6 ) ); if ( cloth ) box( list, 0.62, 0.006, 0.66, TX + 0.1, 0.752, z, [ 1, 1, 1 ], 2, 2 ); };
+	const bench = ( list, z, w, x = TX ) => { for ( const o of [ - 0.1, 0.1 ] ) box( list, w, 0.045, 0.19, x, 0.43, z + o, shade( PALE, q( 0.7, 0.85 ) ) ); for ( const s of [ - 1, 1 ] ) box( list, 0.07, 0.42, 0.34, x + s * ( w / 2 - 0.16 ), 0.21, z, shade( PALE, 0.55 ), 1 ); };
+	table( A, OUT.t, false ); bench( A, OUT.z, 1.7 ); table( I, INN.t, true ); bench( I, INN.z, 2.2, 1.3 );
+	for ( const s of [ - 1, 1 ] ) box( A, 1.56, 0.17, 0.02, TX, 0.77, front + 0.24 + s * 0.085, shade( PALE, 0.6 ) ); box( A, 1.52, 0.12, 0.16, TX, 0.77, front + 0.24, [ 0.05, 0.035, 0.025 ], 0, 1 );
+	for ( let i = 0; i < ( LOW ? 36 : 84 ); i ++ ) { const bloom = i % 5 > 1, c = bloom ? [ RED, [ 0.62, 0.07, 0.16 ], [ 0.72, 0.5, 0.52 ] ][ i % 3 ] : [ 0.06, 0.14, 0.035 ]; put( A, new THREE.SphereGeometry( bloom ? q( 0.018, 0.034 ) : q( 0.03, 0.05 ), 6, 4 ), 0, c, 6 ).translate( TX + q( - 0.74, 0.74 ), bloom ? q( 0.87, 1.0 ) : q( 0.82, 0.93 ), front + 0.24 + q( - 0.09, 0.13 ) ); }
+	for ( let r = 0; r < 6; r ++ ) for ( let i = 0; i < 9 - r % 2; i ++ ) { const z = - 1.6 + i * 0.19 + ( r % 2 ) * 0.095, y = - 0.05 + r * 0.165, d = q( 0.07, 0.092 ); rod( A, V( - hw - 0.55, y, z ), V( - hw - 0.16 + q( - 0.03, 0.03 ), y, z ), d, shade( DARK, 0.8 ), 0, LOW ? 6 : 8 ); put( A, new THREE.CircleGeometry( d * 0.9, LOW ? 6 : 8 ).rotateY( - Math.PI / 2 ), 2, shade( PALE, q( 0.95, 1.3 ) ) ).translate( - hw - 0.553, y, z ); }
+
+	// --- Stube: Kachelofen mit Feuerfenster, Lampe über dem Tisch, Eckbank, Vorhänge, Bord mit Geschirr, Kuckucksuhr, Teppich
+	const OV = V( - 1.75, 0, - 1.42 ); box( I, 1.15, 0.3, 1.1, OV.x, 0.15, OV.z, WHITE, 0, 1 ); box( I, 1.0, 1.15, 0.95, OV.x, 0.86, OV.z, [ 0.1, 0.24, 0.17 ], 0, 5 ); box( I, 1.1, 0.07, 1.05, OV.x, 1.46, OV.z, [ 0.14, 0.3, 0.22 ], 0, 1 ); box( I, 0.5, 2.3, 0.5, OV.x, 2.5, OV.z, WHITE, 0, 1 );
+	box( I, 0.5, 0.44, 0.03, OV.x, 0.66, OV.z + 0.475, [ 0.02, 0.02, 0.022 ], 0, 1 ); box( I, 0.39, 0.32, 0.01, OV.x, 0.66, OV.z + 0.493, [ 1, 0.36, 0.07 ], 0, 3 ); for ( const k of [ - 1, 0, 1 ] ) box( I, 0.012, 0.32, 0.012, OV.x + k * 0.1, 0.66, OV.z + 0.5, [ 0.02, 0.02, 0.02 ], 0, 1 );
+	for ( let i = 0; i < 5; i ++ ) rod( I, V( - 1.05, 0.06 + Math.floor( i / 3 ) * 0.1, - 1.75 + i % 3 * 0.12 + ( i > 2 ? 0.06 : 0 ) ), V( - 0.7, 0.06 + Math.floor( i / 3 ) * 0.1, - 1.75 + i % 3 * 0.12 + ( i > 2 ? 0.06 : 0 ) ), 0.052, shade( DARK, 1.1 ) );
+	const LA = V( TX, 1.68, INN.t ); rod( I, V( LA.x, 3.1, LA.z ), V( LA.x, LA.y + 0.1, LA.z ), 0.008, [ 0.03, 0.03, 0.03 ], 1, 5 ); turned( I, [ [ 0.2, - 0.06 ], [ 0.17, 0.02 ], [ 0.06, 0.1 ], [ 0.02, 0.12 ], [ 0.02, 0.11 ], [ 0.055, 0.085 ], [ 0.16, 0.012 ], [ 0.195, - 0.06 ] ], RED, LA.x, LA.y, LA.z ); put( I, new THREE.SphereGeometry( 0.045, 12, 8 ), 0, [ 1, 0.62, 0.26 ], 3 ).translate( LA.x, LA.y - 0.01, LA.z );
+	box( I, 2.2, 0.42, 0.035, 1.3, 0.78, back + 0.17, shade( PALE, 0.75 ) ); box( I, 2.1, 0.045, 0.36, 1.3, 0.475, INN.z, RED, 0, 1 ); // Lehne, Polster
+	// kurze Bank an der Seite
+	box( I, 0.34, 0.045, 1.15, hw - 0.36, 0.43, - 0.42, shade( PALE, 0.78 ), 2 ); for ( const z of [ - 0.9, 0.06 ] ) box( I, 0.3, 0.42, 0.06, hw - 0.36, 0.21, z, shade( PALE, 0.55 ), 1 ); box( I, 0.3, 0.04, 1.08, hw - 0.36, 0.472, - 0.42, RED, 2, 1 );
+	for ( const [ wall, u0, u1, , h1 ] of WIN ) for ( const s of [ 0, 1 ] ) { // karierte Vorhänge, zur Seite gerafft
+		const w = ( u1 - u0 ) * ( wall === 'v' ? 0.2 : 0.25 ), g = new THREE.PlaneGeometry( w, 0.98, 14, 6 ), p = g.attributes.position; for ( let i = 0; i < p.count; i ++ ) { const x = p.getX( i ), y = p.getY( i ), k = 1 - 0.4 * Math.exp( - ( ( ( y + 0.18 ) / 0.16 ) ** 2 ) ); p.setX( i, ( s ? w / 2 : - w / 2 ) + ( x - ( s ? w / 2 : - w / 2 ) ) * k ); p.setZ( i, 0.022 * Math.sin( x / w * 25 ) ); }
+		g.computeVertexNormals(); put( I, g, 0, [ 1, 1, 1 ], 2 ); const u = s ? u1 - w / 2 + 0.05 : u0 + w / 2 - 0.05, y = h1 - 0.42, o = 0.2; if ( wall === 'v' ) g.rotateY( Math.PI ).translate( u, y, front - o ); else g.rotateY( wall === 'l' ? - Math.PI / 2 : Math.PI / 2 ).translate( wall === 'l' ? hw - o : o - hw, y, u );
+		if ( ! s ) { const a = wall === 'v' ? V( u0 - 0.12, h1 + 0.07, front - o ) : V( wall === 'l' ? hw - o : o - hw, h1 + 0.07, u0 - 0.12 ), b = wall === 'v' ? V( u1 + 0.12, h1 + 0.07, front - o ) : a.clone().setZ( u1 + 0.12 ); rod( I, a, b, 0.012, [ 0.05, 0.035, 0.02 ], 1, 6 ); }
+	}
+	for ( const y of [ 1.35, 1.72 ] ) { box( I, 0.2, 0.03, 1.15, 0.23 - hw, y, - 0.3 - 0.06, shade( PALE, 0.7 ), 2 ); } // Bord neben dem Ofen
+	for ( let i = 0; i < 5; i ++ ) { const z = - 0.82 + i * 0.22; turned( I, [ [ 0, 0 ], [ 0.03, 0 ], [ 0.036, 0.075 ], [ 0.033, 0.075 ], [ 0.028, 0.008 ], [ 0, 0.008 ] ], [ WHITE, RED, [ 0.08, 0.16, 0.3 ] ][ i % 3 ], 0.24 - hw, 1.366, z ); put( I, new THREE.CylinderGeometry( 0.1, 0.1, 0.012, LOW ? 12 : 20 ), 1, i % 2 ? WHITE : [ 0.3, 0.42, 0.55 ], 1 ).rotateZ( Math.PI / 2 - 0.2 ).translate( 0.19 - hw, 1.84, z ); }
+	const UH = V( 0.0, 1.75, back + 0.2 ); box( I, 0.24, 0.26, 0.1, UH.x, UH.y, UH.z, shade( DARK, 0.9 ) ); for ( const s of [ - 1, 1 ] ) box( I, 0.24, 0.025, 0.16, UH.x + s * 0.085, UH.y + 0.18, UH.z + 0.01, shade( DARK, 0.7 ), 0, 0, [ 0, 0, - s * 0.75 ] ); put( I, new THREE.CylinderGeometry( 0.07, 0.07, 0.012, 20 ), 1, WHITE, 1 ).rotateX( Math.PI / 2 ).translate( UH.x, UH.y - 0.02, UH.z + 0.055 ); box( I, 0.008, 0.05, 0.006, UH.x, UH.y, UH.z + 0.066, [ 0.02, 0.02, 0.02 ], 0, 1 ); box( I, 0.04, 0.008, 0.006, UH.x + 0.016, UH.y - 0.02, UH.z + 0.066, [ 0.02, 0.02, 0.02 ], 0, 1 );
+	for ( const [ x, h ] of [ [ - 0.06, 0.55 ], [ 0.06, 0.38 ] ] ) { rod( I, V( UH.x + x, UH.y - 0.13, UH.z + 0.02 ), V( UH.x + x, UH.y - h, UH.z + 0.02 ), 0.002, [ 0.3, 0.22, 0.08 ], 1, 4 ); rod( I, V( UH.x + x, UH.y - h - 0.09, UH.z + 0.02 ), V( UH.x + x, UH.y - h, UH.z + 0.02 ), 0.014, shade( DARK, 0.8 ), 0, 7, 0.01 ); }
+	for ( const [ x, y, w, h, c ] of [ [ 1.0, 1.62, 0.42, 0.3, [ 0.2, 0.34, 0.45 ] ], [ 1.75, 1.66, 0.3, 0.38, [ 0.3, 0.36, 0.18 ] ] ] ) { box( I, w + 0.06, h + 0.06, 0.025, x, y, back + 0.16, shade( DARK, 1.1 ) ); box( I, w, h, 0.01, x, y, back + 0.175, c, 0, 1 ); box( I, w, h * 0.35, 0.01, x, y - h * 0.325, back + 0.177, [ 0.08, 0.16, 0.07 ], 0, 1 ); put( I, new THREE.CylinderGeometry( 0, w * 0.24, h * 0.5, 3, 1 ).scale( 1, 1, 0.02 ), 1, WHITE, 1 ).translate( x, y + 0.01, back + 0.183 ); }
+	put( I, new THREE.CylinderGeometry( 0.72, 0.72, 0.012, 32 ), 0, [ 0.36, 0.09, 0.06 ], 7 ).translate( - 0.85, 0.008, 0.25 );
+	for ( const [ list, t ] of [ [ I, INN.t ], [ A, OUT.t ] ] ) { // Schalen mit Brezeln
+		turned( list, [ [ 0, 0.004 ], [ 0.11, 0.004 ], [ 0.155, 0.055 ], [ 0.148, 0.058 ], [ 0.105, 0.012 ], [ 0, 0.012 ] ], shade( PALE, 1.05 ), TX + BX, 0.757, t + 0.09, 0 );
+		for ( let i = 0; i < 3; i ++ ) put( list, brezelGeo( 0.075, LOW ? 5 : 7 ), 0, [ 0.34, 0.135, 0.038 ], 1 ).rotateX( - 1.35 + i * 0.12 ).rotateY( 0.4 + i * 1.9 ).translate( TX + BX + [ - 0.035, 0.035, 0 ][ i ], 0.787 + i * 0.022, t + 0.09 + [ 0, 0.02, - 0.02 ][ i ] );
+	}
+	const LT = V( - 0.48, 1.72, front + 0.24 ); // Laterne neben der Tür
+	box( I, 0.1, 0.02, 0.1, LT.x, LT.y - 0.1, LT.z, [ 0.03, 0.03, 0.03 ], 0, 1 ); box( I, 0.13, 0.03, 0.13, LT.x, LT.y + 0.1, LT.z, [ 0.03, 0.03, 0.03 ], 0, 1 ); box( I, 0.06, 0.15, 0.06, LT.x, LT.y, LT.z, [ 1, 0.55, 0.2 ], 0, 3 ); box( I, 0.02, 0.02, 0.16, LT.x, LT.y + 0.13, LT.z - 0.06, [ 0.03, 0.03, 0.03 ], 0, 1 );
+	for ( const [ a, b ] of [ [ 1, 1 ], [ 1, - 1 ], [ - 1, 1 ], [ - 1, - 1 ] ] ) box( I, 0.01, 0.19, 0.01, LT.x + a * 0.045, LT.y, LT.z + b * 0.045, [ 0.03, 0.03, 0.03 ], 1, 1 );
+
+	// --- Materialien
+	const G = attribute( 'aG', 'vec4' ), C = attribute( 'aC', 'vec4' ), kind = C.w, is = k => step( kind.sub( k ).abs(), 0.5 ), lp = positionLocal;
+	const grain = noise3( vec3( G.x.mul( 1.7 ), G.y.mul( 30 ), G.z.mul( 30 ) ) ).mul( 0.5 ).add( 0.5 ), blot = noise3( G.xyz.mul( vec3( 1.2, 5, 5 ) ) ).mul( 0.5 ).add( 0.5 );
+	const wooden = C.rgb.mul( grain.mul( 0.75 ).add( blot.mul( 0.5 ) ).add( 0.38 ) ), stony = C.rgb.mul( blot.mul( 0.6 ).add( grain.mul( 0.2 ) ).add( 0.6 ) );
+	const outMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.88 } );
+	outMat.colorNode = mix( mix( mix( wooden, stony, is( 4 ) ), C.rgb, is( 1 ) ), mix( C.rgb, vec3( 0.07, 0.1, 0.045 ), U.winter ), is( 6 ) );
+	wetted( outMat, 0.45, 0.35, step( float( front + 0.9 ), lp.z ).max( step( lp.y, 0 ) ) ); snowed( outMat, smoothstep( 2.5, 3.5, lp.z.add( noise2( lp.xz.mul( 1.6 ) ).mul( 0.25 ) ) ).mul( 0.9 ), 0.55, 0.85 ); // unter dem Dach bleibt es schneefrei
+	const roofMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.94 } ), moss = smoothstep( 0.55, 0.78, noise3( lp.mul( 1.9 ) ).mul( 0.5 ).add( 0.5 ).add( grain.mul( 0.2 ).sub( 0.08 ) ) ).mul( is( 0 ) );
+	roofMat.colorNode = mix( mix( wooden, stony, is( 4 ) ), vec3( 0.075, 0.115, 0.03 ), moss.mul( 0.75 ) ); wetted( roofMat, 0.42, 0.32 ); snowed( roofMat, 1, 0.3, 0.6 );
+	const sunL = uniform( new THREE.Vector3( 0, 1, 0 ) ), flick = uniform( 1 );
+	const inMat = new THREE.MeshBasicNodeMaterial( { side: THREE.DoubleSide, fog: false } );
+	{
+		const N = normalize( normalLocal ).mul( select( frontFacing, float( 1 ), float( - 1 ) ) );
+		const check = step( 0.5, G.x.mul( 15 ).fract() ).add( step( 0.5, G.y.mul( 15 ).fract() ) ), cloth = mix( vec3( 0.74, 0.7, 0.62 ), vec3( 0.5, 0.045, 0.04 ), check.mul( 0.5 ) );
+		const tu = mix( lp.x, lp.z, step( 0.5, N.x.abs() ) ).mul( 5.2 ).fract(), tv = lp.y.mul( 5.2 ).fract(), seam = smoothstep( 0.03, 0.07, min( min( tu, tu.oneMinus() ), min( tv, tv.oneMinus() ) ) ), tile = C.rgb.mul( seam.mul( 0.75 ).add( 0.35 ) ).mul( smoothstep( 0.5, 0.1, vec2( tu.sub( 0.5 ), tv.sub( 0.5 ) ).length() ).mul( 0.35 ).add( 0.85 ) );
+		const ring = lp.xz.sub( vec2( - 0.85, 0.25 ) ).length().mul( 9 ), rug = mix( C.rgb, vec3( 0.55, 0.47, 0.33 ), step( 0.62, ring.fract() ) );
+		const albedo = mix( mix( mix( mix( mix( wooden, C.rgb, is( 1 ) ), cloth, is( 2 ) ), tile, is( 5 ) ), rug, is( 7 ) ), stony, is( 4 ) );
+		// Fenster als Lichtquellen für das Himmelslicht
+		const point = ( p, r, wrap ) => { const d = p.sub( lp ), l = d.length(); return dot( N, d.div( l ) ).mul( 1 - wrap ).add( wrap ).max( 0 ).div( l.mul( l ).mul( r ).add( 1 ) ); };
+		const inside = smoothstep( front - 0.16, front - 0.1, lp.z ).oneMinus(), day = point( vec3( 1.1, 1.35, front ), 0.55, 0.35 ).add( point( vec3( - 1.2, 1.1, front ), 0.55, 0.35 ) ).add( point( vec3( hw, 1.3, - 0.4 ), 0.9, 0.35 ) ).add( point( vec3( - hw, 1.35, 0.45 ), 0.9, 0.35 ) );
+		const corner = smoothstep( 0, 0.5, lp.y ).mul( 0.35 ).add( 0.65 ).mul( smoothstep( back, back + 0.5, lp.z ).mul( 0.3 ).add( 0.7 ) );
+		// Schatten unter Tisch, Bänken und Ofen
+		const under_ = ( x, z, w, l, h, k ) => { const d = max( lp.xz.sub( vec2( x, z ) ).abs().sub( vec2( w, l ) ), 0 ).length(); return smoothstep( 0, 0.32, d ).oneMinus().mul( smoothstep( h * 0.5, h, lp.y ).oneMinus() ).mul( k ); };
+		const shady = max( max( under_( TX, INN.t, 0.66, 0.26, 0.6, 0.5 ), under_( 1.3, INN.z, 1.05, 0.14, 0.42, 0.6 ) ), max( under_( OV.x, OV.z, 0.56, 0.53, 0.2, 0.55 ), under_( hw - 0.36, - 0.42, 0.12, 0.52, 0.42, 0.6 ) ) ).oneMinus().mul( smoothstep( 0, 0.22, float( hw - 0.14 ).sub( lp.x.abs() ) ).mul( 0.3 ).add( 0.7 ) );
+		let light = U.farSky.mul( mix( float( 0.75 ), day.mul( 0.8 ).add( 0.13 ).mul( corner ), inside ) );
+		// Sonnenflecken: vom Punkt zur Sonne zurück, trifft der Strahl ein Fenster oder die Tür?
+		const edge = ( v, a, b, s ) => smoothstep( a.sub ? a : float( a ), float( a ).add( s ), v ).mul( smoothstep( float( b ).sub( s ), float( b ), v ).oneMinus() );
+		const beam = ( t, u, h, [ , u0, u1, h0, h1 ], bars ) => { const s = t.mul( 0.012 ).add( 0.008 ); let k = edge( u, u0 + 0.04, u1 - 0.04, s ).mul( edge( h, h0 + 0.04, h1 - 0.04, s ) ); for ( let i = 1; i < bars; i ++ ) k = k.mul( smoothstep( 0.012, s.add( 0.016 ), u.sub( u0 + ( u1 - u0 ) * i / bars ).abs() ) ); return bars ? k.mul( smoothstep( 0.01, s.add( 0.014 ), h.sub( h0 + ( h1 - h0 ) * 0.62 ).abs() ) ) : k; };
+		const tz = float( front ).sub( lp.z ).div( max( sunL.z, 0.02 ) ), fx = lp.x.add( sunL.x.mul( tz ) ), fy = lp.y.add( sunL.y.mul( tz ) ), sx = sign( sunL.x ), tx = sx.mul( hw ).sub( lp.x ).div( max( sunL.x.abs(), 0.02 ).mul( sx ) ), gz = lp.z.add( sunL.z.mul( tx ) ), gy = lp.y.add( sunL.y.mul( tx ) );
+		const patch = beam( tz, fx, fy, WIN[ 0 ], 3 ).add( beam( tz, fx, fy, DOOR, 0 ) ).mul( step( 0.02, sunL.z ) ).add( mix( beam( tx, gz, gy, WIN[ 2 ], 2 ), beam( tx, gz, gy, WIN[ 1 ], 2 ), step( 0, sunL.x ) ) );
+		light = light.add( U.farSun.mul( max( dot( N, sunL ), 0 ) ).mul( patch.min( 1 ) ).mul( inside ).mul( 0.9 ) );
+		light = light.add( vec3( 1, 0.5, 0.19 ).mul( point( vec3( LA.x, LA.y - 0.02, LA.z ), 0.75, 0.12 ) ).mul( U.night.mul( 0.5 ).add( U.gloom.mul( 0.25 ) ).add( 0.42 ) ).mul( inside ) );
+		light = light.add( vec3( 0.075, 0.042, 0.022 ).mul( U.night.mul( 0.6 ).add( 0.4 ) ).mul( inside ) ); // Widerschein der warmen Wände
+		light = light.add( vec3( 1, 0.33, 0.07 ).mul( point( vec3( OV.x + 0.05, 0.62, OV.z + 0.85 ), 1.1, 0.1 ) ).mul( flick ).mul( U.night.mul( 0.4 ).add( 0.45 ) ).mul( inside ) );
+		const fl = noise3( vec3( lp.x.mul( 9 ), lp.y.mul( 7 ).sub( time.mul( 1.7 ) ), time.mul( 0.6 ) ) ).mul( 0.5 ).add( 0.5 ), heart = mix( vec3( 0.7, 0.1, 0.012 ), vec3( 1.5, 0.55, 0.09 ), smoothstep( 0.35, 0.8, fl.sub( lp.y.sub( 0.62 ).mul( 1.6 ) ) ) ).mul( fl.mul( 0.9 ).add( 0.25 ) );
+		inMat.colorNode = mix( albedo.mul( light ).mul( mix( float( 1 ), shady, inside ) ), select( lp.y.lessThan( 1 ), heart, C.rgb.mul( 2.2 ) ), is( 3 ) );
+	}
+	for ( const [ list, mat, cast ] of [ [ A, outMat, true ], [ D, roofMat, true ], [ I, inMat, false ] ] ) { const m = new THREE.Mesh( mergeGeometries( list ), mat ); m.castShadow = cast; m.receiveShadow = mat !== inMat; group.add( m ); if ( list !== I ) pointables.push( m ); }
+
+	// Rauch aus dem Schornstein: eine weiche Fahne, dreht sich zum Betrachter
+	const smoke = ( () => {
+		const m = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false } ), u = uv(), T = time.mul( 0.16 ), w = u.y.mul( 0.75 ).add( 0.12 ), x = u.x.sub( 0.5 ).sub( u.y.mul( u.y ).mul( 0.28 ) ).add( noise2( vec2( u.y.mul( 2.2 ).sub( T.mul( 2 ) ), T ) ).mul( u.y ).mul( 0.12 ) ).div( w ).mul( 2 );
+		const n = noise3( vec3( x.mul( 1.4 ), u.y.mul( 4 ).sub( T.mul( 4 ) ), T ) ).mul( 0.5 ).add( 0.5 );
+		m.colorNode = U.farSky.mul( 0.55 ).add( U.farSun.mul( 0.1 ) ); m.opacityNode = smoothstep( 0.1, 1, x.abs() ).oneMinus().mul( n.mul( 0.8 ).add( 0.15 ) ).mul( smoothstep( 0, 0.06, u.y ) ).mul( smoothstep( 0.25, 1, u.y ).oneMinus() ).mul( 0.7 );
+		const o = new THREE.Mesh( new THREE.PlaneGeometry( 2.6, 4.2 ).translate( 0, 2.1, 0 ), m ); o.renderOrder = 14; o.position.set( CH.x, CH.y + 0.12, CH.z ); group.add( o ); return o;
+	} )();
+
+	// Wände, Tisch und Ofen halten auf
+	const wall = ( x0, z0, x1, z1, r ) => { const a = world( x0, 0, z0 ), b = world( x1, 0, z1 ); obstacles.push( { ax: a.x, az: a.z, bx: b.x, bz: b.z, r } ); };
+	wall( - hw, back, hw, back, 0.34 ); wall( hw, back, hw, deck, 0.3 ); wall( - hw, back, - hw, deck, 0.3 ); wall( - hw, front, DOOR[ 1 ] - 0.1, front, 0.26 ); wall( DOOR[ 2 ] + 0.1, front, hw, front, 0.26 );
+	for ( const s of [ INN, OUT ] ) { wall( TX - 0.45, s.t, TX + 0.45, s.t, 0.42 ); wall( 0.45, s.z, 2, s.z, 0.3 ); } wall( OV.x - 0.1, OV.z, OV.x + 0.1, OV.z, 0.72 ); wall( hw - 0.3, - 0.8, hw - 0.3, 0, 0.3 );
+
+	const yaw = Math.atan2( - ALM.fx, - ALM.fz ), SX = TX - 0.2; // Blick nach vorn
+	const spotAt = ( z, name, verb, aim, exit, pitch ) => ( { name, verb, aim: world( ...aim ), exit: world( ...exit ), wide: 0.9, seat: ALM.y + 0.46, poses: { sitzen: { eye: world( SX, 1.17, z + 0.04 ), yaw, pitch } } } );
+	const lamp = campfire.group.children.find( o => o.isPointLight ), glowIn = world( LA.x, LA.y - 0.15, LA.z ), glowOut = world( LT.x + 0.1, LT.y, LT.z + 0.35 ), glowAt = glowOut.clone(); let then = 0;
+	const local = ( p, out = V( 0, 0, 0 ) ) => group.worldToLocal( out.copy( p ) ), _e = V( 0, 0, 0 ), _s = V( 0, 0, 0 );
+	const tables = [ INN, OUT ].map( s => ( { z: s.t, tasse: world( SX - 0.1, 0.75, s.t + 0.02 ), kanne: world( SX - 0.34, 0.75, s.t + 0.12 ), brezel: world( TX + BX, 0.85, s.t + 0.09 ), base: world( SX - 0.1, 0.75, s.t + 0.05 ), yaw } ) );
+	const api = { group, world, local, tables, smoke, oven: world( OV.x, 0.7, OV.z + 0.5 ), clock: world( UH.x, UH.y, UH.z ), near: false, in: false, turn: group.rotation.y,
+		spots: {
+			stube: spotAt( INN.z, 'Berghütte: Stube', 'einkehren', [ TX, 0.9, INN.z ], [ - 0.35, 0, INN.t + 0.2 ], - 0.2 ),
+			terrasse: spotAt( OUT.z, 'Berghütte: Terrasse', 'einkehren', [ TX, 0.8, OUT.t ], [ - 0.35, 0, OUT.t + 0.3 ], - 0.02 ) },
+		update() {
+			const e = U.eye.value, d = Math.hypot( e.x - ALM.x, e.z - ALM.z ); api.near = place.now === 'lichtung' && d < 14; group.visible = d < 62; // dahinter verdeckt sie der Wald
+			const roof = api.near ? ALM.dach : SHELTER.dach; if ( U.dach.now !== roof ) { U.dach.now = roof; U.dach.at.value.set( ...roof.at ); U.dach.dir.value.set( ...roof.dir ); U.dach.y.value.set( ...roof.y ); U.dach.size.value.set( ...roof.size ); }
+			if ( ! group.visible ) return;
+			local( e, _e ); api.in = _e.z < front && _e.z > back && Math.abs( _e.x ) < hw; smoke.rotation.y = Math.atan2( _e.x - CH.x, _e.z - CH.z );
+			_s.copy( U.sunDir.value ); const c = Math.cos( - group.rotation.y ), n = Math.sin( - group.rotation.y ); sunL.value.set( _s.x * c + _s.z * n, _s.y, - _s.x * n + _s.z * c );
+			if ( api.near ) { // das eine Punktlicht der Szene brennt hier als Lampe: das Lagerfeuer sieht man von hier aus ohnehin nicht
+				const dt = Math.min( 0.1, Math.max( 0, performance.now() / 1000 - then ) ); glowAt.lerp( api.in ? glowIn : glowOut, 1 - Math.exp( - dt * 5 ) ); lamp.position.copy( glowAt ).sub( campfire.group.position );
+				lamp.intensity = ( 0.25 + 3.2 * U.night.value + 0.5 * U.gloom.value ) * ( 1 - THREE.MathUtils.smoothstep( d, 9, 14 ) );
+			}
+			const t = then = performance.now() / 1000; flick.value = 0.85 + 0.1 * Math.sin( t * 7.3 ) * Math.sin( t * 3.1 ) + 0.06 * Math.sin( t * 13 );
+		} };
+	return api;
+} )();
+
 await lade( 0.68 );
 // ---------------------------------------------------------------------------
 // Post-Processing-Pipeline: Kantenglättung + Bloom
@@ -5235,7 +5478,7 @@ if ( renderer.backend.isWebGLBackend && ! query.has( 'einzeln' ) ) {
 	nodes.needsRefresh = function ( ro ) {
 		if ( ! batch.on && ( ro.context.mrt !== null || query.has( 'allesneu' ) ) ) return full.call( this, ro ); // Glätten über mehrere Bilder braucht jede Lage
 		const { object, material } = ro;
-		if ( object.isMesh && ! object.isSkinnedMesh && ! material.transparent && ! object.morphTargetInfluences ) {
+		if ( object.isMesh && ! object.isSkinnedMesh && ! object.userData.immerNeu && ! material.transparent && ! object.morphTargetInfluences ) {
 			const m = object.matrixWorld.elements, was = ro.vWorld ??= new Float32Array( 16 ).fill( NaN );
 			let same = ro.vLight === scene.environment;
 			for ( let i = 0; i < 16; i ++ ) if ( was[ i ] !== Math.fround( m[ i ] ) ) { same = false; was[ i ] = m[ i ]; }
@@ -5633,13 +5876,7 @@ function updateHands( dt ) {
 			h.point = ( h.point ?? 1 ) + ( ( pastime.holding( i ) ? 0 : 1 ) - ( h.point ?? 1 ) ) * k;
 			const c = renderer.xr.getController( i );
 			if ( c.visible ) {
-				const arm = armLine( src.handedness, grip.position, grip.position, dt );
-				h.rayD.copy( arm.off ).applyQuaternion( c.quaternion );
-				if ( arm.s > 0.8 && h.rayD.angleTo( arm.line ) < 0.7 ) { // gestreckter Arm: so liegt der Controller in der Hand
-					_pt.copy( arm.off ).lerp( _pv.copy( arm.line ).applyQuaternion( _pq.copy( c.quaternion ).invert() ), 1 - Math.exp( - 1.2 * dt ) ).normalize();
-					if ( _pt.z < - 0.75 ) arm.off.copy( _pt );
-				}
-				alongArm( h.rayD, arm, 0.6, 0.4 ); if ( ! torso.flat ) dip( h.rayD );
+				h.rayD.set( 0, 0, - 1 ).applyQuaternion( c.quaternion ); // Controller: der gewohnte Strahl der Brille. Nur bloße Hände zeigen als Verlängerung des Arms
 				h.fore.copy( h.rayD );
 			}
 			if ( c.visible && h.point > 0.01 ) {
@@ -5661,7 +5898,9 @@ function updateHands( dt ) {
 			const wq = h.bones.wrist.quaternion, w = h.bones.wrist.position, first = ! h.fromC;
 			h.fromC ??= new THREE.Vector3();
 			if ( first || h.curl[ 1 ] < 0.06 ) h.fromC.copy( h.bones[ 'index-finger-tip' ].position ).sub( w ).applyQuaternion( _pq.copy( wq ).invert() );
-			h.rayO.copy( h.fromC ).applyQuaternion( wq ).add( w ); h.rayOn = false;
+			const c = renderer.xr.getController( i );
+			if ( c.visible && inputs[ i ] && ! inputs[ i ].hand ) h.rayO.copy( c.position ); else h.rayO.copy( h.fromC ).applyQuaternion( wq ).add( w );
+			h.rayOn = false;
 		}
 		h.tip.copy( h.bones[ 'index-finger-tip' ].position ).applyMatrix4( rig.matrixWorld );
 		h.seen = true;
@@ -6049,6 +6288,7 @@ const SPOTS = ( () => {
 		} )(),
 		gipfel: gipfel.spot, kanzel: gratweg.bank,
 		grenze: waldpfad.bank, fall: wildbach.bank,
+		...alm.spots,
 		...klang.spots, ...steig.spots,
 		weg: { name: 'Gemütlich loswandern', verb: 'losgehen', aim: waldpfad.first.at, go: () => wandern.start() },
 		hinauf: { name: 'Weiter zum Klettersteig', verb: 'hingehen', aim: waldpfad.second.at, go: steig.spots.klettersteig.go },
@@ -6419,13 +6659,13 @@ function updateVRRest( dt ) {
 		const a = pastime.holding( i ) || steig.on ? null : aimRay( i );
 		if ( a?.key && SPOTS[ a.key ].aim.distanceTo( _head ) < 5 ) { key = a.key; break; } // nur Plätze in der Nähe
 	}
-	if ( steig.on && steig.pending() >= 0 && transition.t < 0 ) { key = 'karabiner'; seatFor = 1; seatAim = key; }
+	if ( steig.on && ( steig.pending() >= 0 || steig.held() >= 0 ) && transition.t < 0 ) { key = 'karabiner'; seatFor = 1; seatAim = key; }
 	seatFor = key && key === seatAim ? seatFor + dt : 0; seatAim = key;
 	if ( seatFor < 0.3 || knobs.some( n => n.on && n.age > 0.6 ) ) key = null;
 	vrAim = key;
 	if ( key ) {
 		const verb = SPOTS[ key ].verb ?? ( key === 'matte' ? 'hinlegen' : 'hinsetzen' );
-		showVRLabel( key === 'karabiner' ? `${ SPOTS[ key ].name }\nanfassen und über die Halterung heben, oder darauf zeigen` : `${ SPOTS[ key ].name }\n${ usingHands() ? 'Finger kurz zusammentippen' : 'Trigger' }: ${ verb }`, 0.05 );
+		showVRLabel( key === 'karabiner' ? `${ SPOTS[ key ].name }\n${ steig.held() >= 0 ? 'hinter der Halterung ans Seil führen und loslassen' : 'am Seil greifen' }` : `${ SPOTS[ key ].name }\n${ usingHands() ? 'Finger kurz zusammentippen' : 'Trigger' }: ${ verb }`, 0.05 );
 		labelHint = false;
 		vrLabel.position.copy( SPOTS[ key ].aim ); vrLabel.position.y += key === 'karabiner' ? 0.3 : 0.75;
 		const d = vrLabel.position.distanceTo( _head );
@@ -6496,7 +6736,7 @@ for ( let i = 0; i < 2; i ++ ) {
 		if ( ! inVR || sleep.k > 0 || performance.now() - wokeAt < 600 ) return;
 		if ( vrMenuOpen ) { if ( ( tiles3D.parent || questPage.group.parent ) && hover[ i ] ) runTile( hover[ i ] ); return; }
 		const free = !! inputs[ i ]?.hand;
-		if ( steig.on ) { if ( transition.t < 0 && ! steig.grab( i ) && free ) startKnob( i, null ); return; }
+		if ( steig.on ) { if ( transition.t < 0 && ! steig.grab( i ) && free && steig.free() ) startKnob( i, null ); return; }
 		if ( free ? pastime.closeHand( i ) : pastime.grab( i, 'trigger' ) ) return;
 		if ( transition.t >= 0 ) return;
 		if ( rest ) { if ( free ) startKnob( i, null ); else alignSoft(); return; }
@@ -6626,10 +6866,10 @@ const rain = ( () => {
 		const xz = wrap( a.xz.mul( B ).sub( lean.mul( y ) ).sub( U.eye.xz ).add( B / 2 ), B ).sub( B / 2 );
 		const c = vec3( xz.x.add( U.eye.x ), y, xz.y.add( U.eye.z ) ), d = xz.length();
 		// Weg zurück bis zur Dachhöhe: lag dort das Dach, ist der Tropfen nie hier angekommen
-		const rise = max( float( SHELTER.y + SHELTER.eaveY + 0.25 ).sub( y ), 0 ), o = c.xz.sub( lean.mul( rise ) ).sub( vec2( SHELTER.x, SHELTER.z ) );
-		const fwd = o.x.mul( SHELTER.fx ).add( o.y.mul( SHELTER.fz ) ).abs(), across = o.x.mul( SHELTER.fz ).sub( o.y.mul( SHELTER.fx ) ).abs();
-		const below = smoothstep( 0, 0.02, float( SHELTER.y + SHELTER.ridgeY + 0.05 ).sub( fwd.mul( ( SHELTER.ridgeY - SHELTER.eaveY ) / SHELTER.eaveZ ) ).sub( y ) );
-		const dry = smoothstep( SHELTER.eaveZ, SHELTER.eaveZ + 0.02, fwd ).oneMinus().mul( smoothstep( SHELTER.roofX, SHELTER.roofX + 0.02, across ).oneMinus() ).mul( below );
+		const rise = max( U.dach.y.x.add( 0.25 ).sub( y ), 0 ), o = c.xz.sub( lean.mul( rise ) ).sub( U.dach.at );
+		const fwd = o.x.mul( U.dach.dir.x ).add( o.y.mul( U.dach.dir.y ) ).abs(), across = o.x.mul( U.dach.dir.y ).sub( o.y.mul( U.dach.dir.x ) ).abs();
+		const below = smoothstep( 0, 0.02, U.dach.y.y.add( 0.05 ).sub( fwd.mul( U.dach.y.y.sub( U.dach.y.x ) ).div( U.dach.size.x ) ).sub( y ) );
+		const dry = smoothstep( U.dach.size.x, U.dach.size.x.add( 0.02 ), fwd ).oneMinus().mul( smoothstep( U.dach.size.y, U.dach.size.y.add( 0.02 ), across ).oneMinus() ).mul( below );
 		const keep = smoothstep( 0, 0.02, U.rain.sub( a.w.mul( 0.97 ) ) ).mul( dry.oneMinus() );
 		const up = normalize( vec3( lean.x.negate(), 1, lean.y.negate() ) );
 		dropMat.positionNode = c.add( up.mul( positionGeometry.y.mul( a.w.mul( 0.12 ).add( 0.2 ) ).mul( keep ) ) ).add( sideAt( c ).mul( positionGeometry.x.mul( max( d.mul( 0.0012 ), 0.0022 ) ).mul( keep ) ) );
@@ -6941,7 +7181,7 @@ const body = ( () => {
 		}
 		if ( still === pose && from.k >= 1 && leanNow.distanceToSquared( lean ) < 1e-4 && Math.abs( down - leanDown ) < 0.05 ) return; // hier bewegt sich nichts: einmal legen genügt
 		lean.copy( leanNow ); leanDown = down;
-		still = from.k < 1 ? null : key === 'decke' || key === 'stamm' || key === 'huette' || key === 'gipfel' || key === 'grenze' || lie && key === 'steg' ? pose : null;
+		still = from.k < 1 ? null : key === 'decke' || key === 'stamm' || key === 'huette' || key === 'gipfel' || key === 'grenze' || key === 'stube' || key === 'terrasse' || lie && key === 'steg' ? pose : null;
 		const yaw = key === 'matte' ? HAMMOCK.yaw : pose.body ?? pose.yaw, swing = i => Math.sin( t * 0.9 + i * 1.9 ) * 0.045;
 		dirOf( yaw, F ); RT.set( - F.z, 0, F.x );
 		let bare = false;
@@ -6963,7 +7203,7 @@ const body = ( () => {
 				l.roll = 0;
 			} else if ( key !== 'steg' ) { // Bänke und Baumstamm
 				const g = o => walkHeight( o.x, o.z );
-				if ( ! i ) { spot( eye, 0.04, 0, key === 'huette' ? SHELTER.seat + 0.1 : key === 'gipfel' ? gipfel.seat.y + 0.1 : key === 'grenze' ? eye.y - 1.22 + 0.565 : LOG_SEAT.y + 0.565, hipC ); spot( eye, - 0.09, 0, eye.y - 0.27, topC ); }
+				if ( ! i ) { spot( eye, 0.04, 0, SPOTS[ key ]?.seat ? SPOTS[ key ].seat + 0.1 : key === 'huette' ? SHELTER.seat + 0.1 : key === 'gipfel' ? gipfel.seat.y + 0.1 : key === 'grenze' ? eye.y - 1.22 + 0.565 : LOG_SEAT.y + 0.565, hipC ); spot( eye, - 0.09, 0, eye.y - 0.27, topC ); }
 				spot( hipC, 0.02, s * 0.09, hipC.y - 0.02, l.hip );
 				spot( hipC, i ? 0.43 : 0.39, s * 0.135, 0, l.ankle ); l.ankle.y = g( l.ankle ) + ANKLE;
 				l.pole.copy( F ).multiplyScalar( 2 ).add( UP ).addScaledVector( RT, s * 0.3 ); l.pitch = 0;
@@ -7090,6 +7330,7 @@ const wild = ( () => {
 		const mat = new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, blending: THREE.AdditiveBlending } );
 		const x = positionGeometry.x, across = normalize( head.cross( tail ).add( vec3( 0, 1e-5, 0 ) ) );
 		mat.positionNode = cameraPosition.add( mix( tail, head, x ).mul( 380 ) ).add( across.mul( positionGeometry.y.mul( wide ).mul( x.mul( 0.8 ).add( 0.2 ) ) ) );
+		mat.vertexNode = ganzHinten();
 		const u = varying( x ), v = varying( positionGeometry.y );
 		mat.colorNode = mix( vec3( 0.45, 0.65, 1 ), vec3( 1, 0.97, 0.88 ), u ).mul( u.mul( u ).mul( u ) ).mul( smoothstep( 0, 1, v.abs() ).oneMinus() ).mul( smoothstep( 0.985, 1, u ).oneMinus() ).mul( glow );
 		const g = new THREE.PlaneGeometry( 1, 2, 12, 2 ).translate( 0.5, 0, 0 );
@@ -8153,6 +8394,20 @@ const ritual = ( () => {
 	const obj = { kanne: kettle, tasse: cup, stock: stick }, st = {};
 	for ( const k in obj ) { st[ k ] = { where: 'tisch', hand: - 1, t: 0, p: HOME[ k ].clone(), q: homeQ[ k ].clone() }; obj[ k ].position.copy( HOME[ k ] ); obj[ k ].quaternion.copy( homeQ[ k ] ); }
 	const brew = { fill: 0, heat: 0, pour: 0, tilt: 0, sip: 0, lean: 0, want: false, sipT: - 1 };
+	// Kanne und Tasse wandern mit: in der Berghütte stehen sie mit heißer Schokolade auf dem Tisch, an dem man gerade ist. Auf dem anderen Tisch steht ein Zwilling, so bemerkt man den Wechsel nicht
+	const cocoa = uniform( 0 ), twins = [ kettle, cup ].map( o => { const m = new THREE.Mesh( o.geometry, enamel ); m.castShadow = true; scene.add( m ); return m; } );
+	teaMat.colorNode = mix( teaMat.colorNode, vec3( 0.105, 0.04, 0.014 ), cocoa );
+	let host = null, base = tray, turn = 0;
+	const first = { kanne: HOME.kanne.clone(), tasse: HOME.tasse.clone(), kq: homeQ.kanne.clone(), tq: homeQ.tasse.clone() }, spin = a => new THREE.Quaternion().setFromAxisAngle( UP, a );
+	function settle() { // zu welchem Tisch gehört das Geschirr?
+		const to = alm.near ? alm.tables[ alm.in ? 0 : 1 ] : null; for ( const m of twins ) m.visible = alm.group.visible || warm > 0;
+		if ( to === host && host !== undefined || mine || brew.want || st.kanne.where !== 'tisch' || st.tasse.where !== 'tisch' ) return;
+		if ( ! to !== ! host ) brew.fill = 0;
+		host = to; base = to ? to.base : tray; turn = to ? to.yaw - 0.5 : 0; cocoa.value = to ? 1 : 0;
+		HOME.kanne.copy( to ? to.kanne : first.kanne ); HOME.tasse.copy( to ? to.tasse : first.tasse ); homeQ.kanne.copy( first.kq ).premultiply( spin( turn ) ); homeQ.tasse.copy( first.tq ).premultiply( spin( turn ) );
+		for ( const k of [ 'kanne', 'tasse' ] ) { obj[ k ].position.copy( HOME[ k ] ); obj[ k ].quaternion.copy( homeQ[ k ] ); const x = pastime.extras.find( x => x.id === k ); x.at.copy( HOME[ k ] ); x.at.y += k === 'kanne' ? 0.09 : 0.04; }
+		const o = alm.tables[ to === alm.tables[ 0 ] ? 1 : 0 ]; twins[ 0 ].position.copy( o.kanne ); twins[ 1 ].position.copy( o.tasse ); twins[ 0 ].quaternion.copy( first.kq ).premultiply( spin( o.yaw - 0.5 ) ); twins[ 1 ].quaternion.copy( first.tq ).premultiply( spin( o.yaw - 0.5 ) );
+	}
 	let eaten = 0, near = 0, mine = null, lamp = null; // eaten: Sekunden seit dem ersten Bissen
 	const munch = { on: false, k: 0, snap: 0, bites: 0 };
 	const mouth = () => _c.copy( U.eye.value ).setY( U.eye.value.y - 0.07 );
@@ -8175,8 +8430,8 @@ const ritual = ( () => {
 	// Greifbares für VR
 	const say = ( name, what ) => `${ name }\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' } · ${ what }`;
 	for ( const x of [
-		{ id: 'kanne', at: HOME.kanne.clone().setY( tray.y + 0.09 ), r: 0.12, up: 0.16, label: () => say( 'Teekanne', 'über die Tasse halten' ) },
-		{ id: 'tasse', at: HOME.tasse.clone().setY( tray.y + 0.04 ), r: 0.07, up: 0.2, label: () => say( brew.fill > 0.05 ? 'Tee' : 'Leere Tasse', brew.fill > 0.05 ? 'zum Trinken an den Mund' : 'erst einschenken' ) },
+		{ id: 'kanne', at: HOME.kanne.clone().setY( tray.y + 0.09 ), r: 0.12, up: 0.16, label: () => say( host ? 'Kanne mit heißer Schokolade' : 'Teekanne', 'über die Tasse halten' ) },
+		{ id: 'tasse', at: HOME.tasse.clone().setY( tray.y + 0.04 ), r: 0.07, up: 0.2, label: () => say( brew.fill > 0.05 ? host ? 'Heiße Schokolade' : 'Tee' : 'Leere Tasse', brew.fill > 0.05 ? 'zum Trinken an den Mund' : 'erst einschenken' ) },
 		{ id: 'stock', at: at( - 0.05, 0.05, 0.15 ), r: 0.085, up: 0.2, label: () => say( 'Marshmallow', 'über die Glut halten, dann essen' ), go() { if ( ! params.campfire ) { params.campfire = true; refreshMenus(); } fresh(); } }
 	] ) pastime.extras.push( { ...x, free: () => st[ x.id ].where === 'tisch' && transition.t < 0, take( i ) { x.go?.(); pick( x.id, i ); }, drop: () => home( x.id ) } );
 	const inHand = [ null, null ];
@@ -8191,12 +8446,13 @@ const ritual = ( () => {
 	pastime.more = {
 		offer() {
 			if ( lamp ) return 'laterne-los';
-			if ( mine === 'tasse' ) return brew.sipT >= 0 || brew.want ? null : brew.fill < 0.05 || close( tray, 2.6 ) && looks( tray, 0.93 ) ? 'tasse-ab' : 'tee-trinken';
+			if ( mine === 'tasse' ) return brew.sipT >= 0 || brew.want ? null : brew.fill < 0.05 || ! host && close( tray, 2.6 ) && looks( tray, 0.93 ) ? 'tasse-ab' : 'tee-trinken';
 			if ( mine === 'stock' ) return eaten || munch.on ? null : toast.value < 0.25 && ( ! close( FIRE, 3.6 ) || looks( tray, 0.93 ) ) ? 'stock-ab' : 'essen';
+			if ( host ) return close( base, 2 ) && looks( base, 0.72 ) ? 'tee' : null;
 			if ( close( tray, 2.6 ) && looks( tray, 0.9 ) ) return looks( at( - 0.05, 0, 0.15 ), 0.992 ) ? 'marshmallow' : 'tee';
 			return close( spare, 1.9 ) && looks( spare, 0.9 ) ? 'laterne' : null;
 		},
-		text: k => ( { tee: 'Tee einschenken', 'tee-trinken': 'Einen Schluck trinken', 'tasse-ab': 'Tasse abstellen', marshmallow: 'Marshmallow rösten', essen: `Essen: ${ taste() }`, 'stock-ab': 'Stock weglegen', laterne: 'Laterne anzünden', 'laterne-los': season.now === 'winter' ? 'Aufs Eis stellen' : 'Aufs Wasser setzen' } )[ k ],
+		text: k => ( { tee: host ? 'Heiße Schokolade einschenken' : 'Tee einschenken', 'tee-trinken': 'Einen Schluck trinken', 'tasse-ab': 'Tasse abstellen', marshmallow: 'Marshmallow rösten', essen: `Essen: ${ taste() }`, 'stock-ab': 'Stock weglegen', laterne: 'Laterne anzünden', 'laterne-los': season.now === 'winter' ? 'Aufs Eis stellen' : 'Aufs Wasser setzen' } )[ k ],
 		act( k ) {
 			if ( k === 'tee' ) { mine = 'tasse'; brew.want = true; }
 			else if ( k === 'tee-trinken' ) brew.sipT = 0;
@@ -8222,6 +8478,7 @@ const ritual = ( () => {
 	let queued = null;
 	function start( kind ) {
 		if ( kind === 'laterne' ) { if ( rest?.spot !== SPOTS.steg || rest.pose.lie ) sitDown( 'steg', 'sitzen' ); }
+		else if ( kind === 'tee' && host && ( rest?.spot === SPOTS.stube || rest?.spot === SPOTS.terrasse ) ) ;
 		else if ( rest?.spot !== SPOTS.decke || rest.pose.lie ) sitDown( 'decke', 'sitzen' );
 		queued = kind;
 	}
@@ -8230,9 +8487,10 @@ const ritual = ( () => {
 	function update( dt ) {
 		if ( sleep.asleep ) return;
 		if ( warm > 0 ) warm --;
+		settle();
 		if ( queued && transition.t < 0 && rest ) {
 			const k = queued; queued = null;
-			if ( inVR ) showVRLabel( { tee: 'Links neben der Decke stehen\nKanne und Tasse', marshmallow: 'Links neben der Decke:\ndie Dose mit den Marshmallows', laterne: 'Links neben dir auf dem Steg\nstehen die Laternen' }[ k ], 6 );
+			if ( inVR ) showVRLabel( { tee: host ? 'Kanne und Tasse stehen\nvor dir auf dem Tisch' : 'Links neben der Decke stehen\nKanne und Tasse', marshmallow: 'Links neben der Decke:\ndie Dose mit den Marshmallows', laterne: 'Links neben dir auf dem Steg\nstehen die Laternen' }[ k ], 6 );
 			else { if ( mine ) { home( mine ); mine = null; } if ( ! ( k === 'laterne' && lamp ) ) pastime.more.act( k ); }
 		}
 		if ( inVR && ( mine || lamp ) ) { if ( mine ) home( mine ); if ( lamp ) lamp.state = 'back'; mine = lamp = null; brew.want = false; }
@@ -8260,7 +8518,7 @@ const ritual = ( () => {
 				if ( s.where === 'hand' ) ok = pastime.handAt( s.hand, _a, _q ) && ( k === 'kanne' || !! wristOf( s.hand ) ); // _a = Hand
 				if ( ! ok ) continue;
 				if ( k === 'kanne' ) {
-					if ( s.where === 'bild' ) _a.copy( HOME.tasse ).add( _b.set( - 0.19, 0.36, - 0.06 ) );
+					if ( s.where === 'bild' ) _a.copy( HOME.tasse ).add( _b.set( - 0.19, 0.36, - 0.06 ).applyAxisAngle( UP, turn ) );
 					_b.copy( cup.position ).sub( _a ); let yaw = Math.atan2( - _b.z, _b.x ); // Tülle zeigt zur Tasse
 					if ( ! pouring && s.where === 'hand' ) { _b.set( 0, 0, - 1 ).applyQuaternion( _q ); yaw = Math.atan2( - _b.z, _b.x ) + 0.5; }
 					_q.setFromAxisAngle( UP, yaw ).multiply( _q2.setFromAxisAngle( _b.set( 0, 0, 1 ), - 0.85 * brew.tilt ) );
@@ -8274,7 +8532,7 @@ const ritual = ( () => {
 				} else if ( k === 'tasse' ) {
 					let lean = 0;
 					if ( s.where === 'bild' ) {
-						let r = 0; if ( brew.sipT >= 0 ) { brew.sipT += dt; r = Math.sin( Math.PI * M.clamp( brew.sipT / 2.6, 0, 1 ) ) ** 0.6; if ( brew.sipT > 0.9 && brew.sipT - dt <= 0.9 ) quests.hit( 'tee' ), audio.sip?.( mouth() ); if ( brew.sipT > 0.9 && brew.sipT < 1.8 ) brew.fill = Math.max( 0, brew.fill - dt * 0.25 ); if ( brew.sipT > 2.6 ) brew.sipT = - 1; }
+						let r = 0; if ( brew.sipT >= 0 ) { brew.sipT += dt; r = Math.sin( Math.PI * M.clamp( brew.sipT / 2.6, 0, 1 ) ) ** 0.6; if ( brew.sipT > 0.9 && brew.sipT - dt <= 0.9 ) quests.hit( host ? 'kakao' : 'tee' ), audio.sip?.( mouth() ); if ( brew.sipT > 0.9 && brew.sipT < 1.8 ) brew.fill = Math.max( 0, brew.fill - dt * 0.25 ); if ( brew.sipT > 2.6 ) brew.sipT = - 1; }
 						lean = r; cam( M.lerp( 0.21, 0.02, r ), M.lerp( - 0.235, - 0.17, r ), M.lerp( - 0.46, - 0.25, r ) ); _a.y += 0.004 * Math.sin( s.t * 1.1 );
 					} else {
 						const h = wristOf( s.hand ), side = inputs[ s.hand ].handedness === 'right' ? - 1 : 1;
@@ -8290,7 +8548,7 @@ const ritual = ( () => {
 						moveHand( h, _mid, _q, _to );
 						_q.multiply( _wq ).multiply( _q2.setFromRotationMatrix( _m4.makeBasis( _a.set( 0, - 1, 0 ), _b.set( side, 0, 0 ), _c.set( 0, 0, side ) ) ) );
 						o.quaternion.slerpQuaternions( s.q, _q, v ); _a.copy( _to ).addScaledVector( _ax, - 0.041 );
-						if ( lean > 0.8 && brew.fill > 0.02 ) { brew.fill = Math.max( 0, brew.fill - dt * 0.09 ); brew.sip -= dt; if ( brew.sip < 0 ) { quests.hit( 'tee' ); audio.sip?.( _lip ); brew.sip = 1.7; inputs[ s.hand ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.15, 60 ); } }
+						if ( lean > 0.8 && brew.fill > 0.02 ) { brew.fill = Math.max( 0, brew.fill - dt * 0.09 ); brew.sip -= dt; if ( brew.sip < 0 ) { quests.hit( host ? 'kakao' : 'tee' ); audio.sip?.( _lip ); brew.sip = 1.7; inputs[ s.hand ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.15, 60 ); } }
 					}
 					if ( s.where === 'bild' ) {
 						_b.copy( U.eye.value ).sub( _a ); const to = Math.atan2( _b.x, _b.z ); // Henkel rechts vom Betrachter, beim Trinken neigt sie sich zu ihm
@@ -8342,7 +8600,7 @@ const ritual = ( () => {
 		}
 		tea.visible = brew.fill > 0.02 || warm > 0; const lv = 0.012 + 0.056 * brew.fill; tea.position.y = lv; tea.scale.setScalar( 0.037 + 0.0015 * brew.fill );
 		_a.set( 0, lv, 0 ).applyMatrix4( cup.matrixWorld ); cupSteam.set( _a, brew.fill > 0.05 ? brew.heat * Math.min( 1, brew.fill * 3 ) : 0 );
-		kettle.updateMatrixWorld(); _a.copy( spout ).applyMatrix4( kettle.matrixWorld ); potSteam.set( _a, params.campfire && ! flow ? 0.55 : 0 );
+		kettle.updateMatrixWorld(); _a.copy( spout ).applyMatrix4( kettle.matrixWorld ); potSteam.set( _a, ( params.campfire || host ) && ! flow ? 0.55 : 0 );
 		jet.visible = flow || warm > 0;
 		if ( flow ) { _b.copy( cup.position ).setY( cup.position.y + lv ); jet.position.copy( _a ); _b.sub( _a ); const l = _b.length(); jet.scale.set( 1, l, 1 ); jet.quaternion.setFromUnitVectors( _c.set( 0, - 1, 0 ), _b.divideScalar( l ) ); }
 
@@ -8352,7 +8610,44 @@ const ritual = ( () => {
 		sail( dt );
 	}
 	for ( const ev of [ 'sessionstart', 'sessionend' ] ) renderer.xr.addEventListener( ev, () => { warm = 4; } );
-	return { audio, brew, st, boats, toast, munch, bite, cup, stick, get eaten() { return eaten; }, tray, spare, HOME, tip, start, update, busy: k => k === 'laterne' ? !! lamp : k === 'tee' ? mine === 'tasse' : mine === 'stock', end() { if ( mine ) { home( mine ); mine = null; brew.want = false; if ( st.kanne.where === 'bild' ) home( 'kanne' ); } if ( lamp ) { lamp.state = 'back'; lamp = null; } } };
+	return { get host() { return host; }, get mine() { return mine; }, audio, brew, st, boats, toast, munch, bite, cup, stick, get eaten() { return eaten; }, tray, spare, HOME, tip, start, update, busy: k => k === 'laterne' ? !! lamp : k === 'tee' ? mine === 'tasse' : mine === 'stock', end() { if ( mine ) { home( mine ); mine = null; brew.want = false; if ( st.kanne.where === 'bild' ) home( 'kanne' ); } if ( lamp ) { lamp.state = 'back'; lamp = null; } } };
+} )();
+
+// Brezel vom Hüttentisch: nehmen und in ein paar Bissen aufessen; in der Schale liegt immer die nächste
+const brotzeit = ( () => {
+	const M = THREE.MathUtils, r = 0.085, left = uniform( 1 ), _a = V3( 0, 0, 0 ), _b = V3( 0, 0, 0 ), _f = V3( 0, 0, 0 ), _u = V3( 0, 0, 0 ), _q = new THREE.Quaternion(), from = V3( 0, 0, 0 ), BITES = 5;
+	const mat = new THREE.MeshStandardNodeMaterial( { roughness: 0.42, side: THREE.DoubleSide } ), p = positionGeometry.div( r ), n = noise3( p.mul( 5 ) ), salt = smoothstep( 0.52, 0.6, noise3( p.mul( 13 ) ) ).mul( step( 0.02, p.z ) );
+	mat.colorNode = select( frontFacing, mix( mix( vec3( 0.2, 0.065, 0.016 ), vec3( 0.46, 0.2, 0.06 ), n.mul( 0.5 ).add( 0.5 ) ), vec3( 0.85 ), salt ), vec3( 0.72, 0.56, 0.34 ) ); mat.alphaTest = 0.5;
+	mat.opacityNode = step( p.y.add( sin( p.x.mul( 7 ) ).abs().mul( 0.16 ) ), mix( - 1.3, 0.95, left ) ); // von oben her abgebissen, mit Zahnrand
+	const mesh = new THREE.Mesh( brezelGeo( r, LOW ? 6 : 9 ), mat ); mesh.castShadow = true; mesh.visible = false; scene.add( mesh );
+	let state = 'weg', hand = - 1, t = 0, bites = 0, next = 0, warm = 4;
+	const here = () => ritual.host, table = V3( 0, - 50, 0 ), begin = ( how, i ) => { state = how; hand = i; t = bites = 0; next = 0.9; left.value = 1; from.copy( table ); mesh.position.copy( from ); };
+	const looks = ( p, wide ) => _a.copy( p ).sub( camera.position ).normalize().dot( _f.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ) ) > wide;
+	pastime.extras.push( { id: 'brezel', at: table, r: 0.14, up: 0.2, free: () => !! here() && state === 'weg' && transition.t < 0, label: () => `Brezel\n${ usingHands() ? 'Finger schließen' : 'Trigger halten' } · zum Essen an den Mund`, take( i ) { begin( 'hand', i ); }, drop() { if ( state === 'hand' ) { state = 'zurück'; t = 0; from.copy( mesh.position ); } } } );
+	const more = pastime.more, old = { ...more };
+	more.offer = () => state !== 'weg' ? null : here() && Math.hypot( camera.position.x - table.x, camera.position.z - table.z ) < 2 && looks( table, 0.72 ) && _a.copy( table ).sub( camera.position ).normalize().dot( _f ) > _b.copy( ritual.HOME.tasse ).sub( camera.position ).normalize().dot( _f ) && ! ( ritual.mine === 'tasse' && ritual.brew.sipT >= 0 ) ? 'brezel' : old.offer();
+	more.text = k => k === 'brezel' ? 'Brezel essen' : old.text( k );
+	more.act = k => { if ( k === 'brezel' ) begin( 'bild', - 1 ); else old.act( k ); };
+	const bite = () => { bites ++; left.value = 1 - bites / BITES; ritual.audio.bite?.( mesh.position, 0.25 ); if ( bites === 2 ) quests.hit( 'brezel' ); if ( hand >= 0 ) inputs[ hand ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.25, 40 ); };
+	return { mesh, get state() { return state; }, get bites() { return bites; }, update( dt ) {
+		if ( here() ) table.copy( here().brezel ); else table.y = - 50;
+		if ( warm > 0 ) warm --; mesh.visible = state !== 'weg' || warm > 0; if ( state === 'weg' ) { if ( warm > 0 ) mesh.position.copy( alm.tables[ 0 ].brezel ); return; }
+		t += dt; const eye = U.eye.value, m = ( inVR ? renderer.xr.getCamera() : camera ).matrixWorld, k = M.smootherstep( t, 0, 0.6 );
+		_u.setFromMatrixColumn( m, 1 ); _f.setFromMatrixColumn( m, 2 ).negate();
+		if ( state === 'zurück' ) { mesh.position.lerpVectors( from, table, k ); mesh.scale.setScalar( 1 - 0.1 * k ); if ( k >= 1 || ! here() ) { state = 'weg'; mesh.scale.setScalar( 1 ); } return; }
+		let chew = state === 'bild';
+		if ( chew ) { // kommt von links ins Bild, beim Abbeißen näher an den Mund
+			const near = Math.max( 0, Math.cos( ( t - next ) / 1.1 * Math.PI * 2 ) ) ** 2 * M.smoothstep( t, 0.5, 0.9 ), narrow = camera.aspect < 1 ? 0.5 : 1;
+			_b.setFromMatrixColumn( m, 0 ); _a.copy( eye ).addScaledVector( _b, - M.lerp( 0.15, 0.03, near ) * narrow ).addScaledVector( _u, M.lerp( - 0.16, - 0.13, near ) ).addScaledVector( _f, M.lerp( 0.42, 0.27, near ) );
+		} else {
+			if ( ! pastime.handAt( hand, _a, _q ) ) return;
+			_a.addScaledVector( V3( 0, 1, 0 ).applyQuaternion( _q ), 0.04 ); _b.copy( eye ).addScaledVector( _f, 0.07 ).addScaledVector( _u, - 0.07 ); chew = _b.distanceTo( _a ) < 0.2;
+		}
+		mesh.position.lerpVectors( from, _a, k ); _b.copy( eye ).sub( mesh.position ); mesh.rotation.set( - 0.25, Math.atan2( _b.x, _b.z ), 0, 'YXZ' );
+		if ( ! chew && next < t + 0.25 ) next = t + 0.25;
+		if ( chew && t >= next && bites < BITES ) { bite(); next = t + 1.1; }
+		if ( bites >= BITES ) { state = 'weg'; if ( hand >= 0 ) showVRLabel?.( 'Lecker!', 2 ); }
+	} };
 } )();
 
 // ---------------------------------------------------------------------------
@@ -8449,7 +8744,7 @@ const touch = ( () => {
 		}
 
 		// Regentropfen auf der Hand
-		if ( U.rain.value > 0.05 && season.now !== 'winter' && ! ( onShelter( _p.x, _p.z, 0.3 ) && _p.y < SHELTER.ridgeY + SHELTER.y ) && ( st.rainT -= dt ) < 0 ) { st.rainT = rnd( 0.08, 0.5 ) / U.rain.value; buzz( i, rnd( 0.04, 0.16 ), 9 ); }
+		if ( U.rain.value > 0.05 && season.now !== 'winter' && ! ( onShelter( _p.x, _p.z, 0.3 ) && _p.y < SHELTER.ridgeY + SHELTER.y ) && ! ( alm.near && ALM.on( _p.x, _p.z, 0.3 ) ) && ( st.rainT -= dt ) < 0 ) { st.rainT = rnd( 0.08, 0.5 ) / U.rain.value; buzz( i, rnd( 0.04, 0.16 ), 9 ); }
 	}
 
 	const mark = V(); let next = 4;
@@ -8832,9 +9127,9 @@ const falling = ( () => {
 		const speed = mix( mix( float( 0.45 ), float( 0.7 ), U.autumn ), float( 0.8 ), U.winter ).mul( a.w.mul( 0.5 ).add( 0.75 ) );
 		const base = U.eye.y.sub( 3 ), y = wrap( a.y.mul( H ).sub( T.mul( speed ) ).sub( base ), H ).add( base ), sw = a.w.mul( 40 ).add( T.mul( a.x.add( 0.7 ) ) );
 		const xz = wrap( a.xz.mul( B ).add( U.windDir.mul( T.mul( 0.35 ) ) ).add( vec2( sin( sw ), cos( sw.mul( 0.8 ) ) ).mul( 0.35 ) ).sub( U.eye.xz ).add( B / 2 ), B ).sub( B / 2 );
-		const c = vec3( xz.x.add( U.eye.x ), y, xz.y.add( U.eye.z ) ), d = xz.length(), o = c.xz.sub( vec2( SHELTER.x, SHELTER.z ) );
-		const fwd = o.x.mul( SHELTER.fx ).add( o.y.mul( SHELTER.fz ) ).abs(), across_ = o.x.mul( SHELTER.fz ).sub( o.y.mul( SHELTER.fx ) ).abs();
-		const dry = step( fwd, SHELTER.eaveZ ).mul( step( across_, SHELTER.roofX ) ).mul( step( y, SHELTER.y + SHELTER.ridgeY ) );
+		const c = vec3( xz.x.add( U.eye.x ), y, xz.y.add( U.eye.z ) ), d = xz.length(), o = c.xz.sub( U.dach.at );
+		const fwd = o.x.mul( U.dach.dir.x ).add( o.y.mul( U.dach.dir.y ) ).abs(), across_ = o.x.mul( U.dach.dir.y ).sub( o.y.mul( U.dach.dir.x ) ).abs();
+		const dry = step( fwd, U.dach.size.x ).mul( step( across_, U.dach.size.y ) ).mul( step( y, U.dach.y.y ) );
 		const keep = step( a.w, amount ).mul( dry.oneMinus() ).mul( smoothstep( 0.35, 1, d ) );
 		const e = U.eye.sub( c ), side = normalize( vec3( e.z, 0, e.x.negate() ) ), size = mix( mix( float( 0.016 ), float( 0.042 ), U.autumn ), float( 0.0105 ), U.winter ).mul( a.x.mul( 0.5 ).add( 0.75 ) ).mul( keep );
 		// Blätter trudeln (Achsen drehen sich), Flocken schauen immer her
@@ -8995,7 +9290,7 @@ const heaven = ( () => {
 	const starGeo = quad( N ), lineGeo = quad( pairs.length ), f4 = ( g, name, n ) => { const a = new THREE.BufferAttribute( new Float32Array( g.attributes.position.count * n ), n ); g.setAttribute( name, a ); return a; };
 	const sInfo = f4( starGeo, 'aInfo', 4 ), sTone = f4( starGeo, 'aTone3', 3 ), sDir = f4( starGeo, 'aDir', 3 ), lA = f4( lineGeo, 'aFrom', 3 ), lB = f4( lineGeo, 'aTo', 3 ), lInfo = f4( lineGeo, 'aInfo', 3 );
 	const sky3 = () => new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending } );
-	const starMat = sky3(), lineMat = sky3();
+	const starMat = sky3(), lineMat = sky3(); starMat.vertexNode = ganzHinten(); lineMat.vertexNode = ganzHinten();
 	{
 		const d = attribute( 'aDir', 'vec3' ), q = attribute( 'aInfo', 'vec4' ); // Ecke x, y, Größe, Bild
 		const side = normalize( cross( vec3( 0.01, 1, 0.02 ), d ) ), upw = cross( d, side ), on = lit( q.w );
@@ -9043,7 +9338,8 @@ const heaven = ( () => {
 
 	// ----- Polarlicht: ein wehender Vorhang, grün mit rötlichem Saum
 	const aurora = ( () => {
-		const glow = uniform( 0 ), seed = uniform( 0 ), mat = sky3(), g = new THREE.CylinderGeometry( 1, 1, 1, LOW ? 60 : 120, 1, true, - 1.25, 2.5 ).translate( 0, 0.5, 0 );
+		const glow = uniform( 0 ), seed = uniform( 0 ), mat = sky3(); mat.vertexNode = ganzHinten();
+		const g = new THREE.CylinderGeometry( 1, 1, 1, LOW ? 60 : 120, 1, true, - 1.25, 2.5 ).translate( 0, 0.5, 0 );
 		const u = uv().x, v = uv().y, t = time.mul( 0.05 ).add( seed ), sway = sin( u.mul( 9 ).add( t.mul( 3 ) ) ).mul( 0.5 ).add( sin( u.mul( 21 ).sub( t.mul( 5 ) ) ).mul( 0.22 ) );
 		mat.positionNode = cameraPosition.add( vec3( positionGeometry.x.mul( R * 0.96 ), positionGeometry.y.mul( 330 ).add( sway.mul( 46 ) ).add( 205 ), positionGeometry.z.mul( R * 0.96 ) ) );
 		const rays = mx_noise_float( vec2( u.mul( 46 ).add( sin( u.mul( 13 ).add( t.mul( 4 ) ) ).mul( 1.6 ) ), t.mul( 2.2 ) ) ).mul( 0.5 ).add( 0.5 ), veil3 = mx_noise_float( vec2( u.mul( 5 ).sub( t ), t.mul( 1.3 ).add( 7 ) ) ).mul( 0.7 ).add( 0.5 ).clamp( 0, 1 );
@@ -9856,6 +10152,7 @@ const ART = { // g, Breite 300, Höhe 210
 	liegen: g => { skyFill( g, 300, 210, NIGHT ); dots( g, 300, 130, 55, 22, '#eef2ff', 1.6 ); firs( g, 300, 140, 25, 60, '#0c1a1d', 25, 9 ); rug( g, 150, 146, 120, 60, 0.75 ); g.fillStyle = '#d9caa6'; g.beginPath(); g.roundRect( 112, 172, 76, 25, 12 ); g.fill(); },
 	stamm: g => { skyFill( g, 300, 210, EVENING ); firs( g, 300, 125, 60, 105, '#22332f', 31, 7 ); g.fillStyle = '#2c3a26'; g.fillRect( 0, 122, 300, 90 ); g.fillStyle = '#5a3d28'; g.beginPath(); g.roundRect( 28, 112, 232, 56, 28 ); g.fill(); stroke( g, 'rgba(30,18,10,.55)', 4, () => { for ( const y of [ 127, 140, 153 ] ) { g.moveTo( 52, y ); g.bezierCurveTo( 110, y - 7, 160, y + 7, 222, y - 2 ); } } ); g.fillStyle = '#b98f5e'; g.beginPath(); g.ellipse( 250, 140, 19, 28, 0, 0, 7 ); g.fill(); stroke( g, '#7a5836', 3, () => { g.ellipse( 250, 140, 11, 17, 0, 0, 7 ); g.moveTo( 255, 140 ); g.ellipse( 250, 140, 5, 8, 0, 0, 7 ); } ); g.fillStyle = '#56705f'; g.beginPath(); g.roundRect( 92, 104, 70, 38, 8 ); g.fill(); },
 	steg: g => { skyFill( g, 300, 210, [ '#2b3f5c', '#8a7a78', '#d9a173' ] ); firs( g, 300, 108, 40, 80, '#25352f', 51, 9 ); g.fillStyle = '#3f5563'; g.fillRect( 0, 106, 300, 104 ); g.save(); g.translate( 0, 212 ); g.scale( 1, - 1 ); g.globalAlpha = 0.45; firs( g, 300, 106, 35, 70, '#1b2a2a', 51, 9 ); g.restore(); glow( g, 190, 125, 70, '#ffd9a0', 0.5 ); for ( const [ x, y, r ] of [ [ 52, 140, 20 ], [ 88, 158, 24 ], [ 250, 150, 22 ] ] ) { g.fillStyle = '#4f7a45'; g.beginPath(); g.ellipse( x, y, r, r * 0.36, 0, 0.3, 6.1 ); g.lineTo( x, y ); g.fill(); } g.fillStyle = '#6d5a45'; g.beginPath(); g.moveTo( 128, 146 ); g.lineTo( 172, 146 ); g.lineTo( 216, 210 ); g.lineTo( 84, 210 ); g.fill(); stroke( g, 'rgba(30,20,12,.5)', 3, () => { for ( const [ y, w ] of [ [ 154, 27 ], [ 164, 34 ], [ 177, 43 ], [ 193, 54 ] ] ) { g.moveTo( 150 - w, y ); g.lineTo( 150 + w, y ); } } ); },
+	alm: g => { skyFill( g, 300, 210, [ '#3c5474', '#a58f92', '#e8b88a' ] ); const poly = ( c, p ) => { g.fillStyle = c; g.beginPath(); p.forEach( ( [ x, y ], i ) => g[ i ? 'lineTo' : 'moveTo' ]( x, y ) ); g.fill(); }; poly( '#6d7488', [ [ 0, 130 ], [ 50, 62 ], [ 88, 92 ], [ 146, 22 ], [ 196, 76 ], [ 236, 48 ], [ 300, 112 ], [ 300, 210 ], [ 0, 210 ] ] ); poly( '#e9e6ea', [ [ 146, 22 ], [ 172, 50 ], [ 156, 46 ], [ 146, 56 ], [ 134, 44 ], [ 122, 50 ] ] ); firs( g, 300, 168, 30, 62, '#33473f', 47, 9 ); g.fillStyle = '#4a5a35'; g.fillRect( 0, 164, 300, 50 ); g.fillStyle = '#5a3a22'; g.fillRect( 84, 112, 132, 64 ); poly( '#5a3a22', [ [ 84, 114 ], [ 150, 72 ], [ 216, 114 ] ] ); glow( g, 150, 140, 90, '#ffb35c', 0.4 ); stroke( g, '#2e2018', 13, () => { g.moveTo( 66, 122 ); g.lineTo( 150, 66 ); g.lineTo( 234, 122 ); } ); g.fillStyle = '#ffcf7e'; g.fillRect( 102, 126, 26, 24 ); g.fillRect( 172, 126, 26, 24 ); g.fillStyle = '#2e1c10'; g.fillRect( 138, 126, 25, 50 ); stroke( g, 'rgba(235,230,225,.45)', 9, () => { g.moveTo( 196, 74 ); g.quadraticCurveTo( 190, 50, 206, 34 ); } ); },
 	matte: g => { skyFill( g, 300, 210, [ '#6f8ba0', '#e2b07a', '#f3cd8a' ] ); firs( g, 300, 160, 40, 85, '#7d7a55', 41, 9 ); g.fillStyle = '#3a4a2c'; g.fillRect( 0, 160, 300, 50 ); g.fillStyle = '#e9e2d0'; g.fillRect( 30, 0, 21, 178 ); g.fillStyle = '#4a3423'; g.fillRect( 247, 0, 25, 178 ); g.fillStyle = '#3a3a34'; for ( const y of [ 20, 58, 101, 140 ] ) g.fillRect( 30 + y % 3 * 4, y, 11, 5 ); stroke( g, '#d8c49a', 4, () => { g.moveTo( 48, 66 ); g.lineTo( 88, 104 ); g.moveTo( 250, 66 ); g.lineTo( 212, 104 ); } ); g.fillStyle = '#f0e3c4'; g.beginPath(); g.moveTo( 84, 100 ); g.quadraticCurveTo( 150, 190, 216, 100 ); g.quadraticCurveTo( 150, 146, 84, 100 ); g.fill(); stroke( g, '#2f7472', 7, () => { g.moveTo( 92, 108 ); g.quadraticCurveTo( 150, 176, 208, 108 ); } ); }
 };
 Object.assign( ART, {
@@ -10009,6 +10306,7 @@ const TILES = [
 	{ page: 'orte', row: 2, art: ART.steg, label: () => 'Am Teich', on: () => isAt( 'steg' ), act: () => sitDown( 'steg', 'sitzen' ), close: true },
 	{ page: 'orte', row: 2, art: ART.huette, label: () => 'Unterstand', on: () => isAt( 'huette' ), act: () => sitDown( 'huette', 'sitzen' ), close: true },
 	{ page: 'orte', row: 2, art: ART.matte, label: () => 'Hängematte', on: () => isAt( 'matte' ), act: () => sitDown( 'matte' ), close: true },
+	{ page: 'orte', row: 2, art: ART.alm, label: () => 'Berghütte', on: () => isAt( 'stube' ), act: () => sitDown( 'stube' ), close: true },
 	{ page: 'orte', row: 3, icon: ICON.schuh, label: () => place.now === 'gipfel' ? 'Gratweg' : 'Loswandern', act: () => wandern.start(), close: true },
 	{ page: 'orte', row: 3, icon: ICON.berg, label: () => place.now === 'gipfel' ? 'Zur Lichtung' : 'Zum Gipfel', on: () => place.now === 'gipfel', act: () => travel( place.now === 'gipfel' ? 'lichtung' : 'gipfel' ), close: true },
 	{ page: 'orte', row: 3, icon: ICON.auf, label: () => 'Aufstehen', off: () => ! rest, act: standUp, close: true },
@@ -10255,7 +10553,7 @@ const watchQuests = ( () => {
 		const m = inVR ? renderer.xr.getCamera().matrixWorld : camera.matrixWorld, at = key => rest?.spot === SPOTS[ key ];
 		eye.setFromMatrixPosition( m ); look.set( 0, 0, - 1 ).transformDirection( m );
 		if ( place.now === 'lichtung' ) {
-			stay( 'matte', at( 'matte' ), 10 );
+			stay( 'matte', at( 'matte' ), 10 ); stay( 'einkehr', at( 'stube' ) || at( 'terrasse' ), 4 );
 			stay( 'regen', at( 'huette' ) && params.rain > 0.2 && season.now !== 'winter', 12 );
 			stay( 'frosch', at( 'steg' ) && U.night.value > 0.5 && ! season.cold, 15 );
 			stay( 'atem', pastime.breath.on && pastime.breath.t > 60, 0 );
@@ -11069,7 +11367,7 @@ function updateBee( now ) {
 let lastStepPhase = 0, wasOnGround = true, vrStepDist = 0, foot = 1, lastStepV = - 1;
 const lastRigPos = new THREE.Vector3();
 function footstep( vol, x, z ) {
-	const grass = place.now === 'gipfel' || Math.hypot( x, z ) < CLEARING + 1, name = onDock( x, z ) || onShelter( x, z ) || place.now === 'lichtung' && aufBruecke( x, z ) ? 'steg' : waterDist( x, z ) < 0 || place.now === 'lichtung' && pfuetzen.at( x, z ) ? 'plitsch' : grass ? 'wiese' : 'waldboden';
+	const grass = place.now === 'gipfel' || Math.hypot( x, z ) < CLEARING + 1, name = onDock( x, z ) || onShelter( x, z ) || place.now === 'lichtung' && ( ALM.on( x, z ) || aufBruecke( x, z ) ) ? 'steg' : waterDist( x, z ) < 0 || place.now === 'lichtung' && pfuetzen.at( x, z ) ? 'plitsch' : grass ? 'wiese' : 'waldboden';
 	let v;
 	do v = Math.floor( Math.random() * VARIANTS[ name ] ); while ( v === lastStepV ); // nie zweimal derselbe
 	lastStepV = v; foot = - foot;
@@ -11140,7 +11438,7 @@ function updateRainSound( now ) {
 	}
 	const { lp, roof, drip } = rainSound;
 	camera.getWorldPosition( _head );
-	const inside = onShelter( _head.x, _head.z, 0.15 );
+	const inside = onShelter( _head.x, _head.z, 0.15 ) || alm.near && ALM.on( _head.x, _head.z ); if ( alm.near ) roof.pa.position.set( ALM.x, ALM.y + 3, ALM.z ); else roof.pa.position.set( SHELTER.x, SHELTER.y + 2.6, SHELTER.z );
 	busRain.gain.setTargetAtTime( sound.rain * 0.6 * Math.pow( r, 0.8 ) * ( inside ? 0.72 : 1 ), now, 0.5 );
 	lp.frequency.setTargetAtTime( ( inside ? 3600 : 8500 ) * ( 0.6 + 0.4 * r ), now, 0.35 );
 	roof.setVolume( sound.rain * 0.75 * Math.pow( r, 0.8 ), 0.05 );
@@ -11290,6 +11588,24 @@ function updateFire( now, dt ) {
 	}
 }
 
+// --- Berghütte: der Ofen knistert, die Uhr tickt, ab und zu ruft der Kuckuck
+let stube = null;
+function updateAlm( now ) {
+	if ( ! stube ) { if ( ! alm.near || ! sfx( 'glut' ) ) return; stube = { oven: spatial( alm.oven, 1.1, 1.5 ), clock: spatial( alm.clock, 0.9, 1.7 ), next: 0, tick: 0, n: 0, call: 0 }; play( sfx( 'glut' ), stube.oven.input, { loop: true, gain: 0.25 } ); }
+	const k = alm.near ? alm.in ? 1 : 0.3 : 0; stube.oven.setVolume( sound.fire * 0.7 * k, 0.03 ); stube.clock.setVolume( sound.steps * 0.5 * k, 0.03 );
+	if ( ! k ) { stube.call = 0; return; }
+	if ( now > stube.next ) { stube.next = now + rnd( 0.3, 2.2 ); play( sfx( 'knacks', Math.floor( Math.random() * VARIANTS.knacks ) ), stube.oven.input, { gain: rnd( 0.06, 0.3 ), rate: rnd( 0.6, 1.3 ) } ); }
+	if ( now > stube.tick ) { stube.tick = now + 1; play( sfx( 'knacks', 0 ), stube.clock.input, { gain: 0.07, rate: ++ stube.n % 2 ? 2.6 : 2.2 } ); }
+	if ( alm.in && ! stube.call ) stube.call = now + 14;
+	if ( stube.call && now > stube.call ) {
+		stube.call = now + rnd( 200, 320 );
+		for ( let i = 0; i < 3; i ++ ) for ( const [ d, f ] of [ [ 0, 690 ], [ 0.3, 548 ] ] ) { // Terz abwärts, weich wie eine kleine Holzpfeife
+			const o = actx.createOscillator(), g = actx.createGain(), t = now + 0.05 + i * 1.15 + d; o.type = 'triangle'; o.frequency.value = f;
+			g.gain.setValueAtTime( 0, t ); g.gain.linearRampToValueAtTime( 0.16, t + 0.03 ); g.gain.setValueAtTime( 0.14, t + 0.14 ); g.gain.exponentialRampToValueAtTime( 0.0006, t + 0.32 ); o.connect( g ).connect( stube.clock.input ); o.start( t ); o.stop( t + 0.35 );
+		}
+	}
+}
+
 // --- Hintergrundmusik: ruhig, wird fortlaufend erfunden --------------------------
 //   Klangflächen + gedämpftes Klavier. Ein kurzes Motiv wird vorgestellt, wiederholt, abgewandelt
 //   und bekommt lange Pausen. Nachts tiefer, dunkler und sparsamer.
@@ -11366,7 +11682,7 @@ function updateSound( dt ) {
 	busSteps.gain.value = sound.steps;
 	updateWind( dt );
 	updateSteps();
-	updateFire( now, dt );
+	updateFire( now, dt ); updateAlm( now );
 	updateBreathSound( now );
 	updateBirds( now );
 	updateCrickets( now );
@@ -11514,7 +11830,7 @@ function animateNow() {
 	himmel.update( dt );
 	campfire.update();
 	fireflies.grow( dt );
-	shade.follow( U.eye.value ); waldpfad.update(); klang.update( dt ); U.nah.value = THREE.MathUtils.smoothstep( Math.hypot( U.eye.value.x, U.eye.value.z ), 30, 100 ); // Kopf, nicht player.pos: das ruht in der Brille
+	shade.follow( U.eye.value ); waldpfad.update(); alm.update(); klang.update( dt ); U.nah.value = THREE.MathUtils.smoothstep( Math.hypot( U.eye.value.x, U.eye.value.z ), 30, 100 ); // Kopf, nicht player.pos: das ruht in der Brille
 	eye.update( dt, player.pos.x, player.pos.z );
 	rain.update( dt ); pfuetzen.update( dt );
 	const down = place.now === 'lichtung'; // am Gipfel ruhen die Tiere und Dinge der Lichtung
@@ -11538,7 +11854,7 @@ function animateNow() {
 		body.update( dt );
 		wild.update( dt );
 		pastime.update( dt );
-		ritual.update( dt ); spiel.update( dt );
+		ritual.update( dt ); brotzeit.update( dt ); spiel.update( dt );
 		if ( down ) { touch.update( dt ); tame.update( dt ); kit.update( U.eye.value ); }
 		heaven.update( dt );
 		air.update( dt );
@@ -11553,7 +11869,7 @@ function animateNow() {
 		body.update( dt );
 		wild.update( dt );
 		pastime.update( dt );
-		ritual.update( dt ); spiel.update( dt );
+		ritual.update( dt ); brotzeit.update( dt ); spiel.update( dt );
 		if ( down ) { touch.update( dt ); tame.update( dt ); kit.update( U.eye.value ); }
 		heaven.update( dt );
 		air.update( dt );
@@ -11661,7 +11977,7 @@ function setSeason( name ) {
 }
 natur?.capture();
 if ( query.has( 'gipfel' ) || place.first === 'gipfel' ) { goPlace( 'gipfel' ); if ( place.first ) applyPlayerCamera( 0 ); else standAt( gipfel.start, gipfel.yaw ); }
-window.__demo = { gehknopf: gehen, wandern, spiel, pfuetzen, steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { himmel, sky, pointer, hands, moon, sunDisc, alm, ALM, brotzeit, gehknopf: gehen, wandern, spiel, pfuetzen, steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
