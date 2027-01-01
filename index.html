@@ -1703,6 +1703,8 @@ const forest = ( () => {
 const pointables = []; // woran der Lichtpunkt außer an solids noch hängen bleibt (Hütte)
 const solids = []; // Flächen, auf denen Tiere landen können (Stamm, Felsen)
 const treeSpots = [];
+// Ankunft der Seilrutsche: im Wald neben dem Waldpfad, auf der Gipfelseite. So hängt über der Lichtung selbst kein Seil
+const SEIL = { x: - 24, z: 15.5, HIGH: 3.05, SAG: 10, top: [ - 197.905, 151.47, 196.178 ] }; // top = Gestell am Gipfel (siehe zip)
 {
 	const kinds = {}; // Schlüssel -> Liste von Instanzen
 	const spotFree = ( x, z, d ) => treeSpots.every( s => ( s.x - x ) ** 2 + ( s.z - z ) ** 2 >= d * d );
@@ -1745,6 +1747,15 @@ const treeSpots = [];
 			const up = THREE.MathUtils.smoothstep( WEG.of( x, z )[ 0 ], 50, 100 ), m = q0(), type = m < 0.6 + 0.4 * up ? 'fichte' : m < 0.85 ? 'laub' : 'birke', s = ( 0.72 + 0.55 * q0() ) * ( 1 - 0.42 * up );
 			if ( type === 'fichte' && ( WEG.dist( x, z ) < 1 + 2.5 * s || WEG.taken( x, z, 1.55 ) ) ) continue;
 			grow( x, z, type, Math.floor( q0() * ( type === 'fichte' ? 3 : 2 ) ), s ); n ++;
+		}
+		{ // Schneise für das Seil
+			const [ ax, ay, az ] = SEIL.top, by = terrainHeight( SEIL.x, SEIL.z ) + SEIL.HIGH, L = Math.hypot( SEIL.x - ax, SEIL.z - az ), dx = ( SEIL.x - ax ) / L, dz = ( SEIL.z - az ) / L;
+			const cut = t => {
+				if ( WEG.marks.some( m => m.t.x === t.x && m.t.z === t.z ) ) return false;
+				const u = ( t.x - ax ) * dx + ( t.z - az ) * dz, k = u / L, o = Math.abs( ( t.x - ax ) * dz - ( t.z - az ) * dx ); if ( k < 0.3 || u > L + 4.5 ) return false;
+				return o < ( L - u < 6 ? 2.2 : 2.5 ) && ay + ( by - ay ) * k - 4 * SEIL.SAG * k * ( 1 - k ) - 3.4 < terrainHeight( t.x, t.z ) + 15 * ( t.s || 1 );
+			};
+			for ( const list of [ treeSpots, ...Object.values( kinds ) ] ) for ( let i = list.length; i --; ) if ( cut( list[ i ] ) ) list.splice( i, 1 );
 		}
 		for ( const t of treeSpots ) { WEG.blob( t.x, t.z, 2.8, 0.25 ); WEG.blob( t.x, t.z, 0.95, 0.5 ); }
 		WEG.bake();
@@ -3555,10 +3566,10 @@ const steig = ( () => {
 		const k = api.s / STEP / 2 + ( side > 0 ? 0.5 : 0 ), i = Math.floor( k ), e = S( k - i, 0.55, 1 ), s0 = ( i * 2 - ( side > 0 ? 1 : 0 ) ) * STEP, at = ( s, o ) => { const t = treads[ Math.round( s / STEP ) - 1 ]; if ( ! t || s > climbEnd - 0.1 ) return P( s, o ).addScaledVector( Q, side * 0.11 ); return o.copy( V( t.u + 0.05, t.v + side * 0.1, t.y + 0.01 ) ); };
 		at( s0, out ); if ( e > 0 ) { at( s0 + STEP * 2, _a ); out.lerp( _a, e ).addScaledVector( F, 0.09 * Math.sin( Math.PI * e ) ); } return out;
 	}
-	// ======================= Seilrutsche: vom Gipfel über den Wald bis ans hintere Ende der Lichtung =======================
+	// ======================= Seilrutsche: vom Gipfel über den Wald bis in den Wald kurz vor der Lichtung =======================
 	//   Läuft über denselben Schalter ( on ), mode = 'seil'. Unterwegs wird einmal kurz abgeblendet und vom Gipfel zur Lichtung gewechselt
 	const zip = ( () => {
-		const HIGH = 3.05, SAG = 14, [ ax, az ] = at2( 8.5, - 4.9 ), LAND = [ 5.3, - 6.9 ], a = V3( ax, high( ax, az ) + HIGH, az ), b = V3( LAND[ 0 ], terrainHeight( ...LAND ) + HIGH, LAND[ 1 ] ), flat = Math.hypot( b.x - a.x, b.z - a.z ), dir = V3( ( b.x - a.x ) / flat, 0, ( b.z - a.z ) / flat ), side = V3( dir.z, 0, - dir.x );
+		const { HIGH, SAG } = SEIL, [ ax, az ] = at2( 8.5, - 4.9 ), LAND = [ SEIL.x, SEIL.z ], a = V3( ax, high( ax, az ) + HIGH, az ), b = V3( LAND[ 0 ], terrainHeight( ...LAND ) + HIGH, LAND[ 1 ] ), flat = Math.hypot( b.x - a.x, b.z - a.z ), dir = V3( ( b.x - a.x ) / flat, 0, ( b.z - a.z ) / flat ), side = V3( dir.z, 0, - dir.x );
 		const at = ( k, out ) => { out.lerpVectors( a, b, k ); out.y -= 4 * SAG * k * ( 1 - k ); return out; };
 		// Seil: so dünn wie echt, in der Ferne aber nie schmaler als ein halber Bildpunkt, sonst flimmert es
 		const pts = []; for ( let i = 0; i <= 90; i ++ ) pts.push( at( ( i / 90 ) ** 1.15, V3( 0, 0, 0 ) ) );
