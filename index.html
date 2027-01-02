@@ -7833,7 +7833,7 @@ const sleeveGeo = ( () => {
 	g.computeVertexNormals();
 	g.rotateX( - Math.PI / 2 ).translate( 0, 0, 0.085 ); // Bündchen am Handgelenk, Ärmel nach +z
 	// Innen geschlossen: Bei gestrecktem Arm schaut man von hinten hinein und sähe sonst das offene Handgelenk
-	const cap = new THREE.SphereGeometry( 1, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2 ).rotateX( Math.PI / 2 ).scale( 0.0405, 0.0325, 0.05 ).translate( 0, 0, 0.045 ), u = cap.attributes.uv;
+	const cap = new THREE.SphereGeometry( 1, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2 ).rotateX( Math.PI / 2 ).scale( 0.0405, 0.0325, 0.016 ).translate( 0, 0, 0.055 ), u = cap.attributes.uv;
 	for ( let i = 0; i < u.count; i ++ ) u.setY( i, 0.7 + 0.2 * u.getY( i ) );
 	cap.computeVertexNormals();
 	return mergeGeometries( [ cap, g ] ); // Kappe zuerst zeichnen: das durchsichtige Ärmelende davor würde sie sonst verdecken
@@ -8063,18 +8063,19 @@ const uhr = ( () => {
 	{ const s = []; const n = 40, w = 0.0095; for ( let i = 0; i < n; i ++ ) for ( const a of [ i, i + 1 ] ) s.push( a / n * Math.PI * 2 ); const P = [], I = []; for ( let i = 0; i <= n; i ++ ) { const a = i / n * Math.PI * 2, c2 = Math.cos( a ), s2 = Math.sin( a ); for ( const [ r, z ] of [ [ 0, - w ], [ 0.0026, - w * 0.86 ], [ 0.0026, w * 0.86 ], [ 0, w ] ] ) P.push( c2 * ( 0.0385 + r ), s2 * ( 0.0315 + r ), z ); if ( i < n ) for ( let k = 0; k < 3; k ++ ) { const q = i * 4 + k; I.push( q, q + 4, q + 1, q + 1, q + 4, q + 5 ); } } const b = new THREE.BufferGeometry(); b.setAttribute( 'position', new THREE.Float32BufferAttribute( P, 3 ) ); b.setIndex( I ); b.computeVertexNormals(); band.side = THREE.DoubleSide; teil( b, band ); }
 	teil( new THREE.LatheGeometry( [ [ 0.0001, - 0.004 ], [ 0.0215, - 0.004 ], [ 0.0232, 0 ], [ 0.0232, 0.0045 ], [ 0.0218, 0.0068 ], [ 0.0198, 0.0068 ], [ 0.0192, 0.0056 ] ].map( p => new THREE.Vector2( ...p ) ), 40 ).translate( 0, 0.0345, 0 ), stahl ); teil( new THREE.CylinderGeometry( 0.0024, 0.0024, 0.004, 10 ).rotateZ( Math.PI / 2 ).translate( 0.0248, 0.0362, 0 ), stahl );
 	{ const d = new THREE.CircleGeometry( 0.0195, 40 ); d.applyMatrix4( new THREE.Matrix4().makeBasis( V3( 0, 0, - 1 ), V3( - 1, 0, 0 ), V3( 0, 1, 0 ) ) ).translate( 0, 0.0402, 0 ); teil( d, blatt ); } // oben auf dem Blatt zeigt vom Körper weg, wenn man den Arm vor sich hält
-	let sig = '', warte = 0, k = 0, bis = 0; const _f = V3( 0, 0, 0 ), _r = V3( 0, 0, 0 ), _o = V3( 0, 0, 0 ), _p = V3( 0, 0, 0 ), _d = V3( 0, 0, 0 ), _e = V3( 0, 0, 0 );
+	let sig = '', vorher = false, warte = 0, k = 0, bis = 0; const _f = V3( 0, 0, 0 ), _r = V3( 0, 0, 0 ), _o = V3( 0, 0, 0 ), _p = V3( 0, 0, 0 ), _d = V3( 0, 0, 0 ), _e = V3( 0, 0, 0 );
 	function male() {
-		const t = params.time, h = Math.floor( t ), m = Math.floor( ( t - h ) * 60 ), zeit = `${ h }:${ String( m ).padStart( 2, '0' ) }`, hoch = `${ Math.round( hoehenmeter() / 5 ) * 5 } m`, grad = `${ Math.round( temperatur() ) }°`.replace( '-', '−' ).replace( '−0°', '0°' ), s = zeit + hoch + grad + season.now; if ( s === sig ) return; sig = s;
+		const t = params.time, h = Math.floor( t ), m = Math.floor( ( t - h ) * 60 ), zeit = `${ h }:${ String( m ).padStart( 2, '0' ) }`, hoch = `${ Math.round( hoehenmeter() / 5 ) * 5 } m`, grad = `${ Math.round( temperatur() ) }°`.replace( '-', '−' ).replace( '−0°', '0°' ), tipp = inVR && api.nah, s = tipp ? 'Menü' + vrMenuOpen : zeit + hoch + grad + season.now; if ( s === sig ) return; sig = s;
 		x.fillStyle = '#11170f'; x.fillRect( 0, 0, 256, 256 ); x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.strokeStyle = 'rgba(230,224,196,.55)'; x.lineWidth = 4; for ( let i = 0; i < 12; i ++ ) { const a = i * Math.PI / 6; x.beginPath(); x.moveTo( 128 + Math.sin( a ) * 122, 128 - Math.cos( a ) * 122 ); x.lineTo( 128 + Math.sin( a ) * ( i % 3 ? 114 : 106 ), 128 - Math.cos( a ) * ( i % 3 ? 114 : 106 ) ); x.stroke(); }
 		{ const a = ( t / 24 ) * Math.PI * 2; x.fillStyle = '#ffd479'; x.beginPath(); x.arc( 128 - Math.sin( a ) * 112, 128 + Math.cos( a ) * 112, 7, 0, 7 ); x.fill(); } // der Punkt wandert in 24 Stunden herum, mittags steht er oben
+		if ( tipp ) { x.strokeStyle = '#ffd479'; x.lineWidth = 9; x.beginPath(); x.arc( 128, 128, 120, 0, 7 ); x.stroke(); x.fillStyle = '#ffd479'; for ( let i = 0; i < 4; i ++ ) { x.beginPath(); x.roundRect( 92 + ( i % 2 ) * 39, 52 + ( i >> 1 ) * 39, 33, 33, 8 ); x.fill(); } x.fillStyle = '#f4eed8'; x.font = '700 54px system-ui, sans-serif'; x.fillText( vrMenuOpen ? 'Zu' : 'Menü', 128, 192 ); tex.needsUpdate = true; return; } /* der Finger ist nah: das Blatt zeigt, was ein Tipp bewirkt */
 		x.fillStyle = '#f4eed8'; x.font = '700 78px system-ui, sans-serif'; x.fillText( zeit, 128, 142 ); x.font = '600 30px system-ui, sans-serif'; x.fillStyle = '#ffd479'; x.fillText( SEASONS[ season.now ], 128, 72 ); x.fillStyle = '#d9e2cf'; x.font = '600 35px system-ui, sans-serif'; x.fillText( hoch, 128, 184 ); x.fillText( grad, 128, 222 ); tex.needsUpdate = true;
 	}
-	return { g, tex, an: true, temperatur, get k() { return k; }, zeig( sek = 6 ) { bis = bis > 0 ? 0 : sek; }, update( dt ) {
+	const api = { g, tex, an: true, nah: false, temperatur, get k() { return k; }, zeig( sek = 6 ) { bis = bis > 0 ? 0 : sek; }, update( dt ) {
 		const h = hands.left; if ( ! h ) return; U.aermel.value = inVR ? 0.5 : 0.18; for ( const q of Object.values( hands ) ) q.sleeve.scale.z = ! inVR ? 2.5 : 1; bis = Math.max( 0, bis - dt ); if ( ! inVR ) { k = Math.min( 1, Math.max( 0, k + ( bis > 0 && ! steig.on && ! malen.an() && ! glide.on ? dt : - dt ) * 2.6 ) );
 			if ( k > 0 ) { const e = k * k * ( 3 - 2 * k ); camera.getWorldDirection( _f ); _r.set( - _f.z, 0, _f.x ).normalize(); _o.crossVectors( _r, _f ).normalize(); const eng = Math.min( 1, camera.aspect ); _p.copy( camera.position ).addScaledVector( _f, 0.25 ).addScaledVector( _r, 0.055 + 0.02 * eng ).addScaledVector( _o, - 0.045 - 0.4 * ( 1 - e ) ); _d.copy( _o ).multiplyScalar( - 1 ).addScaledVector( _f, - 0.25 ); _e.copy( _r ).multiplyScalar( - 1 ).addScaledVector( _o, - 0.22 ).addScaledVector( _f, 0.05 ); handAn( 'left', _p, _d, _e, 'stab' ); } }
-		g.visible = this.an && h.group.visible; if ( ! g.visible ) return; g.position.copy( h.sleeve.position ); g.quaternion.copy( h.sleeve.quaternion ); g.translateZ( 0.022 ); if ( ( warte -= dt ) < 0 ) { warte = 0.5; male(); }
-	} };
+		g.visible = this.an && h.group.visible; if ( ! g.visible ) return; g.position.copy( h.sleeve.position ); g.quaternion.copy( h.sleeve.quaternion ); g.translateZ( 0.022 ); if ( inVR ) { g.position.applyQuaternion( h.group.quaternion ).add( h.group.position ); g.quaternion.premultiply( h.group.quaternion ); } if ( ( warte -= dt ) < 0 || api.nah !== vorher ) { warte = api.nah ? 0.1 : 0.5; vorher = api.nah; male(); }
+	} }; return api;
 } )();
 const UP = new THREE.Vector3( 0, 1, 0 );
 const _fwd = new THREE.Vector3(), _right = new THREE.Vector3(), _head = new THREE.Vector3();
@@ -8166,7 +8167,7 @@ function vrLocomotion( dt ) {
 	if ( ! session ) return;
 	beams.forEach( b => { b.visible = false; } );
 	updateHands( dt );
-	updateWristButton();
+	updateUhrTipp();
 	updateTiles3D( dt );
 	pollMenuButton( session );
 	let move = [ 0, 0 ], turn = 0, bend = 0;
@@ -9284,11 +9285,11 @@ function updateVRRest( dt ) {
 	}
 	if ( ! handHintShown && ! vrMenuOpen && usingHands() ) { // beim ersten Weglegen der Controller
 		handHintShown = labelHint = true;
-		showVRLabel( 'Finger zusammenhalten, Hand bewegen\nlinke Hand: gehen · rechte Hand: drehen, runter/hoch: beugen\nHandgelenk antippen: Menü', 12 );
+		showVRLabel( 'Finger zusammenhalten, Hand bewegen\nlinke Hand: gehen · rechte Hand: drehen, runter/hoch: beugen\nMenü: mit dem Finger auf die Uhr tippen', 12 );
 	}
 	if ( ! ctlHintShown && ! vrMenuOpen && ! usingHands() && inputs.some( s => s?.gamepad ) ) { // einmal erklären, denn einen Dauerstrahl gibt es nicht
 		ctlHintShown = labelHint = true;
-		showVRLabel( 'Linker Stick: laufen · rechter Stick: drehen, beugen\nTrigger: hinsetzen, nehmen · A/B/X/Y: Menü', 8 );
+		showVRLabel( 'Linker Stick: laufen · rechter Stick: drehen, beugen\nTrigger: hinsetzen, nehmen\nMenü: mit dem rechten Finger auf die Uhr links tippen', 8 );
 	}
 	let key = null;
 	// Kein Strahl im Alltag: Zeigt eine leere Hand kurz auf einen Platz, erscheint nur dessen Schild
@@ -11397,7 +11398,7 @@ const touch = ( () => {
 			if ( seen ) ( { x, y, z } = body.legs[ k ].ankle ); else { const e = U.eye.value; x = e.x + ( k - 0.5 ) * 0.2; z = e.z; y = rest ? 9 : inVR ? rigBase().y - stature.lift : player.y; }
 			const up = y - terrainHeight( x, z );
 			press( 2 + k, x, z, 1 - M.smoothstep( up, 0.2, 0.42 ), 1 - M.smoothstep( up, 0.4, 0.9 ), dt );
-			if ( rest ) { f.wet = false; f.x = x; f.z = z; continue; } // am Steg macht das schon der Körper
+			if ( rest ) { const s = seen && y < 8 ? surface( x, z ) : null; if ( s && ! s.brook && y - 0.14 < s.y ) regung.glied( 3 + k, x, s.y, z, s.y, dt, () => {}, 1.6 ); f.wet = false; f.x = x; f.z = z; continue; } // die Spritzer am Steg macht schon der Körper, hier kommen die Wellen der baumelnden Füße dazu
 			const s = surface( x, z ), wet = !! s && ! s.brook && y - 0.08 < s.y, moved = Math.hypot( x - f.x, z - f.z );
 			f.x = x; f.z = z; f.way = moved < 1 ? f.way + moved : 0; if ( wet ) regung.glied( 3 + k, x, s.y, z, s.y, dt, () => {}, 1 );
 			if ( wet && ( ! f.wet || f.way > 0.4 ) ) { f.way = 0; pond.ring( x, z, f.wet ? 0.5 : 0.8 ); }
@@ -12628,7 +12629,7 @@ gui.hide(); // erscheint über die Kachel „Alle Regler“
 
 // ---------------------------------------------------------------------------
 // VR-Menü: dasselbe lil-gui als Fläche in der 3D-Welt (HTMLMesh), bedient per Laserstrahl
-//   Öffnen/Schließen: Taste A/B/X/Y an einem Controller
+//   Öffnen/Schließen: mit dem rechten Zeigefinger auf die Armbanduhr tippen
 //   Klicken: Zeigefinger-Trigger; Schieberegler: Trigger halten und ziehen
 //   Hinweis: Ausklapplisten (select) kann HTMLMesh in VR nicht öffnen -> hier nur Knöpfe,
 //   Regler und Häkchen.
@@ -13393,7 +13394,7 @@ function updateTiles3D( dt ) {
 			_tp.copy( h.tip ); m.worldToLocal( _tp );
 			if ( Math.abs( _tp.x ) > t.size / 2 || Math.abs( _tp.y ) > t.high / 2 || Math.abs( _tp.z ) > 0.05 ) continue;
 			hover[ i ] = t;
-			if ( Math.abs( _tp.z ) < 0.018 ) { touching = true; if ( pokeReady && menuAge > 0.6 ) { pokeReady = false; runTile( t ); return; } }
+			if ( Math.abs( _tp.z ) < 0.018 ) { touching = true; if ( pokeReady && menuAge > 0.6 && ! uhr.nah ) { pokeReady = false; runTile( t ); return; } }
 		}
 	}
 	if ( ! touching ) pokeReady = true;
@@ -13434,8 +13435,8 @@ let vrMenuOpen = false;
 function setVRMenu( open ) {
 	vrMenuOpen = open;
 	hover.fill( null );
-	if ( ! open ) { scene.remove( vrMenuAnchor ); return; }
-	refreshMenus();
+	vrMenuAnchor.removeFromParent(); if ( ! open ) return;
+	pokeReady = false; refreshMenus();
 	showVRPage( tiles3D );
 	// um den Kopf herum, in Blickrichtung; im Liegen auch zur Kopfneigung passend
 	const xrCam = renderer.xr.getCamera(), m = xrCam.matrixWorld;
@@ -13449,29 +13450,23 @@ function setVRMenu( open ) {
 	vrMenuAnchor.scale.setScalar( usingHands() ? 0.52 : 1 ); // freie Hände: in Reichweite der Finger
 	scene.add( vrMenuAnchor );
 	vrMenuAnchor.updateMatrixWorld( true );
+	if ( steig.on ) rig.attach( vrMenuAnchor ); // bei Fahrt und Flug kommt das Menü mit, statt in der Luft stehen zu bleiben
 }
 
-// Menüknopf für freie Hände: leuchtender Punkt am linken Handgelenk, mit dem rechten Zeigefinger antippen
-const wristBtn = new THREE.Mesh( new THREE.CircleGeometry( 0.016, 32 ), new THREE.MeshBasicNodeMaterial( { transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide } ) );
-{
-	const r = positionLocal.xy.length().div( 0.016 ), pulse = sin( time.mul( 1.6 ) ).mul( 0.12 ).add( 0.88 );
-	const leaf = max( positionLocal.xy.sub( vec2( 0.0035, 0 ) ).length(), positionLocal.xy.add( vec2( 0.0035, 0 ) ).length() ).div( 0.0085 ); // Blattform aus zwei Kreisen
-	wristBtn.material.colorNode = mix( vec3( 0.05, 0.09, 0.06 ), vec3( 1.0, 0.8, 0.45 ), max( smoothstep( 0.9, 1.0, leaf ).oneMinus(), smoothstep( 0.82, 0.88, r ) ).mul( pulse ) );
-	wristBtn.material.opacityNode = smoothstep( 0.95, 1.0, r ).oneMinus().mul( 0.95 );
-}
-wristBtn.visible = false; wristBtn.renderOrder = 940;
-rig.add( wristBtn );
-let wristReady = true;
-function updateWristButton() {
-	const L = hands.left, Rr = hands.right;
-	wristBtn.visible = !! ( L?.seen && L.tracked );
-	if ( ! wristBtn.visible ) return;
-	const w = L.bones.wrist;
-	wristBtn.position.set( 0, 0.034, 0.028 ).applyQuaternion( w.quaternion ).add( w.position );
-	wristBtn.quaternion.copy( w.quaternion ).multiply( _q1.setFromAxisAngle( XAXIS, - Math.PI / 2 ) );
-	if ( ! Rr?.seen ) return;
-	const d = Rr.bones[ 'index-finger-tip' ].position.distanceTo( wristBtn.position );
-	if ( d < 0.026 && wristReady ) { wristReady = false; setVRMenu( ! vrMenuOpen ); } else if ( d > 0.055 ) wristReady = true;
+// Das Menü hängt in VR an der Armbanduhr: linkes Handgelenk ansehen, mit dem rechten Zeigefinger aufs Zifferblatt tippen.
+// Gemessen wird an den echten Händen, auch wenn die sichtbaren gerade an Griffen oder Stöcken festgehalten werden
+let uhrBereit = true;
+const _uq = new THREE.Quaternion(), _ut = new THREE.Vector3(), _uh = new THREE.Vector3();
+function updateUhrTipp() {
+	const L = hands.left, Rr = hands.right, li = inputs.findIndex( s => s?.handedness === 'left' ), re = inputs.findIndex( s => s?.handedness === 'right' );
+	if ( ! L?.seen || ! Rr?.seen || li < 0 || re < 0 || sleep.k > 0 || transition.t >= 0 || pastime.holding( li ) || pastime.holding( re ) || malen.haelt( li ) || malen.haelt( re ) ) { uhr.nah = false; return; }
+	{ const b = inputs[ re ].gamepad?.buttons, zu = inputs[ re ].hand ? Rr.bones[ 'index-finger-tip' ].position.distanceTo( Rr.bones.wrist.position ) < 0.125 : b?.[ 0 ]?.pressed || b?.[ 1 ]?.pressed; if ( zu ) { uhr.nah = false; return; } } // nur mit ausgestrecktem Zeigefinger: greifende Hände beim Klettern oder Paddeln lösen nichts aus
+	_uq.copy( L.sleeve.quaternion ).invert();
+	_ut.copy( Rr.bones[ 'index-finger-tip' ].position ).sub( L.sleeve.position ).applyQuaternion( _uq ); _ut.z -= 0.022; _ut.y -= 0.04; // Mitte des Zifferblatts
+	_uh.setFromMatrixPosition( renderer.xr.getCamera().matrixWorld ); rig.worldToLocal( _uh ).sub( L.sleeve.position ).applyQuaternion( _uq ).normalize();
+	const sieht = _uh.y > 0.3, quer = Math.hypot( _ut.x, _ut.z ), weit = usingHands() ? 0.027 : 0.034; // nur wenn das Blatt zum Gesicht zeigt, sonst ginge es beim Rudern oder Klatschen auf
+	uhr.nah = sieht && _ut.length() < 0.15;
+	if ( sieht && uhrBereit && quer < weit && _ut.y < 0.02 && _ut.y > - 0.045 ) { uhrBereit = false; for ( const i of [ li, re ] ) inputs[ i ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.35, 30 ); setVRMenu( ! vrMenuOpen ); } else if ( _ut.length() > 0.075 ) uhrBereit = true;
 }
 
 function exitVR() {
@@ -13479,7 +13474,7 @@ function exitVR() {
 	if ( session ) session.end();
 }
 
-// Taste A/B/X/Y (Gamepad-Buttons 4 und 5) öffnet/schließt das Menü
+// Taste A/B/X/Y (Gamepad-Buttons 4 und 5) schließt das Menü. Öffnen geht nur über die Uhr, außer es ist bloß eine Hand da
 const menuButtonWasDown = new WeakMap();
 function pollMenuButton( session ) {
 	for ( const src of session.inputSources ) {
@@ -13487,7 +13482,7 @@ function pollMenuButton( session ) {
 		if ( ! b ) continue;
 		const walks = ( gehen.opt || wandern.armed ) && src.handedness === 'right' && b[ 4 ]?.pressed; // mit Gehknopf: A = losgehen und stehen bleiben, B, X und Y bleiben fürs Menü
 		const down = !! ( b[ 4 ]?.pressed || b[ 5 ]?.pressed );
-		if ( down && ! menuButtonWasDown.get( src ) ) { if ( ! walks ) setVRMenu( ! vrMenuOpen ); else if ( vrMenuOpen ) setVRMenu( false ); else gehen.set( ! gehen.on ); }
+		if ( down && ! menuButtonWasDown.get( src ) ) { if ( ! walks ) { if ( vrMenuOpen || ! ( hands.left?.seen && hands.right?.seen ) ) setVRMenu( ! vrMenuOpen ); } else if ( vrMenuOpen ) setVRMenu( false ); else gehen.set( ! gehen.on ); }
 		menuButtonWasDown.set( src, down );
 	}
 }
@@ -14555,7 +14550,7 @@ function updateInfo() {
 	const xr = renderer.xr.isPresenting ? `VR aktiv (${ backend }) – AA: MSAA 4x${ vrOpts.glow ? ' + Bloom' : '' }` : `AA: ${ settings.aa }`;
 	info.innerHTML = `<b>${ backend }</b>  ·  ${ fps } FPS\n${ xr }\n` +
 		`Schatten: ${ settings.shadowType }, ${ settings.shadowRes }²\n` +
-		( renderer.xr.isPresenting ? `Linker Stick: laufen · Rechter Stick: drehen · A/B/X/Y: Menü · Auf Decke, Stamm, Steg, Hütte oder Hängematte zeigen + Trigger: hinsetzen` : MOBILE ? '' : `Esc: Maus frei für das Menü` );
+		( renderer.xr.isPresenting ? `Linker Stick: laufen · Rechter Stick: drehen · Auf die Uhr tippen: Menü · Auf Decke, Stamm, Steg, Hütte oder Hängematte zeigen + Trigger: hinsetzen` : MOBILE ? '' : `Esc: Maus frei für das Menü` );
 }
 
 window.addEventListener( 'resize', () => {
@@ -14766,7 +14761,7 @@ function setSeason( name ) {
 }
 natur?.capture();
 if ( query.has( 'gipfel' ) || place.first === 'gipfel' ) { goPlace( 'gipfel' ); if ( place.first ) applyPlayerCamera( 0 ); else standAt( gipfel.start, gipfel.yaw ); }
-window.__demo = { jahr, uhr, brise, regung, malen, albumPage, tour, STEIG, tauchgang, seeweg, STICH, seefahrt, steig2: steig, bergsee, himmel, sky, pointer, hands, moon, sunDisc, alm, ALM, brotzeit, gehknopf: gehen, wandern, spiel, pfuetzen, steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { jahr, uhr, brise, regung, malen, albumPage, tour, STEIG, tauchgang, seeweg, STICH, seefahrt, steig2: steig, bergsee, himmel, sky, pointer, hands, moon, sunDisc, alm, ALM, brotzeit, gehknopf: gehen, wandern, spiel, pfuetzen, steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
