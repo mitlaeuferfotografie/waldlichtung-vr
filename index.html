@@ -69,6 +69,17 @@
 	#quests footer { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(8,14,12,.96) 30%); }
 	#quests button { min-height: 44px; padding: 0 18px; border: 1px solid rgba(243,230,200,.35); border-radius: 22px; background: rgba(27,38,32,.95); color: #f3e6c8; font: 15px system-ui, sans-serif; cursor: pointer; }
 	#quests button.main { background: #ffd479; border-color: #ffd479; color: #222; font-weight: 600; } #quests button:hover { filter: brightness(1.12); } #quests button:focus-visible { outline: 2px solid #ffdf9a; outline-offset: 2px; }
+	#album { position: fixed; inset: 0; z-index: 22; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; background: rgba(20,14,8,.55); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); overflow: auto; color: #3c2814; font-family: Georgia, 'Times New Roman', serif; }
+	#album.open { opacity: 1; visibility: visible; }
+	#album .card { box-sizing: border-box; width: min(960px, calc(100vw - 24px)); margin: calc(18px + env(safe-area-inset-top)) auto 0; padding: clamp(18px, 4vw, 38px); border-radius: 12px; background: #efe5cd; box-shadow: inset 26px 0 34px -26px rgba(90,60,30,.5), 0 14px 50px rgba(0,0,0,.4); }
+	#album header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; } #album h2 { margin: 0; font: italic 600 clamp(27px, 5vw, 36px)/1.2 Georgia, serif; } #album h3 { margin: 34px 0 14px; font: italic 600 23px/1.3 Georgia, serif; } #album p { margin: 6px 0 18px; line-height: 1.5; } #album p.klein { margin: 26px 0 0; font-size: 14px; }
+	#album .plaetze { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(47%, 250px), 1fr)); gap: clamp(10px, 2vw, 18px); } #album .bilder { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 22px; }
+	#album .platz { display: flex; flex-direction: column; min-width: 0; height: auto; padding: 8px 8px 11px; border: 1px solid rgba(110,76,40,.35); border-radius: 6px; background: #fbf6ea; color: inherit; text-align: center; } #album .platz b { margin-top: 9px; font-size: 16px; } #album small { display: block; font-size: 14px; line-height: 1.5; }
+	#album img { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; background: #e4d8bd; } #album .platz i { display: grid; place-items: center; aspect-ratio: 4/3; border: 2px dashed rgba(110,76,40,.4); }
+	#album figure { margin: 0; padding: 10px 10px 12px; background: #fdfaf2; box-shadow: 0 3px 12px rgba(60,40,20,.25); } #album figcaption { padding: 11px 4px 9px; } #album figcaption b { font-size: 18px; } #album figure div { display: flex; gap: 8px; }
+	#album button { min-height: 44px; padding: 0 16px; border: 1px solid rgba(110,76,40,.45); border-radius: 22px; background: none; color: inherit; font: 15px Georgia, serif; cursor: pointer; } #album button:hover { background: #fff8e6; } #album button:focus-visible { outline: 3px solid #b06f1c; outline-offset: 2px; }
+	#album footer { position: sticky; bottom: 0; display: flex; justify-content: center; padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); } #album button.main { padding: 0 30px; background: #ffd479; border-color: #ffd479; color: #222; font-weight: 600; box-shadow: 0 4px 18px rgba(0,0,0,.35); }
+	.malt #rest { left: auto; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); transform: none; } @media (max-width: 700px) { .malt #rest { left: 50%; right: auto; transform: translateX(-50%); } .malt #rest button { padding: 11px 14px; font-size: 15px; } }
 	#questnote { position: fixed; left: 50%; top: calc(18px + env(safe-area-inset-top)); z-index: 23; display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; max-width: calc(100vw - 150px); padding: 10px 24px 10px 18px; border-radius: 30px; background: rgba(22,32,26,.86); color: #f3e6c8; opacity: 0; transform: translate(-50%, -14px); transition: opacity .6s, transform .6s; pointer-events: none; }
 	#questnote.open { opacity: 1; transform: translate(-50%, 0); } #questnote i { grid-row: span 2; font: 600 24px/1 system-ui, sans-serif; color: #ffcf7a; } #questnote span { font-size: 13px; color: #ffdf9a; } #questnote b { font-weight: 600; line-height: 1.3; }
 	@media (prefers-reduced-motion: reduce) { #questnote { transition: opacity .6s; transform: translate(-50%, 0); } }
@@ -221,6 +232,7 @@
 <button id="menu" aria-label="Menü"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/><path class="zu" d="M6 6 18 18M18 6 6 18" fill="none" stroke="#f3e6c8" stroke-width="2.4" stroke-linecap="round"/></svg></button>
 <button id="werte"></button>
 <div id="quests" role="dialog" aria-label="Freiwillige Quests"></div>
+<div id="album" role="dialog" aria-label="Skizzenbuch"></div>
 <div id="questnote" role="status"></div>
 <div id="rest"><button></button><button style="display:none"></button><button style="display:none"></button></div>
 <button id="gehen">Losgehen</button>
@@ -443,10 +455,12 @@ const aufBruecke = ( x, z ) => { const [ s, t ] = WILD.of( x, z ); return Math.a
 
 // Geländehöhe mit ausgehobenem Teich- und Bachbett
 function terrainHeight( x, z ) {
-	const h = naturalHeight( x, z ) + WEG.rise( x, z );
+	let h = naturalHeight( x, z ) + WEG.rise( x, z );
 	if ( x < - 20 ) {
+		const S = THREE.MathUtils.smoothstep, [ qs, qt ] = WILD.of( x, z ); if ( Math.abs( qs ) < 2.6 && Math.abs( qt ) < WILD.half + 1.5 ) { // an der Holzbrücke liegt der Hang nie über den Bohlen
+			const o = Math.max( 0, Math.abs( qs ) - 1.05, Math.abs( qt ) - WILD.half - 0.1 ), y = WILD.deck( THREE.MathUtils.clamp( qt, - WILD.half, WILD.half ) ) - 0.07 - 0.1 * S( WILD.half - Math.abs( qt ), 0, 0.5 ); if ( h > y ) h = THREE.MathUtils.lerp( y, h, S( o, 0, 1.4 ) ); }
 		const { s, y, b } = wildDist( x, z ); if ( s > b ) return h;
-		const S = THREE.MathUtils.smoothstep; return THREE.MathUtils.lerp( s < 0 ? y - ( b > 1.1 ? 0.34 : 0.2 ) * ( 1 - Math.exp( s / 0.16 ) ) : y + 0.15 * s, h, S( s, 0.05, b ) );
+		return THREE.MathUtils.lerp( s < 0 ? y - ( b > 1.1 ? 0.34 : 0.2 ) * ( 1 - Math.exp( s / 0.16 ) ) : y + 0.15 * s, h, S( s, 0.05, b ) );
 	}
 	if ( x < 5 || x > 31 || z < - 12.5 || z > 6 ) return h;
 	const S = THREE.MathUtils.smoothstep, L = THREE.MathUtils.lerp, p = pondDist( x, z ), { s, y } = brookDist( x, z );
@@ -563,10 +577,14 @@ const quests = ( () => {
 		[ 'spiel', 'pfuetze', 'In eine Pfütze springen', 'Wenn es regnet und noch ein Weilchen danach' ],
 		[ 'himmel', 'wagen', 'Den Großen Wagen finden', 'Nachts hoch in den Himmel schauen' ],
 		[ 'himmel', 'sterne', 'Drei Sternbilder anschauen', 'Den Blick ruhig auf hellen Sternen lassen', 3 ],
+		[ 'malen', 'malen', 'Ein Bild malen', 'Der Zauberpinsel hilft: einfach übers Papier streichen' ],
+		[ 'malen', 'malplatz', 'An allen sechs Malplätzen malen', 'Teich, Wasserfall, Baumgrenze, Gipfel, Bergsee und Berghaus', 6 ],
+		[ 'malen', 'maleigen', 'Einen eigenen Malplatz finden', '„Hier malen“ im Menü stellt die Staffelei auf, wo du gerade bist' ],
+		[ 'malen', 'maljahr', 'In allen vier Jahreszeiten malen', 'Derselbe Platz sieht jedes Mal anders aus', 4 ],
 		[ 'himmel', 'schnuppe', 'Eine Sternschnuppe sehen', 'In klaren Nächten, mit etwas Geduld' ],
 		[ 'himmel', 'jahr', 'Alle vier Jahreszeiten erleben', 'Sie lassen sich im Menü wechseln', 4 ],
 	].map( ( [ area, key, name, hint, n = 1 ] ) => ( { area, key, name, hint, n } ) );
-	const AREAS = { lichtung: 'Auf der Lichtung', weg: 'Auf dem Waldpfad', gipfel: 'Auf dem Gipfel', tour: 'Auf der Bergtour', see: 'Am Bergsee', spiel: 'Spielen in Schnee, Laub & Regen', himmel: 'Himmel & Jahreszeiten' }, KEY = 'waldlichtung-quests';
+	const AREAS = { lichtung: 'Auf der Lichtung', malen: 'Malen', weg: 'Auf dem Waldpfad', gipfel: 'Auf dem Gipfel', tour: 'Auf der Bergtour', see: 'Am Bergsee', spiel: 'Spielen in Schnee, Laub & Regen', himmel: 'Himmel & Jahreszeiten' }, KEY = 'waldlichtung-quests';
 	let st = { seen: {}, melden: false }; // abgehakt wird still; Meldungen gibt es nur, wenn man sie auf der Questseite einschaltet
 	try { const s = JSON.parse( localStorage.getItem( KEY ) ); if ( s && s.seen ) st = { seen: s.seen, melden: s.melden === true }; } catch {}
 	const save = () => { try { localStorage.setItem( KEY, JSON.stringify( st ) ); } catch {} };
@@ -2866,7 +2884,10 @@ const tourLand = ( netz, noise ) => {
 		const zellen = new Map(); q.forEach( ( p, i ) => { const k = Math.floor( p.x / 5 ) * 8192 + Math.floor( p.z / 5 ); zellen.has( k ) ? zellen.get( k ).push( i ) : zellen.set( k, [ i ] ); } );
 		return { pts: q, N: m, ds: v.getLength() / m, nah( x, z, o = {} ) { const a = Math.floor( x / 5 ), b = Math.floor( z / 5 ); let e = 25; o.i = - 1; o.d = 9; for ( let i = a - 1; i <= a + 1; i ++ ) for ( let j = b - 1; j <= b + 1; j ++ ) for ( const n of zellen.get( i * 8192 + j ) ?? [] ) { const d = ( q[ n ].x - x ) ** 2 + ( q[ n ].z - z ) ** 2; if ( d < e ) { e = d; o.i = n; } } if ( o.i < 0 ) return o; const p = q[ o.i ], u = q[ Math.max( 0, o.i - 1 ) ], w = q[ Math.min( m, o.i + 1 ) ], tx = w.x - u.x, tz = w.z - u.z, l = tx * tx + tz * tz || 1, t = M.clamp( ( ( x - p.x ) * tx + ( z - p.z ) * tz ) / l, o.i ? - 0.5 : 0, o.i < m ? 0.5 : 0 ); o.d = Math.hypot( x - p.x - tx * t, z - p.z - tz * t ); o.y = p.y + ( w.y - u.y ) * t; o.q = ( ( z - p.z ) * tx - ( x - p.x ) * tz ) / Math.sqrt( l ); return o; } };
 	} )();
-	const _b = {}, _o = {}, fertig = ( k, r ) => { let h = roh( k, r ); const [ x, z ] = ort( k, r ); if ( k < 0 ) { bahn.nah( x, z, _b ); if ( _b.i >= 0 && _b.d < 4.6 ) h = L( _b.y - 0.04, h, S( _b.d, 1.9, 4.6 ) ); } nah( x, z, _o, true ); return _o.i >= 0 && _o.d < 3.1 ? L( _o.y - 0.04, h, S( _o.d, 1, 3.1 ) ) : h; };
+	const hbA = pts[ halt.b0 - 1 ], hbB = pts[ halt.b1 + 1 ], hbL = Math.hypot( hbB.x - hbA.x, hbB.z - hbA.z ), hbX = ( hbB.x - hbA.x ) / hbL, hbZ = ( hbB.z - hbA.z ) / hbL, unterBruecke = ( x, z, h ) => { // nie höher als ein Stück unter den Brettern
+		const dx = x - hbA.x, dz = z - hbA.z, s = dx * hbX + dz * hbZ, c = Math.abs( dz * hbX - dx * hbZ ), f = 0.95 + ck * 0.5; if ( s < - 0.6 || s > hbL + 0.6 || c > f + 3.2 ) return h;
+		const t = M.clamp( s / hbL, 0, 1 ), y = L( hbA.y, hbB.y, t ) + 0.07 - 2.2 * t * ( 1 - t ) - 0.13 - 0.75 * S( Math.min( s, hbL - s ), 0.1, 2.2 ); return Math.min( h, y + Math.max( 0, h - y ) * S( c, f, f + 3.2 ) ); };
+	const _b = {}, _o = {}, fertig = ( k, r ) => { const [ x, z ] = ort( k, r ); return unterBruecke( x, z, fertig0( k, r ) ); }, fertig0 = ( k, r ) => { let h = roh( k, r ); const [ x, z ] = ort( k, r ); if ( k < 0 ) { bahn.nah( x, z, _b ); if ( _b.i >= 0 && _b.d < 4.6 ) h = L( _b.y - 0.04, h, S( _b.d, 1.9, 4.6 ) ); } nah( x, z, _o, true ); return _o.i >= 0 && _o.d < 3.1 ? L( _o.y - 0.04, h, S( _o.d, 1, 3.1 ) ) : h; };
 	const G = new Float32Array( W * ( NR + 1 ) ); for ( let j = 0; j <= NR; j ++ ) for ( let i = 0; i <= NK; i ++ ) G[ j * W + i ] = fertig( K0 + i * ck, R0 + j * cr );
 	const gk = ( k, r ) => { const a = M.clamp( ( k - K0 ) / ck, 0, NK - 1e-4 ), b = M.clamp( ( r - R0 ) / cr, 0, NR - 1e-4 ), i = Math.floor( a ), j = Math.floor( b ), u = a - i, v = b - j, q = j * W + i; return u + v <= 1 ? G[ q ] + ( G[ q + 1 ] - G[ q ] ) * u + ( G[ q + W ] - G[ q ] ) * v : G[ q + W + 1 ] + ( G[ q + W ] - G[ q + W + 1 ] ) * ( 1 - u ) + ( G[ q + 1 ] - G[ q + W + 1 ] ) * ( 1 - v ); }; // genau auf den Dreiecken
 	const boden = ( x, z ) => gk( ...von( x, z ) ), neigung = ( k, r, e = 0.9 ) => 1 / Math.hypot( ( gk( k + e, r ) - gk( k - e, r ) ) / ( 2 * e ), ( gk( k, r + e ) - gk( k, r - e ) ) / ( 2 * e ), 1 ), drin = ( x, z, m = 9 ) => rand( ...von( x, z ) ) > m;
@@ -3532,7 +3553,7 @@ const waldpfad = ( () => {
 			const p = along( f ); if ( Math.abs( WILD.of( p.x, p.z )[ 1 ] ) < 2.3 && Math.abs( WILD.of( p.x, p.z )[ 0 ] ) < 2 ) continue;
 			const g = new THREE.CylinderGeometry( 0.065, 0.075, q( 1.25, 1.55 ), LOW ? 6 : 9, 1 ).rotateZ( Math.PI / 2 ), w = q( - 0.12, 0.12 );
 			const cant = Math.atan2( ground( p.x + p.dz * 0.6, p.z - p.dx * 0.6 ) - ground( p.x - p.dz * 0.6, p.z + p.dx * 0.6 ), 1.2 ); // liegt quer im Hang
-			list.push( fasern( g, 0, q( 0.45, 0.65 ), q( 0, 40 ) ).rotateZ( cant ).rotateY( Math.atan2( p.dx, p.dz ) + w ).translate( p.x, ground( p.x, p.z ) + 0.005, p.z ) );
+			list.push( fasern( g, 0, q( 0.45, 0.65 ), q( 0, 40 ) ).rotateZ( cant ).rotateY( Math.atan2( p.dx, p.dz ) + w ).translate( p.x, Math.min( ...[ - 0.65, - 0.35, 0, 0.35, 0.65 ].map( e => ground( p.x + p.dz * e, p.z - p.dx * e ) - Math.tan( cant ) * e ) ) - 0.012, p.z ) ); // liegt auf ganzer Länge auf
 		}
 		post( list ).castShadow = false;
 	}
@@ -4185,7 +4206,7 @@ const steig = ( () => {
 		if ( api.gast ) return api.gast.vr( move, dt );
 		if ( api.mode === 'gleit' ) {
 			if ( glide.on ) return; { const weich = v => { const a = Math.abs( v ); return a < 0.15 ? 0 : Math.sign( v ) * ( a - 0.15 ) / 0.85; }; gleit.haende( dt, weich( move[ 0 ] ), weich( move[ 1 ] ) ); } before.copy( api.here ); const d = gleit.go( Math.max( 0, - dead( move[ 1 ] ) ), 0, dt, gleit.griffe[ 0 ].pull, gleit.griffe[ 1 ].pull );
-			if ( d ) { _b.copy( U.eye.value ); rig.position.sub( _b ).applyAxisAngle( UP, d ).add( _b ); rig.quaternion.premultiply( _turnQ.setFromAxisAngle( UP, d ) ); } // die Brille dreht sich mit dem Schirm um den Kopf
+			if ( d ) { headNow( _b ); rig.position.sub( _b ).applyAxisAngle( UP, d ).add( _b ); rig.quaternion.premultiply( _turnQ.setFromAxisAngle( UP, d ) ); } // die Brille dreht sich mit dem Schirm um den Kopf
 			if ( api.on ) rig.position.add( _a.subVectors( api.here, before ) ); rig.updateMatrixWorld(); return;
 		}
 		if ( api.mode === 'seil' ) { if ( glide.on ) return; before.copy( api.here ); zip.go( - dead( move[ 1 ] ), dt ); rig.position.add( _a.subVectors( api.here, before ) ); rig.updateMatrixWorld(); return; }
@@ -4630,7 +4651,8 @@ const bergsee = ( () => {
 	} )();
 	const _w = {}, _b = {}, boden = ( x, z ) => { // Gelände mit eingeschnittenem Weg und Bachbett
 		let y = roh( x, z ); if ( P.e < 0.2 || P.e > 92 || Math.abs( P.s ) > 50 ) return y;
-		weg.nah( x, z, _w ); if ( _w.d < 3.4 ) y = L( _w.y - 0.05 * ( 1 - S( _w.d, 0.2, 0.9 ) ), y, S( _w.d, 0.85, 3.4 ) ); weg.nahB( x, z, _b ); if ( _b.d < 2.2 ) y = Math.min( y, L( _b.y, y, S( _b.d, 0.45, 2.1 ) ) ); return y;
+		weg.nah( x, z, _w ); if ( _w.d < 3.4 ) y = L( _w.y - 0.05 * ( 1 - S( _w.d, 0.2, 0.9 ) ), y, S( _w.d, 0.85, 3.4 ) ); weg.nahB( x, z, _b ); if ( _b.d < 2.2 ) y = Math.min( y, L( _b.y, y, S( _b.d, 0.45, 2.1 ) ) );
+		for ( const b of weg.stege ) { const dx = x - b.x, dz = z - b.z, a = dx * b.tx + dz * b.tz, l = Math.abs( a ), c = Math.abs( dz * b.tx - dx * b.tz ); if ( l < b.L - 0.2 || l > b.L + 1.7 || c > 1.9 ) continue; const ziel = b.y + 0.05 + ( weg.pts[ Math.min( weg.N, b.i + 4 ) ].y - weg.pts[ Math.max( 0, b.i - 4 ) ].y ) / 3.2 * a; y = L( y, ziel, ( 1 - S( l, b.L + 0.15, b.L + 1.7 ) ) * S( l, b.L - 0.2, b.L ) * ( 1 - S( c, 0.85, 1.9 ) ) ); } return y;
 	};
 
 	// --- Steg: gerade hinaus, vorn links eine kleine Plattform. a = Meter vom Ufer weg, b = nach rechts
@@ -4916,7 +4938,7 @@ const seefahrt = ( () => {
 		} else { halten.da = false; halten.k = 0; }
 		const sx = angel.an ? 0 : weich( move[ 0 ] ), sy = angel.an ? 0 : weich( move[ 1 ] ); halten.am = M.clamp( halten.am + ( ! hand && ( sx || sy ) ? dt : - dt ) / 0.3, 0, 1 );
 		_f.copy( steig.here ); const d = kahn.fahr( dt, - sy, sx, hand ); kahn.sitz( steig.here ); steig.eye.copy( steig.here );
-		if ( d ) { _b.copy( U.eye.value ); rig.position.sub( _b ).applyAxisAngle( UP, d ).add( _b ); rig.quaternion.premultiply( _q.setFromAxisAngle( UP, d ) ); }
+		if ( d ) { headNow( _b ); rig.position.sub( _b ).applyAxisAngle( UP, d ).add( _b ); rig.quaternion.premultiply( _q.setFromAxisAngle( UP, d ) ); }
 		rig.position.add( _a.subVectors( steig.here, _f ) ); rig.updateMatrixWorld(); player.pos.set( steig.here.x, 0, steig.here.z ); player.y = LV - 0.1;
 	};
 	const _e2 = V3( 0, 0, 0 ), _f = V3( 0, 0, 0 );
@@ -5085,7 +5107,7 @@ const seeweg = ( () => {
 		const list = [];
 		for ( const b of weg.stege ) {
 			const yaw = Math.atan2( b.tx, b.tz ), neig = - Math.atan( ( pts[ Math.min( N, b.i + 4 ) ].y - pts[ Math.max( 0, b.i - 4 ) ].y ) / 3.2 ), put = ( g, al, tone, lx, ly, lz ) => list.push( fasern( g, al, tone, q( 0, 40 ) ).translate( lx, ly, lz ).rotateX( neig ).rotateY( yaw ).translate( b.x, b.y + 0.09, b.z ) );
-			for ( let a = - b.L + 0.08; a < b.L; a += 0.17 ) put( balken( 1.5 + q( - 0.05, 0.05 ), 0.05, 0.155 ), 0, q( 0.85, 1.25 ), q( - 0.02, 0.02 ), - 0.025, a ); for ( const x of [ - 0.5, 0.5 ] ) put( balken( 0.15, 0.16, b.L * 2 + 0.3 ), 2, 0.7, x, - 0.13, 0 );
+			for ( let a = - b.L + 0.08; a < b.L; a += 0.17 ) put( balken( 1.5 + q( - 0.05, 0.05 ), 0.05, 0.155 ), 0, q( 0.85, 1.25 ), q( - 0.02, 0.02 ), - 0.025, a ); for ( const x of [ - 0.5, 0.5 ] ) put( balken( 0.15, 0.16, b.L * 2 - 0.1 ), 2, 0.7, x, - 0.13, 0 );
 			const u = Math.sign( T.x * 0 + ( F.x * - b.tz + F.z * b.tx ) ) || 1, tal = - u; for ( const a of [ - b.L + 0.2, 0, b.L - 0.2 ] ) put( new THREE.CylinderGeometry( 0.045, 0.055, 1.15, LOW ? 6 : 9, 1 ), 1, 0.8, tal * 0.7, 0.42, a ); put( new THREE.CylinderGeometry( 0.04, 0.045, b.L * 2 + 0.3, LOW ? 6 : 9, 1 ).rotateX( Math.PI / 2 ), 2, 0.95, tal * 0.7, 0.96, 0 ); put( new THREE.CylinderGeometry( 0.028, 0.034, b.L * 2 - 0.3, LOW ? 6 : 8, 1 ).rotateX( Math.PI / 2 ), 2, 0.85, tal * 0.7, 0.5, 0 );
 		}
 		// Stufen aus Rundholz, wo es steiler wird
@@ -5373,7 +5395,7 @@ const tour = ( () => {
 	const gast = { mode: 'kletter', w: null, s: 0, dir: RR.clone(), side: V3( 0, 0, 0 ), tap: 0, v: 0, ueber: 0,
 		stell() { const w = this.w, y = w.y0 + this.s; steig.here.copy( w.V( w.spur( y ), y, w.hierU( y ) ) ); steig.eye.copy( steig.here ).setY( y + EYE ); },
 		rein( w, oben ) {
-			if ( steig.on || transition.t >= 0 ) return; this.w = w; this.s = oben ? w.H : 0; this.v = this.tap = this.ueber = this.auto = 0; for ( const g of griffe ) { g.an = g.zu = false; }
+			if ( steig.on || transition.t >= 0 ) return; this.w = w; this.s = oben ? w.H : 0; this.v = this.tap = this.ueber = this.auto = 0; for ( const g of griffe ) { g.an = g.zu = false; } this.stell(); // erst der neue Platz, dann die Fahrt dorthin
 			runGlide( [ from => { glide.floor = steig.here.y; const to = steig.here.clone().setY( steig.here.y + eyeHeight() ); return { dur: oben ? 2 : 1.2, path: bow( from, from.clone().lerp( to, oben ? 0.6 : 0.5 ).setY( Math.max( from.y, to.y ) + 0.05 ), to ), yaw: YAW, pitch: oben ? - 0.15 : 0.25 }; } ] );
 			steig.gast = gast; steig.mode = 'gast'; steig.on = true; this.stell(); ding( 'haken', 2, steig.here, 0.2 );
 			if ( ! this.erklaert ) { this.erklaert = true; sagen( inVR ? usingHands() ? 'Am Fels oder an den Sprossen festhalten\nund dich Hand über Hand hochziehen' : 'Griff halten und dich hochziehen\noder linker Stick' : MOBILE ? 'Links nach oben wischen: hinaufklettern\nnach unten: hinunter' : 'W hinaufklettern · S hinunter', 8 ); }
@@ -5485,8 +5507,9 @@ const tour = ( () => {
 			vr( move, dt ) {
 				if ( glide.on ) { this.mitte = null; return; } let hebelAb = 0, n = 0, schub = 0; const st = v => Math.abs( v ) > 0.15 ? v : 0;
 				for ( let i = 0; i < 2; i ++ ) { const src = inputs[ i ], h = src && hands[ src.handedness ], g = hand[ i ]; if ( ! h?.seen ) { g.zu = false; continue; } const bt = src.gamepad?.buttons, zu = src.hand ? g.zu ? h.pinch < 0.045 || h.fist < 1.62 : h.pinch < 0.026 || h.fist < 1.4 : Math.max( bt?.[ 0 ]?.value || 0, bt?.[ 1 ]?.value || 0 ) > ( g.zu ? 0.3 : 0.55 ); _p.copy( h.bones[ 'middle-finger-phalanx-proximal' ].position ).applyQuaternion( rig.quaternion ); const d = _p.dot( this.dir ); if ( zu && ! g.zu ) { g.ab = d; touch.buzz?.( i, 0.3, 20 ); } if ( zu ) { hebelAb += M.clamp( ( d - g.ab ) / 0.11, - 1, 1 ); n ++; } const v = ( g.d - d ) / Math.max( dt, 1e-3 ); if ( v > 0.7 && v < 7 ) schub += v * 0.25; g.d = d; g.zu = zu; }
-				const kopf = _u.copy( U.eye.value ).sub( steig.eye ).dot( this.side ); this.mitte ??= kopf; this.mitte += ( kopf - this.mitte ) * Math.min( 1, dt * 0.15 ); const lehne = M.clamp( ( kopf - this.mitte ) / 0.13, - 1, 1 ), gas = - st( move[ 1 ] ) || ( this.art === 'bahn' && n ? hebelAb / n : this.art === 'ski' ? Math.min( 1, schub ) : 0 );
-				_f.copy( steig.here ); const d = this.fahr( dt, M.clamp( gas, - 1, 1 ), M.clamp( st( move[ 0 ] ) + ( Math.abs( lehne ) > 0.2 ? lehne : 0 ), - 1, 1 ) ); if ( d ) { _p.copy( U.eye.value ); rig.position.sub( _p ).applyAxisAngle( UPV, d ).add( _p ); rig.quaternion.premultiply( _q.setFromAxisAngle( UPV, d ) ); } rig.position.add( _p.subVectors( steig.here, _f ) ); rig.updateMatrixWorld(); if ( this.fertig() ) this.raus();
+				const kopf = headNow( _u ).sub( steig.eye ).dot( this.side ); this.mitte ??= kopf; this.mitte += ( kopf - this.mitte ) * Math.min( 1, dt * 0.15 ); const lehne = M.clamp( ( kopf - this.mitte ) / 0.13, - 1, 1 ), gas = - st( move[ 1 ] ) || ( this.art === 'bahn' && n ? hebelAb / n : this.art === 'ski' ? Math.min( 1, schub ) : 0 );
+				_f.copy( steig.here ); const d = this.fahr( dt, M.clamp( gas, - 1, 1 ), M.clamp( st( move[ 0 ] ) + ( Math.abs( lehne ) > 0.2 ? lehne : 0 ), - 1, 1 ) ); if ( d ) { headNow( _p ); rig.position.sub( _p ).applyAxisAngle( UPV, d ).add( _p ); rig.quaternion.premultiply( _q.setFromAxisAngle( UPV, d ) ); } rig.position.add( _p.subVectors( steig.here, _f ) );
+				rig.updateMatrixWorld(); if ( this.fertig() ) this.raus();
 			},
 			nach() { if ( this.art !== 'ski' ) return; for ( let i = 0; i < 2; i ++ ) { // Stöcke in den Händen, am Bildschirm seitlich angedeutet
 				const e = i ? 1 : - 1; if ( inVR ) { const k = inputs.findIndex( s => s?.handedness === ( i ? 'right' : 'left' ) ), h = k >= 0 && hands[ inputs[ k ].handedness ]; stock[ i ].visible = !! h?.seen; if ( h?.seen ) { stock[ i ].position.copy( h.bones[ 'middle-finger-phalanx-proximal' ].position ).applyMatrix4( rig.matrixWorld ); } } else stock[ i ].position.copy( steig.eye ).addScaledVector( this.side, e * 0.4 ).addScaledVector( this.dir, 0.4 - 0.05 * Math.sin( this.ph * 0.4 + i * 3 ) ).y -= 0.6; stock[ i ].rotation.set( - 0.75, this.yaw, e * 0.1, 'YXZ' ); } },
@@ -6213,7 +6236,7 @@ const wildbach = ( () => {
 		const list = [], n = Math.round( half * 2 / 0.19 ), log = ( a, b, r, tone ) => { const d = b.clone().sub( a ), L = d.length(), g = fasern( new THREE.CylinderGeometry( r * 0.94, r, L, LOW ? 7 : 11, 3 ), 1, tone, q( 0, 40 ) ); g.applyQuaternion( new THREE.Quaternion().setFromUnitVectors( V3( 0, 1, 0 ), d.normalize() ) ).translate( ( a.x + b.x ) / 2, ( a.y + b.y ) / 2, ( a.z + b.z ) / 2 ); list.push( g.toNonIndexed() ); };
 		const p = ( s, t, y ) => { const [ x, z ] = at( s, t ); return V3( x, deck( t ) + y, z ); };
 		for ( let i = 0; i < n; i ++ ) { const t = - half + ( i + 0.5 ) * half * 2 / n, [ x, z ] = at( q( - 0.02, 0.02 ), t ), slope = ( deck( t - 0.05 ) - deck( t + 0.05 ) ) / 0.1; list.push( fasern( balken( q( 1.58, 1.7 ), 0.05, half * 2 / n - 0.018 ), 0, q( 0.78, 1.12 ), q( 0, 40 ) ).rotateX( Math.atan( slope ) ).rotateY( turn + q( - 0.012, 0.012 ) ).translate( x, deck( t ) - 0.027 + q( - 0.004, 0.004 ), z ).toNonIndexed() ); }
-		for ( const s of [ - 0.55, 0.55 ] ) for ( let k = 0; k < 4; k ++ ) { const a = - half - 0.15 + k * ( half * 2 + 0.3 ) / 4, b = a + ( half * 2 + 0.3 ) / 4; log( p( s, a, - 0.16 ), p( s, b, - 0.16 ), 0.105, 0.6 ); }
+		for ( const s of [ - 0.55, 0.55 ] ) for ( let k = 0; k < 4; k ++ ) { const a = - half + 0.06 + k * ( half * 2 - 0.12 ) / 4, b = a + ( half * 2 - 0.12 ) / 4; log( p( s, a, - 0.16 ), p( s, b, - 0.16 ), 0.105, 0.6 ); }
 		for ( const s of [ - 0.8, 0.8 ] ) {
 			const T = [ - half + 0.1, - 0.62, 0.62, half - 0.1 ]; for ( const t of T ) log( p( s, t, - 0.32 ), p( s + Math.sign( s ) * 0.03, t, 0.94 ), 0.052, q( 0.75, 0.95 ) );
 			for ( const [ y, r ] of [ [ 0.9, 0.046 ], [ 0.48, 0.034 ] ] ) { log( p( s, - half - 0.1, y ), p( s, - 0.6, y ), r, 0.95 ); log( p( s, - 0.66, y ), p( s, 0.66, y ), r, 0.9 ); log( p( s, 0.6, y ), p( s, half + 0.1, y ), r, 0.86 ); }
@@ -7343,7 +7366,7 @@ function onSessionStart() {
 	rig.position.set( player.pos.x, walkHeight( player.pos.x, player.pos.z ), player.pos.z );
 	rig.rotation.set( 0, player.yaw, 0 );
 	stopKnob( 0 ); stopKnob( 1 ); closeScreenMenu();
-	if ( rest ) alignIn = 0.6; // saß man schon: Platz übernehmen, sobald die Kopfhaltung bekannt ist
+	anker.neu = steig.on ? 0.6 : 0; if ( rest ) alignIn = 0.6; // saß man schon: Platz übernehmen, sobald die Kopfhaltung bekannt ist
 	renderer.xr.getReferenceSpace()?.addEventListener?.( 'reset', () => { if ( rest ) alignIn = 0.1; } ); // Meta-Taste „neu zentrieren“
 	if ( document.pointerLockElement ) document.exitPointerLock();
 	batch.setOn( true );
@@ -7603,7 +7626,7 @@ function updateHands( dt ) {
 			const b = src.gamepad?.buttons || [], trig = b[ 0 ]?.value || 0, sq = b[ 1 ]?.value || 0;
 			const thumb = [ 3, 4, 5 ].some( k => b[ k ]?.touched || b[ k ]?.pressed );
 			// Daumen, Zeige-, Mittel-, Ring-, kleiner Finger: 0 = gestreckt, 1 = Faust
-			const goal = steig.gleit.greift( src.handedness ) || steig.on && steig.gast?.greift( src.handedness ) ? [ 0.85, 0.95, 0.95, 0.95, 0.95 ] : pastime.holding( i ) ? [ 0.75, 0.72, 0.78, 0.8, 0.82 ] : [ thumb ? 0.9 : 0.7, 0.04 + 0.6 * trig, 0.78 + 0.22 * sq, 0.8 + 0.2 * sq, 0.82 + 0.18 * sq ];
+			const goal = steig.gleit.greift( src.handedness ) || steig.on && steig.gast?.greift( src.handedness ) ? [ 0.85, 0.95, 0.95, 0.95, 0.95 ] : pastime.holding( i ) ? [ 0.75, 0.72, 0.78, 0.8, 0.82 ] : malen.haelt( i ) ? [ 0.85, 0.42, 0.7, 0.85, 0.9 ] : [ thumb ? 0.9 : 0.7, 0.04 + 0.6 * trig, 0.78 + 0.22 * sq, 0.8 + 0.2 * sq, 0.82 + 0.18 * sq ];
 			const k = 1 - Math.exp( - 16 * dt );
 			_wm.copy( grip.matrix ).multiply( GRIP[ src.handedness ] );
 			_wm.decompose( h.bones.wrist.position, h.bones.wrist.quaternion, _hv );
@@ -7707,6 +7730,25 @@ function updateStature( dt, moving ) {
 	rig.position.y += stature.lift - was;
 }
 
+// Beim Klettern, Fahren und Fliegen bleibt der Kopf bei seinem Platz: Wer im Zimmer umhergeht, die Brille neu ausrichtet oder mittendrin aufsetzt, landet sonst im Fels oder in der Luft
+const anker = { an: null, r: 0, y: 0, neu: 0 }, _ak = new THREE.Vector3();
+function steigAnker( dt ) {
+	if ( ! steig.on || glide.on || transition.t >= 0 ) { anker.an = null; return; }
+	headNow( _ak ); const { here } = steig, dx = here.x - _ak.x, dz = here.z - _ak.z, l = Math.hypot( dx, dz ), y = rig.position.y - stature.lift - here.y, wer = steig.gast ?? steig.mode, k = 1 - Math.exp( - dt * 3 );
+	if ( anker.neu > 0 ) { anker.an = null; if ( ( anker.neu -= dt ) <= 0 ) rig.position.add( _ak.subVectors( steig.eye, _ak ) ); return; }
+	if ( anker.an !== wer ) { anker.an = wer; anker.r = Math.max( 0.6, Math.min( l, 1.2 ) + 0.3 ); anker.y = y; return; }
+	if ( l > anker.r ) { const e = ( 1 - anker.r / l ) * k; rig.position.x += dx * e; rig.position.z += dz * e; }
+	if ( Math.abs( y - anker.y ) > 0.3 ) rig.position.y -= ( y - anker.y ) * k;
+}
+// Steht man still und der Boden ist trotzdem anderswo ( nach einem Ausstieg, oder weil man im Zimmer ein paar Schritte gegangen ist ), geht es sanft dorthin
+const erde = { t: 0, p: { x: 0, z: 0 } };
+function erden( dt, rx0, rz0 ) {
+	if ( rest || steig.on || transition.t >= 0 || glide.on || place.mit ) { erde.t = 0; return; }
+	const p = erde.p; p.x = _head.x + rig.position.x - rx0; p.z = _head.z + rig.position.z - rz0; pushOutOfTrees( p );
+	const d = walkHeight( p.x, p.z ) + stature.lift - rig.position.y; erde.t = Math.abs( d ) > ( erde.t > 0.8 ? 0.02 : 0.2 ) ? erde.t + dt : 0;
+	if ( erde.t > 0.8 ) rig.position.y += THREE.MathUtils.clamp( d * ( 1 - Math.exp( - dt * 4 ) ), - 6 * dt, 6 * dt );
+}
+
 let spur = null;
 function vrLocomotion( dt ) {
 	if ( ! inVR ) return;
@@ -7737,7 +7779,7 @@ function vrLocomotion( dt ) {
 	updateVRRest( dt );
 	if ( rest && Math.hypot( ...move ) > 0.8 ) standUp(); // kräftig drücken = aufstehen
 	const auto = gehen.step( dt ); spur = null; if ( auto && Math.hypot( ...move ) < 0.2 ) { move = [ 0, - auto ]; spur = gehen.spur; }
-	if ( steig.on ) { bendOff(); steig.vr( move, dt ); vrMove( dt, [ 0, 0 ], turn, swing ); steig.nach( dt ); return; }
+	if ( steig.on ) { if ( rest ) { rest = null; restChanged(); } bendOff(); steig.vr( move, dt ); steigAnker( dt ); vrMove( dt, [ 0, 0 ], turn, swing ); steig.nach( dt ); return; }
 	bendOff(); // Gehen, Drehen und Augenhöhe rechnen mit aufrechtem Körper
 	vrMove( dt, move, turn, swing || ( spur && Math.abs( turn ) < 0.15 ? - wandern.turn / THREE.MathUtils.degToRad( vrOpts.turnSpeed ) : 0 ) );
 	bendOn( dt, bend );
@@ -7801,13 +7843,15 @@ function vrMove( dt, move, turn, swing ) {
 	} else if ( snapReady && Math.abs( turn ) > 0.7 ) { snapReady = false; angle = - Math.sign( turn ) * THREE.MathUtils.degToRad( vrOpts.snapDeg ); }
 	if ( Math.abs( turn ) < 0.3 ) snapReady = true;
 	if ( angle ) {
+		if ( steig.on ) headNow( _head ); // in voller Fahrt hat sich der Platz in diesem Bild schon weiterbewegt
 		rig.position.sub( _head ).applyAxisAngle( UP, angle ).add( _head );
 		rig.quaternion.premultiply( _turnQ.setFromAxisAngle( UP, angle ) );
 	}
 
 	// Kopf-Position nach der Bewegung abschätzen, Kollision + Gelände folgen
 	updateStature( dt, !! ( mx || my ) );
-	if ( ! mx && ! my ) return;
+	if ( ! mx && ! my ) { erden( dt, rx0, rz0 ); return; }
+	erde.t = 0;
 	const hx = _head.x + rig.position.x - rx0, hz = _head.z + rig.position.z - rz0;
 	const p = { x: hx, z: hz };
 	pushOutOfTrees( p );
@@ -7815,6 +7859,312 @@ function vrMove( dt, move, turn, swing ) {
 	rig.position.z += p.z - hz;
 	rig.position.y = walkHeight( p.x, p.z ) + stature.lift;
 }
+
+// ---------------------------------------------------------------------------
+// Malen: eine Staffelei, die an festen Malplätzen wartet oder dort steht, wo man sie aufstellt ( „Hier malen“ ).
+//   Das Blatt liegt auf der Grafikkarte: Jeder Strich ist eine Reihe kleiner Tupfer in RT „farbe“ ( Farbe malgenommen mit Deckkraft ).
+//   „vorlage“ ist die Landschaft von diesem Platz aus, einmal aufgenommen und zum Aquarell umgerechnet; in Alpha steht die Bleistiftskizze.
+//   Der Zauberpinsel tupft Farben aus der Vorlage, alle anderen Pinsel ihre eigene. VR: mit der Pinselspitze hinfassen · PC: Maus · Handy: Finger
+// ---------------------------------------------------------------------------
+const malen = ( () => {
+	const M = THREE.MathUtils, W = 1024, H = 768, BW = 0.56, BH = 0.42, RAND = 0.02, rnd = ( a, b ) => a + Math.random() * ( b - a );
+	const audio = { strich: null }, ding = ( n, v, p, g ) => klang.audio.ding?.( n, v, p, g );
+	const sagen = ( t, sec = 7 ) => { if ( inVR ) { labelHint = true; showVRLabel( t, sec ); } else { steig.gleit.hilfe( t.replace( '\n', ' · ' ), sec ); document.getElementById( 'flughilfe' ).style.bottom = 'calc(20px + env(safe-area-inset-bottom))'; } };
+
+	// --- Blätter auf der Grafikkarte. Zeile 0 ist oben, deshalb beim Lesen v umdrehen
+	const rt = ( o = {} ) => new THREE.RenderTarget( W, H, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, ...o } );
+	const farbe = rt(), alt = [ rt(), rt(), rt(), rt() ], vorlage = rt(), zwischen = rt(), druck = rt(), sicht = rt( { type: THREE.HalfFloatType, depthBuffer: true, samples: LOW ? 0 : 4 } ), mittel = new THREE.RenderTarget( 1, 1, { depthBuffer: false, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter } );
+	const lies = ( r, u ) => texture( r.texture, vec2( u.x, u.y.oneMinus() ) );
+	const ortho = new THREE.OrthographicCamera( - 1, 1, 1, - 1, 0, 1 ), tisch = new THREE.Scene(), voll = new THREE.Mesh( new THREE.PlaneGeometry( 2, 2 ) ); voll.frustumCulled = false; tisch.add( voll );
+	const quad = f => { const m = new THREE.MeshBasicNodeMaterial( { fog: false, depthTest: false, depthWrite: false, blending: THREE.NoBlending } ); m.vertexNode = vec4( positionGeometry.xy, 0.5, 1 ); m.fragmentNode = f( uv() ); return m; };
+	function zeichne( ziel, szene, kamera, wischen = false ) {
+		const r = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), xr = renderer.xr.enabled, ac = renderer.autoClear; renderer.xr.enabled = false; renderer.autoClear = wischen;
+		try { renderer.setRenderTarget( ziel ); renderer.render( szene, kamera ); } finally { renderer.setRenderTarget( r, face ); renderer.xr.enabled = xr; renderer.autoClear = ac; }
+	}
+	const fuelle = ( ziel, mat ) => { voll.material = mat; voll.visible = true; tupfer.visible = false; zeichne( ziel, tisch, ortho ); };
+	const leerMat = quad( () => vec4( 0 ) ), kopie = alt.map( r => quad( u => lies( r, u ) ) ), sichere = quad( u => lies( farbe, u ) );
+
+	// --- Tupfer: Borsten laufen längs des Strichs, die Körnung des Papiers lässt kleine Stellen frei
+	const MAX = 320, AS = new THREE.InstancedBufferAttribute( new Float32Array( MAX * 4 ), 4 ), AA = new THREE.InstancedBufferAttribute( new Float32Array( MAX * 2 ), 2 ); AS.setUsage( THREE.DynamicDrawUsage ); AA.setUsage( THREE.DynamicDrawUsage );
+	const tg = new THREE.InstancedBufferGeometry(); { const p = new THREE.PlaneGeometry( 2, 2 ); tg.index = p.index; tg.setAttribute( 'position', p.attributes.position ); tg.setAttribute( 'uv', p.attributes.uv ); tg.setAttribute( 'aS', AS ); tg.setAttribute( 'aA', AA ); }
+	const pinselFarbe = uniform( new THREE.Vector3( 0.2, 0.4, 0.6 ) ), korn = u => noise2( u.mul( vec2( 176, 132 ) ) ).mul( 0.6 ).add( noise2( u.mul( vec2( 61, 46 ) ).add( 7 ) ).mul( 0.4 ) );
+	const tupfMat = art => {
+		const m = new THREE.MeshBasicNodeMaterial( { fog: false, depthTest: false, depthWrite: false, transparent: true } ), S = attribute( 'aS', 'vec4' ), P = positionGeometry.xy, c = cos( S.w ), s = sin( S.w );
+		const o = vec2( P.x.mul( c ).sub( P.y.mul( s ) ), P.x.mul( s ).add( P.y.mul( c ) ) ).mul( S.z ), u = S.xy.add( vec2( o.x.mul( H / W ), o.y ) ), vu = varying( u ), vp = varying( P ), va = varying( attribute( 'aA', 'vec2' ) );
+		m.vertexNode = vec4( u.mul( 2 ).sub( 1 ), 0.5, 1 );
+		const weich = smoothstep( art === 'zauber' ? 0.2 : 0.5, 1, vp.length() ).oneMinus(), borste = smoothstep( - 0.45, 0.35, noise2( vec2( vp.y.mul( 4.2 ).add( va.y ), vp.x.mul( 0.25 ).add( va.y.mul( 3 ) ) ) ) ), a = weich.mul( mix( float( 0.3 ), float( 1 ), borste ) ).mul( smoothstep( - 0.75, 0.05, korn( vu ).add( va.x.mul( 0.5 ) ) ).mul( 0.6 ).add( 0.4 ) ).mul( va.x ).clamp( 0, 1 );
+		m.fragmentNode = vec4( art === 'zauber' ? lies( vorlage, vu ).rgb : art === 'farbe' ? pinselFarbe : vec3( 0 ), a );
+		if ( art === 'wasser' ) { m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.ZeroFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; } // sauberer, nasser Pinsel nimmt Farbe wieder auf
+		return m;
+	};
+	const TUPF = { farbe: tupfMat( 'farbe' ), zauber: tupfMat( 'zauber' ), wasser: tupfMat( 'wasser' ) }, tupfer = new THREE.Mesh( tg, TUPF.farbe ); tupfer.frustumCulled = false; tisch.add( tupfer );
+	const reihe = []; // wartende Tupfer: u, v, Größe, Richtung, Deckkraft, Borstenbild
+	function tupfe() {
+		while ( reihe.length ) {
+			const l = reihe.splice( 0, MAX ); l.forEach( ( t, i ) => { AS.setXYZW( i, t[ 0 ], t[ 1 ], t[ 2 ], t[ 3 ] ); AA.setXY( i, t[ 4 ], t[ 5 ] ); } );
+			AS.needsUpdate = AA.needsUpdate = true; tg.instanceCount = l.length; voll.visible = false; tupfer.visible = true; tupfer.material = TUPF[ art() ]; zeichne( farbe, tisch, ortho );
+		}
+	}
+
+	// --- Landschaft → Aquarell: zweimal Kuwahara-Filter ( jede Stelle nimmt die ruhigste Nachbarschaft an, so entstehen Farbflächen ), dann Kanten als Bleistift
+	const px = vec2( 1 / W, 1 / H ), messen = quad( () => { let s = vec3( 0 ); for ( let i = 0; i < 9; i ++ ) for ( let j = 0; j < 7; j ++ ) { const c = lies( sicht, vec2( ( i + 0.5 ) / 9, ( j + 0.5 ) / 7 ) ).rgb.clamp( 0, 20 ); s = s.add( c.add( 0.0004 ).log() ); } return vec4( s.div( 63 ).exp(), 1 ); } ), zart = texture( mittel.texture, vec2( 0.5 ) ).rgb, hell = float( 0.41 ).div( dot( zart, vec3( 0.2126, 0.7152, 0.0722 ) ).max( 0.0004 ) ).clamp( 0.2, 400 );
+	const ton = c => { const e = c.max( 0 ).mul( hell ), b = e.div( e.add( 0.62 ) ).mul( 1.3 ).clamp( 0, 1 ).pow( 1 / 2.1 ), l = dot( b, vec3( 0.3, 0.59, 0.11 ) ); return mix( vec3( l ), b, 1.3 ).mul( 0.92 ).add( 0.06 ).clamp( 0, 1 ); };
+	const kuwahara = ( hole, weit ) => u => {
+		let best = null, klein = null;
+		for ( const [ sx, sy ] of [ [ - 1, - 1 ], [ 1, - 1 ], [ - 1, 1 ], [ 1, 1 ] ] ) {
+			let sum = vec3( 0 ), q = vec3( 0 ); for ( let i = 0; i < 3; i ++ ) for ( let j = 0; j < 3; j ++ ) { const c = hole( u.add( px.mul( vec2( sx * i, sy * j ).mul( weit ) ) ) ).toVar(); sum = sum.add( c ); q = q.add( c.mul( c ) ); }
+			const m = sum.div( 9 ).toVar(), s = dot( q.div( 9 ).sub( m.mul( m ) ).abs(), vec3( 1 ) ).toVar();
+			if ( ! best ) { best = m; klein = s; } else { const k = s.lessThan( klein ); best = select( k, m, best ).toVar(); klein = select( k, s, klein ).toVar(); }
+		}
+		return vec4( best, 1 );
+	};
+	const zitter = u => u.add( vec2( noise2( u.mul( 23 ) ), noise2( u.mul( 23 ).add( 9 ) ) ).mul( 0.0035 ) );
+	const schritt1 = quad( kuwahara( u => ton( lies( sicht, u ).rgb ), 2 ) ), schritt2 = quad( u => kuwahara( v => lies( zwischen, v ).rgb, 2.6 )( zitter( u ) ) );
+	const schritt3 = quad( u => {
+		const L = ( x, y ) => dot( lies( druck, u.add( px.mul( vec2( x, y ).mul( 1.6 ) ) ) ).rgb, vec3( 0.3, 0.59, 0.11 ) ), gx = L( 1, 0 ).sub( L( - 1, 0 ) ), gy = L( 0, 1 ).sub( L( 0, - 1 ) ), k = vec2( gx, gy ).length(), c = lies( druck, u ).rgb;
+		const strich = smoothstep( 0.025, 0.13, k ).mul( noise2( u.mul( vec2( 90, 68 ) ) ).mul( 0.35 ).add( 0.8 ) ), fleck = noise2( u.mul( vec2( 9, 7 ) ) ).mul( 0.05 ).add( noise2( u.mul( vec2( 31, 23 ) ) ).mul( 0.03 ) );
+		return vec4( c.mul( fleck.add( 1 ) ).mul( smoothstep( 0.06, 0.3, k ).mul( - 0.16 ).add( 1 ) ).clamp( 0, 1 ), strich.clamp( 0, 1 ) );
+	} );
+
+	// --- So sieht das Blatt aus: Papier, Bleistift, Farbe; ein schmaler Rand bleibt weiß wie unter Klebeband
+	const skizze = uniform( 0 ), blattBild = u => {
+		const k = korn( u ), p = lies( farbe, u ), r = min( min( u.x, u.x.oneMinus() ).mul( W / H ), min( u.y, u.y.oneMinus() ) ).add( noise2( u.mul( 70 ) ).mul( 0.0012 ) ), innen = smoothstep( RAND, RAND + 0.002, r ), a = p.a.mul( innen );
+		const papier = vec3( 0.955, 0.935, 0.89 ).mul( k.mul( 0.022 ).add( 0.985 ) ), stift = lies( vorlage, u ).a.mul( innen ).mul( skizze ).mul( smoothstep( - 0.7, 0.3, k ).mul( 0.5 ).add( 0.5 ) );
+		return mix( papier, vec3( 0.25, 0.24, 0.26 ), stift.mul( 0.85 ) ).mul( a.oneMinus() ).add( p.rgb.mul( innen ).mul( k.mul( 0.05 ).add( 1 ) ) );
+	};
+	const druckMat = quad( u => vec4( blattBild( u ), 1 ) );
+
+	// ======================= Staffelei =======================
+	const group = new THREE.Group(); group.visible = false; group.userData.everywhere = true; scene.add( group );
+	const bemalt = ( g, r, gr, b, faser = 0 ) => { const n = g.index ? g.toNonIndexed() : g; for ( const k of Object.keys( n.attributes ) ) if ( k !== 'position' && k !== 'normal' ) n.deleteAttribute( k ); const c = n.attributes.position.count; n.setAttribute( 'color', new THREE.Float32BufferAttribute( Array.from( { length: c }, () => [ r, gr, b, faser ] ).flat(), 4 ) ); return n; };
+	const LUX = U.night.mul( 0.05 ).add( 0.004 ), lack = new THREE.MeshStandardNodeMaterial( { roughness: 0.7 } ); { const c = attribute( 'color', 'vec4' ), p = positionGeometry, maser = noise2( p.xz.mul( vec2( 9, 130 ) ).add( p.y.mul( vec2( 60, 7 ) ) ) ).mul( 0.3 ).add( noise2( p.zy.mul( vec2( 55, 6 ) ) ).mul( 0.16 ) ); lack.colorNode = c.rgb.mul( maser.mul( c.a ).add( 1 ) ); lack.emissiveNode = lack.colorNode.mul( LUX ); }
+	const HOLZ = [ 0.44, 0.27, 0.13, 1 ], DUNKEL = [ 0.27, 0.155, 0.075, 1 ], teil = ( list, wo ) => { const m = new THREE.Mesh( mergeGeometries( list ), lack ); m.castShadow = m.receiveShadow = true; wo.add( m ); return m; };
+	const latte = ( a, b, r0, r1 = r0, f = HOLZ ) => { const d = V3( ...b ).sub( V3( ...a ) ), l = d.length(); return bemalt( new THREE.CylinderGeometry( r1, r0, l, 7 ).translate( 0, l / 2, 0 ), ...f ).applyMatrix4( new THREE.Matrix4().compose( V3( ...a ), new THREE.Quaternion().setFromUnitVectors( V3( 0, 1, 0 ), d.normalize() ), V3( 1, 1, 1 ) ) ); };
+	const kasten = ( w, h, t, x, y, z, f = HOLZ ) => bemalt( new THREE.BoxGeometry( w, h, t ).translate( x, y, z ), ...f );
+	const blatt = new THREE.Group(), brett = new THREE.Group(); blatt.position.set( 0, 1.0, - 0.64 ); blatt.rotation.x = - 0.24; brett.position.set( 0, 0.735, - 0.43 ); brett.rotation.x = 0.24; group.add( blatt, brett ); blatt.updateMatrix(); brett.updateMatrix();
+	const hocker = new THREE.Group(); group.add( hocker );
+	teil( [ latte( [ - 0.07, 1.46, - 0.76 ], [ - 0.38, - 0.06, - 0.5 ], 0.014, 0.017 ), latte( [ 0.07, 1.46, - 0.76 ], [ 0.38, - 0.06, - 0.5 ], 0.014, 0.017 ), latte( [ 0, 1.44, - 0.78 ], [ 0, - 0.06, - 1.24 ], 0.014, 0.017 ), latte( [ - 0.3, 0.34, - 0.56 ], [ 0.3, 0.34, - 0.56 ], 0.01 ), latte( [ - 0.25, 0.6, - 0.61 ], [ - 0.33, 0.705, - 0.33 ], 0.009 ), latte( [ 0.25, 0.6, - 0.61 ], [ 0.33, 0.705, - 0.33 ], 0.009 ), bemalt( new THREE.SphereGeometry( 0.022, 10, 8 ).translate( 0, 1.465, - 0.765 ), 0.62, 0.45, 0.2, 0.2 ) ], group );
+	teil( [ kasten( BW + 0.05, BH + 0.05, 0.012, 0, 0, - 0.009, [ 0.5, 0.35, 0.2, 0.7 ] ), kasten( BW + 0.02, 0.018, 0.05, 0, - BH / 2 - 0.034, 0.004 ), kasten( 0.05, 0.03, 0.03, 0, BH / 2 + 0.03, 0, DUNKEL ) ], blatt );
+	teil( [ bemalt( new THREE.CylinderGeometry( 0.17, 0.165, 0.035, 20 ), ...HOLZ ).translate( 0, 0.47, 0.06 ), ...[ 0.5, 2.6, 4.7 ].map( a => latte( [ Math.sin( a ) * 0.11, 0.46, 0.06 + Math.cos( a ) * 0.11 ], [ Math.sin( a ) * 0.2, - 0.06, 0.06 + Math.cos( a ) * 0.2 ], 0.015, 0.012, DUNKEL ) ) ], hocker );
+	const papierMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.95 } ), papierRoh = blattBild( uv() ).max( 0 ), papierFarbe = mix( vec3( dot( papierRoh, vec3( 0.3, 0.59, 0.11 ) ) ), papierRoh, 1.4 ).max( 0 ).pow( 3.1 ).mul( 1.08 ); /* kräftiger, weil das Gesamtbild Helles sanft ausbleicht */ papierMat.colorNode = papierFarbe; papierMat.emissiveNode = papierFarbe.mul( U.night.mul( - 0.2 ).add( 0.34 ) ); // nachts ganz schwach von selbst, sonst sähe man die Farben nicht
+	const bogen = new THREE.Mesh( new THREE.PlaneGeometry( BW, BH ), papierMat ); bogen.receiveShadow = true; bogen.userData.immerNeu = true; blatt.add( bogen );
+
+	// --- Malbrett: Wasserglas, zwölf Näpfe, Mischschale, vier Pinsel, vier Schildchen. Lage in Metern auf dem Brett, x nach rechts, z zu einem hin
+	const FARBEN = [ [ 0.97, 0.96, 0.93 ], [ 0.98, 0.86, 0.22 ], [ 0.93, 0.6, 0.16 ], [ 0.86, 0.27, 0.16 ], [ 0.76, 0.2, 0.42 ], [ 0.46, 0.27, 0.58 ], [ 0.13, 0.13, 0.15 ], [ 0.42, 0.27, 0.16 ], [ 0.72, 0.55, 0.3 ], [ 0.55, 0.72, 0.27 ], [ 0.16, 0.4, 0.24 ], [ 0.16, 0.34, 0.68 ] ]; FARBEN.push( [ 0.5, 0.75, 0.93 ], [ 0.98, 0.74, 0.66 ] );
+	const PINSEL = [ { name: 'fein', r: 0.0075, op: 0.5 }, { name: 'mittel', r: 0.022, op: 0.34 }, { name: 'breit', r: 0.052, op: 0.24 }, { name: 'zauber', r: 0.085, op: 0.32 } ], lin = c => c.map( v => v ** 2.2 );
+	const dinge = [], ding2 = ( id, x, z, w, t, go, wart = 0.05, hoch = 0.035 ) => { const d = { id, x, z, w, t, go, wart, hoch }; dinge.push( d ); return d; };
+	{
+		const list = [ kasten( 0.78, 0.016, 0.262, 0, - 0.009, 0 ), kasten( 0.78, 0.012, 0.01, 0, 0.004, 0.126, DUNKEL ), kasten( 0.78, 0.012, 0.01, 0, 0.004, - 0.126, DUNKEL ) ];
+		FARBEN.forEach( ( f, i ) => { const x = - 0.262 + ( i % 7 ) * 0.045, z = - 0.082 + Math.floor( i / 7 ) * 0.047; list.push( bemalt( new THREE.BoxGeometry( 0.039, 0.011, 0.04 ).translate( x, 0.004, z ), 0.78, 0.77, 0.74 ), bemalt( new THREE.CylinderGeometry( 0.0155, 0.0165, 0.006, 18 ).translate( x, 0.0085, z ), ...lin( f ) ) ); ding2( 'napf', x, z, 0.022, 0.0225, () => nimm( f ) ); } );
+		list.push( bemalt( new THREE.LatheGeometry( [ [ 0, 0.002 ], [ 0.036, 0.003 ], [ 0.045, 0.012 ], [ 0.047, 0.012 ], [ 0.04, - 0.001 ] ].map( p => new THREE.Vector2( ...p ) ), 28 ).translate( 0.083, 0, - 0.058 ), 0.8, 0.79, 0.76 ), bemalt( new THREE.CircleGeometry( 0.0385, 28 ).rotateX( - Math.PI / 2 ).translate( 0.083, 0.0048, - 0.058 ), 0.86, 0.85, 0.82 ) );
+		for ( let i = 0; i < 4; i ++ ) list.push( kasten( 0.05, 0.007, 0.012, 0.162 + i * 0.055, 0.003, - 0.035, DUNKEL ), kasten( 0.05, 0.007, 0.012, 0.162 + i * 0.055, 0.003, 0.05, DUNKEL ) );
+		teil( list, brett ); ding2( 'schale', 0.083, - 0.058, 0.045, 0.045, () => mische(), 0.05 );
+	}
+	const schaleFarbe = uniform( new THREE.Vector3( 1, 1, 1 ) ), schaleAn = uniform( 0 ), glasFarbe = uniform( new THREE.Vector3( 0.6, 0.72, 0.76 ) );
+	{ const m = new THREE.MeshStandardNodeMaterial( { roughness: 0.35, transparent: true } ); m.colorNode = schaleFarbe.pow( 2.2 ); m.emissiveNode = m.colorNode.mul( LUX ); m.opacityNode = schaleAn.mul( smoothstep( 0.49, 0.44, uv().sub( 0.5 ).length().add( noise2( uv().mul( 7 ) ).mul( 0.03 ) ) ) ); const o = new THREE.Mesh( new THREE.CircleGeometry( 0.038, 28 ).rotateX( - Math.PI / 2 ).translate( 0.083, 0.0062, - 0.058 ), m ); o.receiveShadow = true; brett.add( o ); }
+	{ // Wasserglas
+		const g = new THREE.MeshStandardNodeMaterial( { roughness: 0.08, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false, color: 0xdfeef0 } ), o = new THREE.Mesh( new THREE.CylinderGeometry( 0.033, 0.029, 0.082, 24, 1, true ).translate( 0, 0.041, 0 ), g ), m = new THREE.MeshStandardNodeMaterial( { roughness: 0.1, transparent: true, opacity: 0.72 } ), w = new THREE.Mesh( new THREE.CylinderGeometry( 0.0305, 0.028, 0.052, 24 ).translate( 0, 0.028, 0 ), m ); m.colorNode = glasFarbe.pow( 2.2 ); m.emissiveNode = m.colorNode.mul( LUX );
+		const gl = new THREE.Group(); gl.add( w, o ); gl.position.set( - 0.335, 0, - 0.055 ); gl.rotation.x = - 0.24; w.renderOrder = 20; o.renderOrder = 21; brett.add( gl ); ding2( 'wasser', - 0.335, - 0.055, 0.036, 0.04, () => wasche(), 0.05, 0.095 );
+	}
+	const SCHILD = [ [ 'skizze', 'Skizze', 0.3 ], [ 'zurueck', 'Rückgängig', 0.3 ], [ 'fertig', 'Fertig', 0.55 ], [ 'buch', 'Skizzenbuch', 0.45 ] ], sc = Object.assign( document.createElement( 'canvas' ), { width: 1560, height: 524 } ), stex = new THREE.CanvasTexture( sc ); stex.colorSpace = THREE.SRGBColorSpace; stex.anisotropy = 8;
+	SCHILD.forEach( ( [ id, , wart ], i ) => ding2( id, - 0.325 + i * 0.108, 0.088, 0.05, 0.026, () => TUN[ id ](), wart ) ); PINSEL.forEach( ( p, i ) => { p.x = 0.162 + i * 0.055; ding2( 'pinsel' + i, p.x, 0.0, 0.027, 0.12, () => greif( i ), 0.22 ); } );
+	{
+		const g = sc.getContext( '2d' ), q = 2000, X = x => ( x + 0.39 ) * q, Z = z => ( z + 0.131 ) * q; g.textAlign = 'center'; g.textBaseline = 'middle';
+		SCHILD.forEach( ( [ , t ], i ) => { const x = X( - 0.325 + i * 0.108 ), y = Z( 0.088 ); g.fillStyle = t === 'Fertig' ? '#e9c069' : '#efe3c6'; g.beginPath(); g.roundRect( x - 99, y - 46, 198, 92, 22 ); g.fill(); g.strokeStyle = 'rgba(70,42,18,.55)'; g.lineWidth = 4; g.stroke(); g.fillStyle = '#3a2410'; g.font = `700 ${ t.length > 9 ? 31 : 40 }px "Trebuchet MS", system-ui, sans-serif`; g.fillText( t, x, y + 2 ); } );
+		g.fillStyle = '#2c1a0b'; g.font = '700 27px "Trebuchet MS", system-ui, sans-serif'; PINSEL.forEach( p => g.fillText( p.name, X( p.x ), Z( 0.108 ) ) );
+		const m = new THREE.MeshStandardNodeMaterial( { roughness: 0.9, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: - 2, polygonOffsetUnits: - 2 } ), t = texture( stex ); m.colorNode = t.rgb; m.opacityNode = t.a; m.emissiveNode = t.rgb.mul( LUX.mul( 1.6 ) ); const o = new THREE.Mesh( new THREE.PlaneGeometry( 0.78, 0.262 ).rotateX( - Math.PI / 2 ).translate( 0, 0.0005, 0 ), m ); o.receiveShadow = true; brett.add( o );
+	}
+	const ringOn = uniform( 0 ), ringVoll = uniform( 0 ), ring = ( () => { const m = new THREE.MeshBasicNodeMaterial( { transparent: true, depthTest: false, depthWrite: false, fog: false } ), p = uv().sub( 0.5 ).mul( 2 ), r = p.length(); m.colorNode = vec3( 1, 0.78, 0.35 ).mul( mix( float( 1 ), float( 0.5 ), U.night ) ); m.opacityNode = smoothstep( 0.8, 0.84, r ).mul( smoothstep( 0.96, 1, r ).oneMinus() ).mul( ringOn ).mul( mix( float( 0.5 ), float( 1 ), step( atan( p.x, p.y ).div( 6.28319 ).add( 0.5 ), ringVoll ) ) ); const o = new THREE.Mesh( new THREE.PlaneGeometry( 1, 1 ).rotateX( - Math.PI / 2 ), m ); o.renderOrder = 930; o.visible = false; brett.add( o ); return o; } )();
+
+	// --- Pinsel: Spitze im Nullpunkt, Stiel nach +y
+	const spitzeFarbe = uniform( new THREE.Vector3( 0.8, 0.7, 0.5 ) ), goldMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.4 } ); goldMat.colorNode = vec3( 0.9, 0.6, 0.16 ); goldMat.emissiveNode = vec3( 1, 0.62, 0.16 ).mul( sin( time.mul( 2.6 ) ).mul( 0.25 ).add( 0.75 ) ).mul( U.night.mul( - 0.45 ).add( 0.75 ) );
+	const nassMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.3 } ); nassMat.colorNode = spitzeFarbe.pow( 2.2 ); nassMat.emissiveNode = nassMat.colorNode.mul( LUX );
+	PINSEL.forEach( ( p, i ) => {
+		const d = [ 0.0022, 0.0045, 0.0085, 0.0075 ][ i ], l = [ 0.014, 0.018, 0.022, 0.024 ][ i ], lack2 = [ [ 0.3, 0.05, 0.04 ], [ 0.05, 0.12, 0.28 ], [ 0.05, 0.2, 0.1 ], [ 0.42, 0.26, 0.05 ] ][ i ], o = p.o = new THREE.Group(), rund = ( pts, ...f ) => bemalt( new THREE.LatheGeometry( pts.map( q => new THREE.Vector2( ...q ) ), 12 ), ...f );
+		teil( [ rund( [ [ d * 1.05, l - 0.001 ], [ d * 1.12, l + 0.004 ], [ 0.0042, l + 0.03 ], [ 0.0042, l + 0.032 ] ], 0.6, 0.58, 0.54 ), rund( [ [ 0.0041, l + 0.032 ], [ 0.0056, l + 0.05 ], [ 0.004, 0.13 ], [ 0.0025, 0.2 ], [ 0, 0.202 ] ], ...lack2 ) ], o );
+		p.haar = new THREE.Mesh( new THREE.LatheGeometry( [ [ 0.0001, 0 ], [ d * 0.55, l * 0.22 ], [ d * 1.1, l * 0.6 ], [ d, l ] ].map( q => new THREE.Vector2( ...q ) ), 12 ), i === 3 ? goldMat : new THREE.MeshStandardNodeMaterial( { color: 0xa8814e, roughness: 0.8 } ) ); p.haar.userData.trocken = p.haar.material; o.add( p.haar );
+		p.q = new THREE.Quaternion().multiplyQuaternions( brett.quaternion, new THREE.Quaternion().setFromAxisAngle( V3( 1, 0, 0 ), Math.PI / 2 ) ); p.p = V3( p.x, 0.0125, - 0.104 ).applyMatrix4( brett.matrix ); o.position.copy( p.p ); o.quaternion.copy( p.q ); group.add( o );
+	} );
+
+	// ======================= Malplätze =======================
+	// Feste Plätze stehen neben den schönsten Bänken; seit = Meter zur Seite, vor = Meter nach vorn, dreh = anderer Blick als von der Bank
+	const PLATZ = {
+		teich: { name: 'Am Teich', place: 'lichtung', x: 11.4, z: - 3.9, yaw: 2.66 },
+		fall: { name: 'Am Wasserfall', place: 'lichtung', bei: wildbach.bank, seit: 1.7, vor: 0, dreh: 0.45, neig: - 0.2 },
+		grenze: { name: 'An der Baumgrenze', place: 'lichtung', bei: waldpfad.bank, seit: 1.9, vor: 0, dreh: 3.55, neig: 0.06 },
+		gipfel: { name: 'Auf dem Gipfel', place: 'gipfel', zone: 'oben', bei: gipfel.spot, seit: 1.9, vor: 0, dreh: 0.38 },
+		see: { name: 'Am Bergsee', place: 'gipfel', zone: 'see', bei: bergsee.spots.seebank, seit: 1.9, vor: 0 },
+		haus: { name: 'Am Berghaus', place: 'gipfel', zone: 'tour', bei: SEESPOTS.tourbank, seit: 1.9, vor: 1.55, dreh: 0.25 }
+	};
+	for ( const k in PLATZ ) { const p = PLATZ[ k ]; p.key = k; if ( ! p.bei ) continue; const o = Object.values( p.bei.poses )[ 0 ], y = o.yaw; p.yaw = y + ( p.dreh ?? 0 ); p.x = o.eye.x + Math.cos( y ) * p.seit - Math.sin( y ) * p.vor; p.z = o.eye.z - Math.sin( y ) * p.seit - Math.cos( y ) * p.vor; }
+	const hoehe = ( p, x, z ) => p.hoehe ? p.hoehe( x, z ) : p.place === 'lichtung' ? terrainHeight( x, z ) : p.zone === 'see' ? gipfel.see.hoch( x, z ) : p.zone === 'tour' ? gipfel.tourHoch( x, z ) : gipfel.high( x, z );
+	const spot = { name: 'Staffelei', verb: 'malen', place: 'lichtung', zone: 'oben', wide: 0.6, seat: 0, aim: V3( 0, - 99, 0 ), exit: V3( 0, 0, 0 ), when: () => group.visible, poses: { sitzen: { eye: V3( 0, 0, 0 ), yaw: 0, pitch: - 0.47 } } }, pose = spot.poses.sitzen, EYE0 = V3( 0, 0, 0 );
+	SEESPOTS.staffelei = spot; const hindernis = [ { ax: 1e5, az: 0, bx: 1e5, bz: 0, r: 0.5 }, { ax: 1e5, az: 0, bx: 1e5, bz: 0, r: 0.35 } ]; obstacles.push( ...hindernis );
+	let hier = null, frei = null, warte = 0, da = 1;
+	function stelle( p ) { // die eine Staffelei an diesen Platz
+		hier = p; const fx = - Math.sin( p.yaw ), fz = - Math.cos( p.yaw ), y = hoehe( p, p.x, p.z ), ya = hoehe( p, p.x - fx * 0.75, p.z - fz * 0.75 ), yv = hoehe( p, p.x + fx * 0.55, p.z + fz * 0.55 );
+		const boden = Math.max( y, yv - 0.05 ); group.position.set( p.x, boden, p.z ); group.rotation.y = p.yaw; group.updateMatrixWorld( true );
+		EYE0.set( p.x, boden + 1.2, p.z ); pose.eye.copy( EYE0 ); pose.yaw = p.yaw; spot.seat = boden + 0.49; spot.place = p.place; spot.zone = p.zone ?? 'oben'; spot.name = `Staffelei ${ p.name[ 0 ].toLowerCase() }${ p.name.slice( 1 ) }`; if ( p === frei ) spot.name = 'Deine Staffelei';
+		spot.aim.set( p.x + fx * 0.6, boden + 0.95, p.z + fz * 0.6 ); spot.exit.set( p.x - fx * 0.75, ya, p.z - fz * 0.75 );
+		const l = p.place === 'lichtung' ? 0 : 1e5; hindernis.forEach( ( o, i ) => { o.ax = o.bx = p.x + fx * ( i ? - 0.05 : 0.72 ) + l; o.az = o.bz = p.z + fz * ( i ? - 0.05 : 0.72 ); } );
+		_inv.copy( group.matrixWorld ).invert();
+	}
+	const _inv = new THREE.Matrix4(), blattInv = blatt.matrix.clone().invert(), brettInv = brett.matrix.clone().invert(), amOrt = p => p.place === place.now && ( p.place === 'lichtung' || ( p.zone ?? 'oben' ) === gipfel.zone ) && ! place.mit;
+	function suche() { // welcher Platz ist in der Nähe? Eine selbst aufgestellte Staffelei bleibt, bis man weggeht
+		const e = U.eye.value; if ( frei && ( ! amOrt( frei ) || Math.hypot( frei.x - e.x, frei.z - e.z ) > 40 ) ) frei = null;
+		let best = frei, d = 70; if ( ! frei ) for ( const p of Object.values( PLATZ ) ) { const w = amOrt( p ) ? Math.hypot( p.x - e.x, p.z - e.z ) : 1e9; if ( w < d ) { d = w; best = p; } }
+		if ( best && best !== hier ) stelle( best ); group.visible = !! best && amOrt( best );
+	}
+	function aufstellen() { // „Hier malen“: Hocker vor die Füße, Staffelei davor
+		if ( rest || steig.on || transition.t >= 0 ) return;
+		const c = ( inVR ? renderer.xr.getCamera() : camera ).matrixWorld.elements, yaw0 = Math.atan2( c[ 8 ], c[ 10 ] ), e = U.eye.value, p = { x: 0, z: 0 }, y0 = walkHeight( e.x, e.z );
+		for ( const [ dy, vor ] of [ [ 0, 0.75 ], [ 0, 0.3 ], [ 0.35, 0.6 ], [ - 0.35, 0.6 ], [ 0.8, 0.5 ], [ - 0.8, 0.5 ] ] ) {
+			const yaw = yaw0 + dy, fx = - Math.sin( yaw ), fz = - Math.cos( yaw ), ok = [ 0, 0.55, 1.1 ].every( t => { const x = e.x + fx * ( vor + t ), z = e.z + fz * ( vor + t ), h = walkHeight( x, z ); p.x = x; p.z = z; pushOutOfTrees( p ); return Math.abs( h - y0 ) < 0.14 + 0.16 * t && Math.hypot( p.x - x, p.z - z ) < 0.12; } );
+			if ( ! ok ) continue;
+			frei = { key: 'frei', name: 'An deinem Platz', place: place.now, zone: gipfel.zone, x: e.x + fx * vor, z: e.z + fz * vor, yaw, hoehe: walkHeight }; stelle( frei ); da = 0; group.visible = true; ding( 'steg', 1, spot.aim, 0.25 ); sitDown( 'staffelei', 'sitzen' ); return;
+		}
+		sagen( 'Hier ist kein guter Stand für die Staffelei.\nGeh ein paar Schritte weiter.', 5 );
+	}
+	const zu = k => { const p = PLATZ[ k ]; if ( rest?.spot === spot && hier === p ) return; frei = null; const los = () => { stelle( p ); if ( amOrt( p ) ) group.visible = true; sitDown( 'staffelei', 'sitzen' ); }; if ( rest?.spot === spot ) fadeTo( () => { rest = null; restChanged(); setTimeout( los, 0 ); } ); else los(); };
+
+	// ======================= Blatt =======================
+	const kamera = new THREE.PerspectiveCamera( 44, W / H, 0.25, 600 ), sam = { laeuft: false, bereit: false, gleich: false, platz: null };
+	kamera.rotation.order = 'YXZ';
+	function ohneMich( f ) { const weg = [ group, rig, body.inner, vrLabel ].filter( o => o.visible ); for ( const o of weg ) o.visible = false; try { return f(); } finally { for ( const o of weg ) o.visible = true; } }
+	async function aufnehmen() { // die Landschaft von hier: Programme vorab übersetzen lassen, dann ein einziges Bild
+		if ( sam.laeuft ) { sam.nochmal = true; return; } sam.laeuft = true; sam.bereit = sam.nochmal = false; sam.platz = hier;
+		kamera.position.copy( EYE0 ); kamera.rotation.set( hier.neig ?? 0.02, hier.yaw + ( hier.blick ?? 0 ), 0 ); kamera.far = camera.far; kamera.updateProjectionMatrix(); kamera.updateMatrixWorld();
+		try { let p; ohneMich( () => { const r = sam.vorher = renderer.getRenderTarget(), xr = sam.xr = renderer.xr.enabled; renderer.xr.enabled = false; renderer.setRenderTarget( sicht ); try { p = renderer.compileAsync( scene, kamera ); } finally { renderer.setRenderTarget( r ); renderer.xr.enabled = xr; } } ); await p; if ( renderer.getRenderTarget() === sicht ) { renderer.setRenderTarget( sam.vorher ?? null ); renderer.xr.enabled = sam.xr; } } catch ( e ) { console.warn( 'Malvorlage nicht vorbereitet:', e ); }
+		sam.gleich = true;
+	}
+	function belichten() {
+		sam.gleich = false; if ( place.now === 'lichtung' ) forest.update( [ kamera ], false ); ohneMich( () => zeichne( sicht, scene, kamera, true ) );
+		fuelle( mittel, messen ); fuelle( zwischen, schritt1 ); fuelle( druck, schritt2 ); fuelle( vorlage, schritt3 ); sam.laeuft = false; sam.bereit = true; if ( sam.nochmal ) aufnehmen();
+	}
+	let gemalt = 0, merke = [], nr = 0, wechsel = 0, zeigSkizze = true;
+	function neuesBlatt() { reihe.length = 0; fuelle( farbe, leerMat ); gemalt = 0; merke = []; skizze.value = 0; schaleAn.value = 0; schale = null; aufnehmen(); }
+	async function bild() { // Blatt als Bilddatei
+		tupfe(); fuelle( druck, druckMat ); const d = await renderer.readRenderTargetPixelsAsync( druck, 0, 0, W, H ), c = Object.assign( document.createElement( 'canvas' ), { width: W, height: H } ), g = c.getContext( '2d' ), id = g.createImageData( W, H ), kopf = ! renderer.backend.isWebGPUBackend, z = d.length / H;
+		for ( let y = 0; y < H; y ++ ) id.data.set( d.subarray( ( kopf ? H - 1 - y : y ) * z, ( kopf ? H - 1 - y : y ) * z + W * 4 ), y * W * 4 );
+		g.putImageData( id, 0, 0 ); return new Promise( r => c.toBlob( r, 'image/jpeg', 0.92 ) );
+	}
+	async function fertig( still = false ) { // ins Skizzenbuch und ein neues Blatt
+		if ( wechsel > 0 || sam.laeuft ) return;
+		if ( gemalt < 12 ) { if ( ! still ) sagen( 'Noch ist das Blatt leer.\nMal ein paar Striche, dann kommt es ins Skizzenbuch.', 4 ); return; }
+		const p = sam.platz ?? hier, wann = Object.keys( DAY ).find( isDay ), eintrag = { platz: p.key, ort: p.name, zeit: season.now, tag: wann, datum: Date.now() }; if ( ! still ) { wechsel = 2; ding( 'streif', 1, spot.aim, 0.5 ); }
+		gemalt = 0;
+		try { eintrag.bild = await bild(); await album.neu( eintrag ); quests.hit( 'malen' ); if ( PLATZ[ p.key ] ) quests.hit( 'malplatz', p.key ); else quests.hit( 'maleigen' ); quests.hit( 'maljahr', season.now ); if ( ! still ) sagen( 'Dein Bild liegt jetzt im Skizzenbuch.', 4 ); } catch ( e ) { console.warn( e ); sagen( 'Das Bild ließ sich nicht speichern.\nDer Browser gibt keinen Speicher frei.', 6 ); }
+	}
+
+	// ======================= Pinsel und Farbe =======================
+	let pinsel = 3, letzter = 1, nass = false, hatFarbe = false, schale = null, hand = - 1; const bunt = [ 0.16, 0.34, 0.68 ], art = () => pinsel === 3 ? 'zauber' : nass ? 'wasser' : 'farbe';
+	function zeigFarbe() { pinselFarbe.value.set( ...bunt ); spitzeFarbe.value.set( ...( nass ? [ 0.62, 0.66, 0.64 ] : bunt ) ); PINSEL.forEach( ( p, i ) => { if ( i < 3 ) p.haar.material = i === pinsel && ( nass || hatFarbe ) ? nassMat : p.haar.userData.trocken; } ); }
+	const normal = () => { if ( pinsel === 3 ) greif( letzter, true ); };
+	function greif( i, still ) { tupfe(); if ( i < 3 ) letzter = i; pinsel = i; zeigFarbe(); if ( ! still ) ding( 'klack', 0, spot.aim, 0.16 ); }
+	function nimm( f ) { tupfe(); normal(); bunt.splice( 0, 3, ...f ); nass = false; hatFarbe = true; zeigFarbe(); touch.audio.dip?.( spot.aim, 0.12 ); }
+	const mix2 = ( a, b ) => { const m = a.map( ( v, i ) => ( Math.sqrt( ( v ** 2.2 + 0.015 ) * ( b[ i ] ** 2.2 + 0.015 ) ) * 0.72 + ( v ** 2.2 + b[ i ] ** 2.2 ) * 0.14 ) ** ( 1 / 2.2 ) ), l = m[ 0 ] * 0.3 + m[ 1 ] * 0.59 + m[ 2 ] * 0.11; return m.map( v => M.clamp( l + ( v - l ) * 1.25, 0, 1 ) ); }; // wie echte Farbe: Blau und Gelb gibt Grün
+	function mische() { tupfe(); normal(); if ( nass || ! hatFarbe ) { if ( ! schale ) return; bunt.splice( 0, 3, ...schale ); nass = false; hatFarbe = true; } else { schale = schale ? mix2( schale, bunt ) : [ ...bunt ]; bunt.splice( 0, 3, ...schale ); } schaleFarbe.value.set( ...schale ); schaleAn.value = 1; zeigFarbe(); touch.audio.dip?.( spot.aim, 0.08 ); }
+	function wasche() { tupfe(); normal(); if ( nass ) { schale = null; schaleAn.value = 0; } else if ( hatFarbe ) { const g = glasFarbe.value; g.lerp( _a.set( ...bunt ), 0.22 ); } nass = true; zeigFarbe(); touch.audio.dip?.( spot.aim, 0.5 ); }
+	function zurueck() { tupfe(); const m = merke.pop(); if ( ! m ) return; fuelle( farbe, kopie[ m[ 0 ] ] ); gemalt = m[ 1 ]; ding( 'streif', 0, spot.aim, 0.3 ); }
+	const TUN = { skizze() { zeigSkizze = ! zeigSkizze; ding( 'klack', 1, spot.aim, 0.16 ); }, zurueck, fertig: () => { fertig(); }, buch() { album.zeig?.(); } };
+
+	// --- Striche: weiche Kurve durch die Punkte, darauf Tupfer in gleichem Abstand
+	const zug = { an: false, u: 0, v: 0, mu: 0, mv: 0, rest: 0, bild: 0, d: 0.5, weg: 0, w: 0 }, A = W / H;
+	function setz( u, v, d, w ) { const p = PINSEL[ pinsel ]; if ( pinsel === 3 && ! sam.bereit ) return; reihe.push( [ u, v, p.r * ( 0.55 + 0.75 * d ) * rnd( 0.96, 1.04 ), w, p.op * ( 0.65 + 0.5 * d ), zug.bild ] ); gemalt ++; }
+	function ansetzen( u, v, d ) { const i = nr ++ % 4; tupfe(); fuelle( alt[ i ], sichere ); merke = merke.filter( m => m[ 0 ] !== i ); merke.push( [ i, gemalt ] ); Object.assign( zug, { an: true, u, v, mu: u, mv: v, rest: 0, bild: rnd( 0, 50 ), d } ); setz( u, v, d, rnd( 0, 6 ) ); }
+	function ziehen( u, v, d, schluss = false ) {
+		if ( ! zug.an ) return; const mu = schluss ? u : ( zug.u + u ) / 2, mv = schluss ? v : ( zug.v + v ) / 2, l = Math.hypot( ( mu - zug.mu ) * A, mv - zug.mv ); if ( ! schluss && Math.hypot( ( u - zug.u ) * A, v - zug.v ) < 0.0015 ) { zug.d += ( d - zug.d ) * 0.2; return; }
+		const schritt = PINSEL[ pinsel ].r * 0.24, n = Math.max( 2, Math.ceil( l * 1.15 / schritt * 2 ) ); let x = zug.mu, y = zug.mv;
+		for ( let i = 1; i <= n; i ++ ) { const k = i / n, a = ( 1 - k ) ** 2, b = 2 * k * ( 1 - k ), c = k * k, nx = a * zug.mu + b * zug.u + c * mu, ny = a * zug.mv + b * zug.v + c * mv, s = Math.hypot( ( nx - x ) * A, ny - y ); zug.rest += s; if ( zug.rest >= schritt ) { zug.rest = 0; zug.w = Math.atan2( ny - y, ( nx - x ) * A ); setz( nx, ny, M.lerp( zug.d, d, k ), zug.w ); } x = nx; y = ny; }
+		zug.weg += l; zug.u = u; zug.v = v; zug.mu = mu; zug.mv = mv; zug.d = d;
+	}
+	const absetzen = () => { if ( zug.an && Math.hypot( ( zug.u - zug.mu ) * A, zug.v - zug.mv ) > 0.002 ) ziehen( zug.u, zug.v, zug.d, true ); zug.an = false; }; // das letzte Stück gehört noch dazu
+
+	// ======================= Bedienung =======================
+	const _a = V3( 0, 0, 0 ), _b = V3( 0, 0, 0 ), _c = V3( 0, 0, 0 ), _t = V3( 0, 0, 0 ), _d1 = V3( 0, 0, 0 ), _q = new THREE.Quaternion(), HOCH = V3( 0, 1, 0 ), an = () => !! rest && rest.spot === spot && transition.t < 0 && ! glide.on;
+	const aufBlatt = p => { _b.copy( p ).applyMatrix4( blattInv ); return { u: _b.x / BW + 0.5, v: _b.y / BH + 0.5, d: _b.z }; }, unter = ( x, z, y, extra ) => dinge.find( d => Math.abs( x - d.x ) < d.w + extra && Math.abs( z - d.z ) < d.t + extra && y < d.hoch && y > - 0.07 );
+	// PC und Handy: ein Strahl durch den Mauszeiger
+	const maus = { x: 0, y: 0, da: false, id: null, ziel: null }; let war = false, tick = 0, tempo = 0, zeiger = '';
+	function strahl( x, y ) { _a.set( x / innerWidth * 2 - 1, 1 - y / innerHeight * 2, 0.5 ).unproject( camera ).sub( camera.position ).normalize(); _c.copy( camera.position ).applyMatrix4( _inv ); _d1.copy( _a ).transformDirection( _inv ); }
+	function triff( x, y ) {
+		strahl( x, y ); const r = {};
+		{ const o = _a.copy( _c ).applyMatrix4( brettInv ), d = _b.copy( _d1 ).transformDirection( brettInv ), t = ( 0.006 - o.y ) / d.y; if ( t > 0 ) { const px2 = o.x + d.x * t, pz = o.z + d.z * t; let f = unter( px2, pz, 0.006, 0 ); const g = dinge.find( q => q.id === 'wasser' ), tg2 = ( 0.06 - o.y ) / d.y; if ( ! f && Math.abs( o.x + d.x * tg2 - g.x ) < g.w && Math.abs( o.z + d.z * tg2 - g.z ) < g.t ) f = g; r.ding = f; if ( Math.abs( px2 ) < 0.39 && Math.abs( pz ) < 0.131 ) r.brett = [ px2, pz ]; } }
+		if ( ! r.ding ) { const o = _a.copy( _c ).applyMatrix4( blattInv ), d = _b.copy( _d1 ).transformDirection( blattInv ), t = - o.z / d.z; if ( t > 0 ) { r.u = ( o.x + d.x * t ) / BW + 0.5; r.v = ( o.y + d.y * t ) / BH + 0.5; r.blatt = r.u > - 0.015 && r.u < 1.015 && r.v > - 0.015 && r.v < 1.015; } }
+		return r;
+	}
+	renderer.domElement.addEventListener( 'pointerdown', e => {
+		if ( inVR || ! an() || maus.id !== null || e.button > 0 ) return; maus.x = e.clientX; maus.y = e.clientY; maus.da = true; const t = triff( e.clientX, e.clientY );
+		if ( t.ding ) { maus.id = e.pointerId; maus.ziel = 'ding'; t.ding.go(); } else if ( t.blatt && wechsel <= 0 ) { maus.id = e.pointerId; maus.ziel = 'blatt'; ansetzen( t.u, t.v, 0.6 ); }
+		if ( maus.id !== null ) try { renderer.domElement.setPointerCapture( e.pointerId ); } catch { /* geht auch ohne */ }
+	} );
+	addEventListener( 'pointermove', e => {
+		if ( inVR || ! an() ) return; if ( maus.id !== null && e.pointerId !== maus.id ) return; maus.x = e.clientX; maus.y = e.clientY; maus.da = e.pointerType === 'mouse' || maus.id !== null;
+		if ( maus.ziel === 'blatt' ) for ( const c of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [ e ] ) { const t = triff( c.clientX, c.clientY ); if ( t.u !== undefined ) ziehen( t.u, t.v, e.pointerType === 'pen' ? 0.2 + 0.8 * c.pressure : 0.6 ); }
+	} );
+	for ( const ev of [ 'pointerup', 'pointercancel' ] ) addEventListener( ev, e => { if ( e.pointerId !== maus.id ) return; if ( ev === 'pointerup' && maus.ziel === 'blatt' ) { const t = triff( e.clientX, e.clientY ); if ( t.u !== undefined ) ziehen( t.u, t.v, 0.5 ); } maus.id = maus.ziel = null; if ( e.pointerType !== 'mouse' ) maus.da = false; absetzen(); } );
+	addEventListener( 'keydown', e => { if ( an() && ! inVR && e.code === 'KeyZ' && ! e.repeat ) zurueck(); } );
+
+	// VR: Die Spitze liegt vor Daumen und Zeigefinger; was sie ( oder der Zeigefinger der anderen Hand ) berührt, zählt
+	const fass = [ 0, 1 ].map( () => ( { ding: null, t: 0, getan: false } ) ), spitze = [ V3( 0, 0, 0 ), V3( 0, 0, 0 ) ]; let ruhig = null, naehe = 0, puls = 0;
+	function halter( i, h ) { // Spitze und Richtung des Pinsels in der Hand, im Raum der Staffelei
+		const B = h.bones; _a.copy( B[ 'thumb-tip' ].position ).add( B[ 'index-finger-tip' ].position ).multiplyScalar( 0.5 );
+		if ( h.tracked ) _d1.copy( _a ).sub( _b.copy( B[ 'index-finger-phalanx-proximal' ].position ).lerp( B[ 'thumb-metacarpal' ].position, 0.25 ) ).normalize(); else _d1.copy( h.rayD );
+		_t.copy( _a ).addScaledVector( _d1, 0.06 ).applyMatrix4( rig.matrixWorld ).applyMatrix4( _inv ); _d1.transformDirection( rig.matrixWorld ).transformDirection( _inv );
+	}
+	function vr( dt ) {
+		ringOn.value *= Math.exp( - dt * 10 ); let gemalt2 = false;
+		for ( let i = 0; i < 2; i ++ ) {
+			const src = inputs[ i ], h = src && hands[ src.handedness ], f = fass[ i ]; if ( ! h?.seen || src.hand && ! h.live ) { if ( i === hand && zug.an ) absetzen(); continue; }
+			if ( i === hand ) { halter( i, h ); if ( ! ruhig ) ruhig = _t.clone(); const w = _t.distanceTo( ruhig ); ruhig.lerp( _t, 1 - Math.exp( - dt * ( src.hand ? 14 : 24 ) - w * 30 ) ); _t.copy( ruhig ); } else _t.copy( h.tip ).applyMatrix4( _inv );
+			spitze[ i ].copy( _t );
+			if ( i === hand && wechsel <= 0 ) { // malen
+				const b = aufBlatt( _t ), drin = b.u > - 0.01 && b.u < 1.01 && b.v > - 0.01 && b.v < 1.01, nah = drin && b.d < ( zug.an ? 0.02 : 0.011 ) && b.d > - 0.14; naehe += ( ( drin && b.d < 0.02 && b.d > - 0.14 ? 1 : 0 ) - naehe ) * Math.min( 1, dt * 18 );
+				if ( nah ) { const d = M.clamp( ( 0.014 - b.d ) / 0.045, 0.12, 1 ), v0 = zug.weg; if ( ! zug.an ) { ansetzen( b.u, b.v, d ); touch.buzz?.( i, 0.18, 18 ); } else ziehen( b.u, b.v, d ); gemalt2 = true; if ( ( puls += zug.weg - v0 ) > 0.025 ) { puls = 0; touch.buzz?.( i, 0.05 + 0.08 * d, 12 ); } } else if ( zug.an ) absetzen();
+				_t.addScaledVector( _c.set( 0, 0, 1 ).transformDirection( blatt.matrix ), - b.d * ( drin ? b.d < 0 ? 1 : naehe : 0 ) ); // der Pinsel bleibt auf dem Papier liegen, auch wenn die Hand weiter drückt
+				const p = PINSEL[ pinsel ].o; p.position.copy( _t ); p.quaternion.slerp( _q.setFromUnitVectors( HOCH, _d1.negate() ), 1 - Math.exp( - dt * 22 ) );
+			}
+			_b.copy( spitze[ i ] ).applyMatrix4( brettInv ); const d = gemalt2 && i === hand ? null : unter( _b.x, _b.z, _b.y, i === hand ? 0 : 0.004 );
+			if ( d !== f.ding ) { f.ding = d; f.t = 0; f.getan = false; } else if ( d ) f.t += dt;
+			if ( d ) { ring.position.set( d.x, d.id === 'wasser' ? 0.085 : 0.016, d.id.startsWith( 'pinsel' ) ? - 0.02 : d.z ); ring.scale.setScalar( Math.max( d.w, Math.min( d.t, 0.03 ) ) * 2.3 ); ringOn.value = f.getan ? ringOn.value : 1; ringVoll.value = Math.min( 1, f.t / d.wart );
+				if ( ! f.getan && f.t >= d.wart ) { f.getan = true; if ( d.id.startsWith( 'pinsel' ) ) { hand = i; ruhig = null; } touch.buzz?.( i, 0.35, 30 ); d.go(); } }
+		}
+		ring.visible = ringOn.value > 0.02;
+	}
+	function desk( dt ) {
+		const t = maus.da ? triff( maus.x, maus.y ) : {}, p = PINSEL[ pinsel ].o; let ziel = null; _q.setFromUnitVectors( HOCH, _d1.set( 0.42, 0.62, 0.66 ).normalize() );
+		if ( t.u !== undefined && ( t.blatt || maus.ziel === 'blatt' ) && wechsel <= 0 ) ziel = _t.set( ( M.clamp( t.u, 0, 1 ) - 0.5 ) * BW, ( M.clamp( t.v, 0, 1 ) - 0.5 ) * BH, maus.ziel === 'blatt' ? 0.001 : 0.016 ).applyMatrix4( blatt.matrix );
+		else if ( t.brett || t.ding ) ziel = _t.set( ...( t.brett ? [ t.brett[ 0 ], 0.035, t.brett[ 1 ] ] : [ t.ding.x, 0.07, t.ding.z ] ) ).applyMatrix4( brett.matrix ); // darüber schweben
+		const k = ziel ? 1 - Math.exp( - dt * ( maus.ziel === 'blatt' ? 60 : 26 ) ) : 1 - Math.exp( - dt * 8 ); p.position.lerp( ziel ?? PINSEL[ pinsel ].p, k ); p.quaternion.slerp( ziel ? _q : PINSEL[ pinsel ].q, k );
+		ringOn.value += ( ( t.ding ? 1 : 0 ) - ringOn.value ) * Math.min( 1, dt * 14 ); ringVoll.value = 1; ring.visible = ringOn.value > 0.02; if ( t.ding ) { const d = t.ding; ring.position.set( d.x, d.id === 'wasser' ? 0.085 : 0.016, d.id.startsWith( 'pinsel' ) ? - 0.02 : d.z ); ring.scale.setScalar( Math.max( d.w, Math.min( d.t, 0.03 ) ) * 2.3 ); }
+		const z = t.ding ? 'pointer' : t.blatt ? 'none' : ''; if ( z !== zeiger ) renderer.domElement.style.cursor = zeiger = z;
+	}
+	function anfang() {
+		document.body.classList.add( 'malt' ); document.exitPointerLock?.(); ruhig = null; hand = inVR ? Math.max( 0, inputs.findIndex( s => s?.handedness === 'right' ) ) : - 1;
+		if ( gemalt >= 12 && sam.platz && sam.platz !== hier ) fertig( true ).then( neuesBlatt ); else if ( gemalt < 12 ) neuesBlatt();
+		let schon = false; try { schon = localStorage.getItem( 'waldlichtung-malen' ); localStorage.setItem( 'waldlichtung-malen', 1 ); } catch { /* dann eben jedes Mal */ }
+		if ( ! schon ) sagen( inVR ? 'Der Zauberpinsel liegt in deiner Hand:\neinfach übers Papier streichen' : 'Mit dem Zauberpinsel übers Papier streichen.\nFarben und andere Pinsel liegen auf dem Brett.', 9 );
+	}
+	function ende() { document.body.classList.remove( 'malt' ); tupfe(); absetzen(); maus.id = maus.ziel = null; hand = - 1; ring.visible = false; ringOn.value = 0; audio.strich?.( 0 ); renderer.domElement.style.cursor = zeiger = ''; }
+	function update( dt ) {
+		if ( sam.gleich && ! an() ) { sam.gleich = sam.laeuft = sam.nochmal = false; sam.platz = null; } // schon wieder aufgestanden
+		if ( sam.laeuft && renderer.getRenderTarget() === sicht ) { renderer.setRenderTarget( sam.vorher ?? null ); renderer.xr.enabled = sam.xr; } // das Übersetzen stellt am Ende noch einmal sein eigenes Ziel ein
+		if ( rest?.spot === spot ) group.visible = true;
+		if ( ( warte -= dt ) < 0 && ! ( rest?.spot === spot ) && transition.t < 0 ) { warte = 0.4; suche(); }
+		if ( ! group.visible ) { if ( war ) { war = false; ende(); } return; }
+		if ( da < 1 ) { da = Math.min( 1, da + dt * 2.2 ); const s = 1 - ( 1 - da ) ** 3; group.scale.setScalar( Math.max( 0.02, s ) ); }
+		if ( ! inVR && rest?.spot === spot ) { const s = M.clamp( 1.25 - camera.aspect, 0, 0.78 ) * 0.97 + 0.03, y = pose.yaw; pose.pitch = - 0.47 + s * 0.17; pose.eye.set( EYE0.x + Math.sin( y ) * s, EYE0.y + s * 0.18, EYE0.z + Math.cos( y ) * s ); } else pose.eye.copy( EYE0 ); // hochkant weiter weg, damit alles ins Bild passt
+		const jetzt = an(); if ( jetzt !== war ) { war = jetzt; if ( jetzt ) anfang(); else ende(); }
+		if ( sam.gleich ) belichten(); else if ( reihe.length ) tupfe();
+		skizze.value += ( ( sam.bereit && zeigSkizze ? 1 : 0 ) - skizze.value ) * Math.min( 1, dt * 1.6 );
+		if ( wechsel > 0 ) { const v = wechsel; wechsel = Math.max( 0, wechsel - dt * 1.15 ); if ( v > 1 && wechsel <= 1 ) neuesBlatt(); const k = wechsel > 1 ? 2 - wechsel : wechsel, e = k * k * ( 3 - 2 * k ); bogen.position.set( wechsel > 1 ? - e * 0.62 : 0, wechsel > 1 ? e * 0.05 : - e * 0.08, e * 0.12 ); bogen.rotation.z = wechsel > 1 ? e * 0.35 : 0; bogen.scale.setScalar( wechsel > 1 ? 1 - e * 0.55 : 1 - e * 0.96 ); }
+		if ( jetzt ) { if ( inVR ) vr( dt ); else desk( dt ); }
+		PINSEL.forEach( ( p, i ) => { if ( jetzt && i === pinsel && ( ! inVR || hand >= 0 ) ) return; const k = 1 - Math.exp( - dt * 9 ); p.o.position.lerp( p.p, k ); p.o.quaternion.slerp( p.q, k ); } );
+		tempo += ( ( zug.an ? zug.weg / Math.max( dt, 0.004 ) : 0 ) - tempo ) * Math.min( 1, dt * 12 ); zug.weg = 0; if ( war ) audio.strich?.( Math.min( 1.6, tempo ), PINSEL[ pinsel ].r, group.position );
+	}
+	// eine Taste am Bildschirm, damit F nicht Steine wirft
+	const album = { neu: null, zeig: null }, text = () => an() && ! inVR ? gemalt >= 12 ? 'Fertig: ins Skizzenbuch' : 'Skizzenbuch ansehen' : null, act = () => { if ( gemalt >= 12 ) fertig(); else album.zeig?.(); };
+	return { audio, album, PLATZ, PINSEL, FARBEN, group, blatt, brett, dinge, spot, spitze, sam, zug, farbe, vorlage, sicht, TUN, an, text, act, update, aufstellen, zu, greif, nimm, mische, wasche, zurueck, fertig, bild, stelle, suche, triff, ansetzen, ziehen, absetzen, neuesBlatt, haelt: i => i === hand && hand >= 0 && an(), faengt: () => maus.id !== null, get hier() { return hier; }, get gemalt() { return gemalt; }, get hand() { return hand; }, get pinsel() { return pinsel; }, get bunt() { return bunt; } };
+} )();
 
 // --- Egoperspektive am PC -------------------------------------------------
 //   Klick ins Bild: Maus wird eingefangen (Pointer Lock) -> Maus = umsehen
@@ -7836,7 +8186,7 @@ window.addEventListener( 'keydown', e => {
 	if ( e.code === 'Escape' ) closeScreenMenu();
 	if ( ! renderer.xr.isPresenting && e.code === 'KeyE' ) { if ( rest ) standUp(); else if ( aimed ) sitDown( aimed ); }
 	if ( ! renderer.xr.isPresenting && e.code === 'KeyQ' && rest ) switchPose();
-	if ( e.code === 'KeyF' ) tauchgang.text() ? tauchgang.act() : seefahrt.text() ? seefahrt.act() : pastime.act();
+	if ( e.code === 'KeyF' ) malen.text() ? malen.act() : tauchgang.text() ? tauchgang.act() : seefahrt.text() ? seefahrt.act() : pastime.act();
 	if ( e.code === 'KeyG' && ( gehen.opt || wandern.armed ) && ! renderer.xr.isPresenting ) gehen.set( ! gehen.on );
 	if ( e.code === 'Space' && rest && ! renderer.xr.isPresenting ) standUp();
 	else if ( e.code === 'Space' && player.onGround && ! steig.on && ! renderer.xr.isPresenting ) { player.vy = JUMP; player.onGround = false; }
@@ -7853,8 +8203,8 @@ function look( dx, dy ) {
 }
 renderer.domElement.addEventListener( 'mousedown', e => {
 	if ( e.button !== 0 ) return;
+	hint.style.display = 'none'; if ( malen.an() ) { dragging = ! malen.faengt(); return; } // an der Staffelei malt die Maus; neben dem Blatt ziehen heißt umsehen
 	dragging = true;
-	hint.style.display = 'none';
 	try {
 		const r = renderer.domElement.requestPointerLock();
 		if ( r && r.catch ) r.catch( () => {} );
@@ -7895,7 +8245,7 @@ if ( MOBILE ) {
 	let moveId = null, lookId = null, ox = 0, oy = 0, lx = 0, ly = 0;
 	el.addEventListener( 'touchstart', e => {
 		e.preventDefault(); // keine nachgestellten Mausklicks, kein Scrollen/Zoomen
-		hint.style.display = 'none';
+		hint.style.display = 'none'; if ( malen.faengt() ) return;
 		for ( const t of e.changedTouches ) {
 			if ( ! rest && t.clientX < innerWidth / 2 && moveId === null ) { moveId = t.identifier; ox = t.clientX; oy = t.clientY; }
 			else if ( lookId === null ) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; }
@@ -7948,7 +8298,7 @@ function desktopMove( dt ) {
 	if ( keys.has( 'KeyD' ) || keys.has( 'ArrowRight' ) ) r += 1;
 	if ( keys.has( 'KeyA' ) || keys.has( 'ArrowLeft' ) ) r -= 1;
 	if ( glide.on ) { camera.position.copy( glide.eye ); camera.rotation.set( player.pitch, player.yaw, 0 ); return; }
-	if ( steig.on ) { steig.desk( f, r, dt ); applyPlayerCamera( dt ); steig.nach( dt ); return; }
+	if ( steig.on ) { if ( rest ) { rest = null; restChanged(); } steig.desk( f, r, dt ); applyPlayerCamera( dt ); steig.nach( dt ); return; }
 	if ( rest ) { // Laufen = aufstehen
 		if ( Math.hypot( f, r ) > 0.5 ) standUp();
 		applyPlayerCamera( dt );
@@ -8090,7 +8440,7 @@ function runGlide( steps ) {
 function nextGlide() {
 	const make = glide.steps.shift();
 	if ( ! make ) { glide.on = false; glide.step = null; return; }
-	const from = headNow(), s = glide.step = make( from );
+	const from = headNow(), s = glide.step = make( from ); if ( steig.on && rest ) { rest = null; restChanged(); } /* wer losklettert, sitzt nicht mehr */
 	glide.t = glide.e = 0; glide.dur = s.dur; glide.eye.copy( from );
 	if ( ! inVR ) return;
 	const h = vrHead();
@@ -8157,7 +8507,7 @@ function goTo( to, speed = 3.4 ) {
 }
 
 function sitDown( key, poseName ) {
-	if ( SPOTS[ key ].go ) { if ( transition.t < 0 ) SPOTS[ key ].go(); return; }
+	if ( SPOTS[ key ].go ) { if ( transition.t < 0 && ! glide.on ) SPOTS[ key ].go(); return; }
 	const spot = SPOTS[ key ], pose = spot.poses[ poseName ] || Object.values( spot.poses )[ 0 ], { exit } = spot;
 	if ( glide.on || rest?.pose === pose ) return;
 	const lower = from => {
@@ -8166,7 +8516,7 @@ function sitDown( key, poseName ) {
 		rest = { spot, pose };
 		player.vel.set( 0, 0, 0 ); player.vy = 0; player.onGround = true;
 		player.pos.set( exit.x, 0, exit.z ); player.y = exit.y; glide.floor = exit.y;
-		if ( inVR ) showVRLabel( usingHands() ? 'Mach es dir bequem.\nFinger zusammenhalten: rechts drehen und beugen · linke Hand hoch: aufstehen' : 'Mach es dir bequem.\nTrigger: Blick ausrichten · Stick drücken: aufstehen', 9 );
+		if ( inVR && spot !== malen.spot ) showVRLabel( usingHands() ? 'Mach es dir bequem.\nFinger zusammenhalten: rechts drehen und beugen · linke Hand hoch: aufstehen' : 'Mach es dir bequem.\nTrigger: Blick ausrichten · Stick drücken: aufstehen', 9 );
 		hint.style.display = 'none';
 		restChanged();
 		return { dur: pose.lie ? 2.6 : 1.9, path: bow( from, mid, pose.eye ), yaw: pose.yaw, pitch: pose.pitch, lie: pose.lie };
@@ -8238,7 +8588,7 @@ function spotOnRay( origin, dir, reach, wide = 0.9 ) {
 // Knöpfe am Bildschirm; beim Ausruhen verschwindet die Bedienung nach ein paar Sekunden
 const restBar = document.getElementById( 'rest' ), restBtn = restBar.children[ 0 ], poseBtn = restBar.children[ 1 ], actBtn = restBar.children[ 2 ];
 let offered = null;
-actBtn.addEventListener( 'click', () => { actBtn.blur(); tauchgang.text() ? tauchgang.act() : seefahrt.text() ? seefahrt.act() : pastime.act(); } );
+actBtn.addEventListener( 'click', () => { actBtn.blur(); malen.text() ? malen.act() : tauchgang.text() ? tauchgang.act() : seefahrt.text() ? seefahrt.act() : pastime.act(); } );
 function refreshBar() {
 	restBtn.style.display = rest || aimed ? '' : 'none'; actBtn.style.display = offered ? '' : 'none';
 	restBar.style.display = ! inVR && ( rest || aimed || offered ) ? 'flex' : 'none';
@@ -8262,7 +8612,7 @@ function restChanged() {
 function updateRestUI() {
 	document.body.classList.toggle( 'calm', ! inVR && ( sleep.asleep || ( !! rest && performance.now() - lastTouched > 6000 ) ) );
 	if ( inVR || ++ aimTick % 6 ) return;
-	const see = tauchgang.text() ?? seefahrt.text(), act = ! see && pastime.offer(), text = see ? see + ( MOBILE ? '' : ' (F)' ) : act && pastime.offerText( act );
+	const see = malen.text() ?? tauchgang.text() ?? seefahrt.text(), act = ! see && pastime.offer(), text = see ? see + ( MOBILE ? '' : ' (F)' ) : act && pastime.offerText( act );
 	if ( text !== offered ) { offered = text; if ( text ) actBtn.textContent = text; refreshBar(); }
 	if ( rest ) return;
 	const key = transition.t >= 0 ? null : steig.on && ! steig.gast ? steig.pending() >= 0 ? 'karabiner' : null : spotOnRay( camera.position, _d2.set( 0, 0, - 1 ).applyQuaternion( camera.quaternion ), 8 );
@@ -8351,7 +8701,7 @@ function dotLength( o, dir, s, deep ) { // Weg bis zum ersten Hindernis: Boden, 
 function updateDots( dt ) { // kurzer Strahl ab der Fingerspitze und Punkt am Ziel; zuletzt im Bild, wenn alle Bewegungen feststehen
 	_head.setFromMatrixPosition( renderer.xr.getCamera().matrixWorld );
 	spots3D.forEach( ( s, i ) => {
-		const use = ! vrMenuOpen && transition.t < 0 && ! pastime.holding( i ) && knobs[ i ].on === false && pointer( i, _o, _d2 );
+		const use = ! vrMenuOpen && ! malen.an() && transition.t < 0 && ! pastime.holding( i ) && knobs[ i ].on === false && pointer( i, _o, _d2 );
 		let ray = 0, want = 0;
 		if ( use ) {
 			s.still = _d2.distanceTo( s.last ) > 0.02 ? 0 : s.still + dt; if ( ! s.still ) s.last.copy( _d2 );
@@ -8376,7 +8726,7 @@ function updateVRRest( dt ) {
 	if ( alignIn >= 0 && ( alignIn -= dt ) < 0 && rest ) alignVR();
 	const xrCam = renderer.xr.getCamera();
 	if ( pastime.hintVR() ) { vrAim = null; labelHint = false; return; }
-	if ( rest ) {
+	if ( rest ) { vrAim = null;
 		if ( vrLabel.visible ) {
 			if ( ( labelLeft -= dt ) < 0 || vrMenuOpen ) vrLabel.visible = false;
 			labelBeforeEyes( xrCam );
@@ -8472,10 +8822,11 @@ for ( let i = 0; i < 2; i ++ ) {
 	const c = renderer.xr.getController( i );
 	c.addEventListener( 'selectstart', () => {
 		if ( ! inVR || sleep.k > 0 || performance.now() - wokeAt < 600 ) return;
-		if ( vrMenuOpen ) { if ( ( tiles3D.parent || questPage.group.parent ) && hover[ i ] ) runTile( hover[ i ] ); return; }
+		if ( vrMenuOpen ) { if ( ( tiles3D.parent || questPage.group.parent || albumPage.group.parent ) && hover[ i ] ) runTile( hover[ i ] ); return; }
 		const free = !! inputs[ i ]?.hand;
 		if ( steig.gast && transition.t < 0 && vrAim && ! seefahrt.angel.an && aimRay( i )?.key === vrAim ) return sitDown( vrAim );
 		if ( steig.on ) { if ( transition.t < 0 && ! steig.grab( i ) && free && steig.free() ) startKnob( i, null ); return; }
+		if ( malen.an() && ( ! free || malen.haelt( i ) ) ) return; // die Hand mit dem Pinsel malt nur
 		if ( free ? pastime.closeHand( i ) : pastime.grab( i, 'trigger' ) ) return;
 		if ( transition.t >= 0 ) return;
 		if ( rest ) { if ( free ) startKnob( i, null ); else alignSoft(); return; }
@@ -9744,7 +10095,7 @@ const pastime = ( () => {
 		return true;
 	}
 	function pointed( i ) {
-		if ( vrMenuOpen || held[ i ] || transition.t >= 0 ) return null;
+		if ( vrMenuOpen || held[ i ] || transition.t >= 0 || malen.haelt( i ) ) return null;
 		if ( ! handPose( i ) || ! pointer( i, _ro, _rd ) ) return null;
 		let best = null, score = 1;
 		for ( const [ kind, c0, r, x ] of [ [ 'holz', pile, 0.36 ], [ 'stein', cairn, 0.2 ], ...extras.filter( x => x.free( i ) ).map( x => [ x.id, x.at, x.r, x ] ) ] ) {
@@ -11906,6 +12257,9 @@ const ICON = { // um den Nullpunkt, Größe etwa ±40
 	ski: g => { g.moveTo( - 30, 34 ); g.lineTo( 14, - 26 ); g.quadraticCurveTo( 20, - 36, 28, - 34 ); g.moveTo( - 14, 38 ); g.lineTo( 30, - 20 ); g.quadraticCurveTo( 35, - 28, 41, - 24 ); g.moveTo( - 32, - 30 ); g.lineTo( - 20, 8 ); },
 	quest: g => { for ( let i = 0; i < 10; i ++ ) { const a = i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? 17 : 38; g[ i ? 'lineTo' : 'moveTo' ]( Math.cos( a ) * r, Math.sin( a ) * r + 3 ); } g.closePath(); },
 	glocke: g => { g.moveTo( - 28, 18 ); g.quadraticCurveTo( - 18, 8, - 18, - 8 ); g.quadraticCurveTo( - 16, - 30, 0, - 30 ); g.quadraticCurveTo( 16, - 30, 18, - 8 ); g.quadraticCurveTo( 18, 8, 28, 18 ); g.closePath(); g.moveTo( - 8, 28 ); g.quadraticCurveTo( 0, 36, 8, 28 ); },
+	pinsel: g => { g.moveTo( 36, - 38 ); g.lineTo( - 2, 6 ); g.moveTo( 42, - 30 ); g.lineTo( 8, 16 ); g.moveTo( - 2, 6 ); g.lineTo( 8, 16 ); g.quadraticCurveTo( 2, 36, - 34, 34 ); g.quadraticCurveTo( - 20, 26, - 18, 14 ); g.quadraticCurveTo( - 12, 4, - 2, 6 ); },
+	buch: g => { g.moveTo( 0, - 22 ); g.quadraticCurveTo( - 18, - 34, - 38, - 28 ); g.lineTo( - 38, 24 ); g.quadraticCurveTo( - 18, 18, 0, 30 ); g.quadraticCurveTo( 18, 18, 38, 24 ); g.lineTo( 38, - 28 ); g.quadraticCurveTo( 18, - 34, 0, - 22 ); g.lineTo( 0, 30 ); },
+	weg: g => { g.moveTo( - 28, - 20 ); g.lineTo( 28, - 20 ); g.moveTo( - 10, - 20 ); g.lineTo( - 10, - 32 ); g.lineTo( 10, - 32 ); g.lineTo( 10, - 20 ); g.moveTo( - 21, - 20 ); g.lineTo( - 17, 34 ); g.lineTo( 17, 34 ); g.lineTo( 21, - 20 ); g.moveTo( 0, - 6 ); g.lineTo( 0, 20 ); },
 	zurueck: g => { g.moveTo( 30, 0 ); g.lineTo( - 30, 0 ); g.moveTo( - 8, - 22 ); g.lineTo( - 30, 0 ); g.lineTo( - 8, 22 ); },
 	weiter: g => { g.moveTo( - 30, 0 ); g.lineTo( 30, 0 ); g.moveTo( 8, - 22 ); g.lineTo( 30, 0 ); g.lineTo( 8, 22 ); },
 	berg: g => { g.moveTo( - 38, 28 ); g.lineTo( - 6, - 18 ); g.lineTo( 8, 4 ); g.lineTo( 16, - 6 ); g.lineTo( 38, 28 ); g.closePath(); g.moveTo( - 6, - 18 ); g.lineTo( - 6, - 38 ); g.moveTo( - 13, - 31 ); g.lineTo( 1, - 31 ); },
@@ -11995,20 +12349,39 @@ const wandern = ( () => {
 	const WEGE = { lichtung: [ WEG.pts, [ 4, WEG.SPIEL[ 0 ], WEG.RUN[ 1 ], WEG.RUN[ 0 ], WEG.BACH + 9, WEG.HARFE[ 0 ], WEG.pts.length - 2 ] ], gipfel: [ gipfel.grat.pts, [ 2, gipfel.grat.N - 6 ] ], see: [ bergsee.weg.pts, [ 12, seeweg.BANK, bergsee.weg.N - 2 ] ], tour: [ tour.pts, tour.HALT ] }; let pts, N, HALT; const choose = () => { [ pts, HALT ] = WEGE[ place.now === 'gipfel' && ( gipfel.zone === 'see' || gipfel.zone === 'tour' ) ? gipfel.zone : place.now ]; N = pts.length - 1; }; choose(); // Waldpfad und Gratweg
 	const dir = new THREE.Vector3(), M = THREE.MathUtils;
 	const btn = document.getElementById( 'weiter' ), turnTo = ( a, b ) => Math.atan2( Math.sin( a - b ), Math.cos( a - b ) ), yawAt = ( i, s ) => { const a = pts[ M.clamp( i, 0, N ) ], b = pts[ M.clamp( i + s * 8, 0, N ) ]; return a === b ? null : Math.atan2( a.x - b.x, a.z - b.z ); };
-	let i = 0, far = 99, s = 1, goal = 0, begun = false, tick = 0, head = 0, mine = null, free = 0, stuck = 0;
+	let zub = null, i = 0, far = 99, s = 1, goal = 0, begun = false, tick = 0, head = 0, mine = null, free = 0, stuck = 0;
 	const me = () => inVR ? _head : player.pos, search = ( a, b ) => { const p = me(); far = 99; choose(); for ( let k = Math.max( 0, a ); k <= Math.min( N, b ); k ++ ) { const d = Math.hypot( pts[ k ].x - p.x, pts[ k ].z - p.z ); if ( d < far ) { far = d; i = k; } } };
 	btn.addEventListener( 'click', () => { btn.blur(); gehen.set( ! gehen.on ); } );
-	const api = { armed: false, turn: 0, get i() { return i; }, get goal() { return goal; },
+	const sagen = t => { if ( inVR ) { labelHint = true; showVRLabel( t, 5 ); } else { steig.gleit.hilfe( t, 5 ); document.getElementById( 'flughilfe' ).style.bottom = 'calc(84px + env(safe-area-inset-bottom))'; } };
+	const NAME = { lichtung: 'Waldpfad', oben: 'Gratweg', see: 'Seeweg', tour: 'Bergtour' };
+	function naechster() { // die nächste Stelle auf einem richtigen Weg; nach einer Landung irgendwo zählen alle Wege der Bergwelt
+		const p = me(), w = { d: 1e9 }, nimm = ( l, zone ) => l.forEach( ( q, n ) => { if ( zone === 'tour' && tour.T.luft( n ) || n < 9 && zone !== 'oben' || n > l.length - 4 ) return; const d = Math.hypot( q.x - p.x, q.z - p.z ); if ( d < w.d ) Object.assign( w, { d, x: q.x, z: q.z, zone } ); } );
+		if ( place.now === 'lichtung' ) nimm( WEG.pts, 'lichtung' ); else { const z = gipfel.zone, alle = z === 'frei'; if ( alle || z === 'oben' ) nimm( gipfel.grat.pts, 'oben' ); if ( alle || z === 'see' ) nimm( bergsee.weg.pts, 'see' ); if ( tour.pts && ( alle || z === 'tour' ) ) nimm( tour.pts, 'tour' ); }
+		w.name = NAME[ w.zone ]; if ( w.zone === 'lichtung' ) w.zone = gipfel.zone; return w;
+	}
+	function hinzu( dt ) { // quer durchs Gelände zum Weg; um Hindernisse herum, notfalls das letzte Stück abgeblendet
+		const p = me(), dx = zub.x - p.x, dz = zub.z - p.z, d = Math.hypot( dx, dz ), ziel = zub;
+		if ( d < 1.1 || d < 2 && zub.t > 0.6 ) { const fremd = place.now === 'gipfel' && zub.zone !== gipfel.zone; zub = null; if ( fremd ) { gipfel.zone = ziel.zone; gipfel.fleck.weg(); refreshMenus(); } begun = true; search( 0, N ); api.armed = true; api.begin();
+			for ( let k = 0; k < 2 && Math.abs( goal - i ) < 10; k ++ ) { const g = ( s > 0 ? HALT : [ ...HALT ].reverse() ).find( n => ( n - i ) * s > 10 ); if ( g === undefined ) { s *= - 1; goal = i; } else goal = g; } head = yawAt( i, s ) ?? head; // kurz vor einem Halt angekommen: gleich weiter zum nächsten
+			return gehen.on ? dir.set( dx, 0, dz ).normalize() : null; }
+		if ( d < zub.best - 0.25 ) { zub.best = d; zub.t = 0; } else zub.t += dt;
+		if ( zub.um > 0 ) zub.um -= dt; else if ( zub.t > 1.1 ) { zub.um = 1.5 + 0.4 * zub.mal; zub.mal ++; zub.seite *= - 1; zub.t = 0; zub.best = d + 1.5; }
+		if ( zub.mal > 5 ) { zub = null; gehen.set( false ); fadeTo( () => { if ( ziel.zone !== gipfel.zone && place.now === 'gipfel' ) { gipfel.zone = ziel.zone; gipfel.fleck.weg(); } standAt( ziel ); refreshMenus(); setTimeout( () => { begun = true; search( 0, N ); api.armed = true; gehen.set( true ); }, 900 ); } ); return null; }
+		const w = Math.atan2( - dx, - dz ) + ( zub.um > 0 ? 1.25 * zub.seite : 0 ), step = M.clamp( turnTo( Math.atan2( - dx, - dz ), head ) * ( 1 - Math.exp( - dt * 1.3 ) ), - 0.8 * dt, 0.8 * dt ); head += step;
+		if ( inVR ) api.turn = vrOpts.smoothTurn ? step / dt : 0; else { free = mine !== null && Math.abs( player.yaw - mine ) > 1e-4 ? 0 : free + dt; player.yaw += M.clamp( turnTo( Math.atan2( - dx, - dz ), player.yaw ), - 0.8, 0.8 ) * M.smoothstep( free, 1, 3 ) * dt; mine = player.yaw; }
+		return dir.set( - Math.sin( w ), 0, - Math.cos( w ) );
+	}
+	const api = { armed: false, turn: 0, get zub() { return zub; }, get i() { return i; }, get goal() { return goal; },
 		update() { // ist man am Weg?
 			if ( ! gehen.on && ++ tick % 10 === 0 ) search( 0, N );
-			const was = api.armed; const hier = gipfel.zone === 'oben' || gipfel.zone === 'see' || gipfel.zone === 'tour'; if ( far > 5 || ! hier ) begun = false;
-			api.turn = 0; api.armed = hier && far < ( gehen.on ? 5 : 2.2 ) && ( ! inVR || gehen.opt || begun );
+			const was = api.armed; const hier = gipfel.zone === 'oben' || gipfel.zone === 'see' || gipfel.zone === 'tour'; if ( far > 5 || ! hier ) begun = false; if ( zub && ( ! gehen.on || place.now !== zub.ort ) ) zub = null;
+			api.turn = 0; api.armed = !! zub || hier && far < ( gehen.on ? 5 : 2.2 ) && ( ! inVR || gehen.opt || begun );
 			if ( was && ! api.armed && gehen.on && ! gehen.opt ) gehen.set( false );
 			const on = api.armed && ! inVR && ! gehen.opt && ! rest && ! steig.on && transition.t < 0 && aimed !== 'weg', text = gehen.on ? 'Stehen bleiben' : 'Gemütlich weitergehen';
 			if ( btn.hidden === on ) btn.hidden = ! on; if ( on && btn.textContent !== text ) btn.textContent = text;
 		},
 		begin() {
-			search( 0, N ); if ( far > 5 ) return;
+			if ( zub ) return; search( 0, N ); if ( far > 5 ) return;
 			const c = inVR ? renderer.xr.getCamera() : camera, e = c.matrixWorld.elements, y = yawAt( i, 1 ) ?? yawAt( i - 8, 1 );
 			s = Math.sin( y ) * e[ 8 ] + Math.cos( y ) * e[ 10 ] >= ( begun ? - 0.55 * s : - 0.2 ) ? 1 : - 1; /* unterwegs bleibt es bei der Richtung, auch wenn man gerade seitlich etwas anschaut */ if ( i > N - 5 ) s = - 1; if ( i < 8 ) s = 1;
 			if ( tour.klettere?.( i, s ) ) { gehen.set( false ); return; }
@@ -12016,7 +12389,7 @@ const wandern = ( () => {
 			begun = true; stuck = 0; mine = null; free = 9; head = yawAt( i, s ) ?? 0;
 		},
 		lead( dt ) { // Richtung zum Weg ein Stück voraus
-			if ( ! api.armed ) return null;
+			if ( ! api.armed ) return null; if ( zub ) return hinzu( dt );
 			const was = i; search( i - 6, i + 6 ); stuck = i === was ? stuck + dt : 0;
 			if ( ( goal - i ) * s <= 0 || stuck > 3 ) { if ( stuck <= 3 ) quests.hit( 'gemuetlich' ); gehen.set( false ); return null; }
 			const p = me(), t = pts[ M.clamp( i + s * 4, 0, N ) ], want = yawAt( i, s ) ?? head, step = M.clamp( turnTo( want, head ) * ( 1 - Math.exp( - dt * 1.3 ) ), - 0.5 * dt, 0.5 * dt ); head += step;
@@ -12029,8 +12402,14 @@ const wandern = ( () => {
 		},
 		start() { // vom Menü oder vom Wegweiser aus
 			if ( gehen.on ) gehen.set( false ); search( 0, N );
-			if ( far < 2.5 && ! rest ) return gehen.set( true );
-			fadeTo( () => { if ( rest ) { rest = null; restChanged(); } stopGlide(); { const z = gipfel.zone; goPlace( place.now ); if ( z === 'see' || z === 'tour' ) gipfel.zone = z; } choose(); standAt( pts[ HALT[ 0 ] ], yawAt( HALT[ 0 ], 1 ) ); setTimeout( () => { begun = true; search( 0, N ); api.armed = true; gehen.set( true ); }, 900 ); } );
+			const steht = ! rest && ! steig.on && transition.t < 0; if ( far < 2.5 && steht && ! ( place.now === 'gipfel' && gipfel.zone === 'frei' ) ) return gehen.set( true );
+			if ( ! steht ) { if ( rest && transition.t < 0 ) { standUp(); setTimeout( () => { if ( ! rest && ! steig.on ) api.start(); }, 2600 ); } return; } // erst aufstehen
+			const w = naechster(), los = () => { zub = { ...w, ort: place.now, t: 0, best: 1e9, um: 0, seite: 1, mal: 0 }; head = inVR ? torso.yaw : player.yaw; mine = null; free = 9; gehen.set( true ); sagen( `Zum Weg: ${ w.name }, ${ Math.round( zub.d ) } m` ); };
+			if ( w.d < 130 ) return los();
+			fadeTo( () => { // sehr weit weg: ein Stück näher ans Ziel, den Rest geht man
+				const p = me(), e = 22 / w.d, f = { x: w.x + ( p.x - w.x ) * e, z: w.z + ( p.z - w.z ) * e }, z = gipfel.zone; gipfel.zone = w.zone; const q = { ...f }; pushOutOfTrees( q ); const geht = Math.hypot( q.x - f.x, q.z - f.z ) < 1; if ( z === 'frei' && w.zone !== 'frei' ) gipfel.fleck.weg();
+				standAt( geht ? q : w, Math.atan2( f.x - w.x, f.z - w.z ) ); refreshMenus(); if ( geht ) { w.d = 22; setTimeout( los, 900 ); } else setTimeout( () => { begun = true; search( 0, N ); api.armed = true; gehen.set( true ); }, 900 );
+			} );
 		} };
 	return api;
 } )();
@@ -12051,7 +12430,7 @@ const TILES = [
 	{ page: 'orte', row: 2, art: ART.huette, label: () => 'Unterstand', on: () => isAt( 'huette' ), act: () => sitDown( 'huette', 'sitzen' ), close: true },
 	{ page: 'orte', row: 2, art: ART.matte, label: () => 'Hängematte', on: () => isAt( 'matte' ), act: () => sitDown( 'matte' ), close: true },
 	{ page: 'orte', row: 2, art: ART.alm, label: () => 'Berghütte', on: () => isAt( 'stube' ), act: () => sitDown( 'stube' ), close: true },
-	{ page: 'orte', row: 3, icon: ICON.schuh, off: () => place.now === 'gipfel' && gipfel.zone === 'frei', label: () => place.now === 'gipfel' ? gipfel.zone === 'see' ? 'Seeweg' : gipfel.zone === 'tour' ? 'Bergtour' : 'Gratweg' : 'Loswandern', act: () => wandern.start(), close: true },
+	{ page: 'orte', row: 3, icon: ICON.schuh, off: () => steig.on, label: () => wandern.armed && ! wandern.zub ? 'Weiterwandern' : 'Zum Wanderweg', act: () => wandern.start(), close: true },
 	{ page: 'orte', row: 3, icon: ICON.berg, label: () => place.now === 'gipfel' ? 'Zur Lichtung' : 'Zum Gipfel', on: () => place.now === 'gipfel', act: () => travel( place.now === 'gipfel' ? 'lichtung' : 'gipfel' ), close: true },
 	{ page: 'orte', row: 3, icon: ICON.see, label: () => 'Zum Bergsee', on: () => bergsee.da(), act: () => travel( 'gipfel', bergsee.start, bergsee.yaw, 'see' ), close: true },
 	{ page: 'orte', row: 3, icon: ICON.haus, label: () => 'Zum Berghaus', on: () => tour.da(), off: () => ! tour.pts, act: () => tour.zumHaus(), close: true },
@@ -12060,6 +12439,8 @@ const TILES = [
 	{ page: 'tun', row: 1, wide: true, label: () => `Freiwillige Quests  ·  ${ quests.total() } von ${ quests.LIST.length }`, act: () => questPage.show() },
 	{ page: 'tun', row: 2, icon: ICON.atem, off: () => place.now === 'gipfel', label: () => pastime.breath.on ? 'Atmen beenden' : 'Atemübung', on: () => pastime.breath.on, act: () => pastime.breathe( ! pastime.breath.on ), close: true },
 	...[ [ 'tee', 'Tee trinken', ICON.tee ], [ 'marshmallow', 'Marshmallow', ICON.stock ], [ 'laterne', 'Wasserlaterne', ICON.laterne ] ].map( ( [ k, name, icon ] ) => ( { page: 'tun', row: 2, icon, off: () => place.now === 'gipfel', label: () => name, on: () => ritual.busy( k ), act: () => { if ( ritual.busy( k ) ) ritual.end(); else ritual.start( k ); }, close: true } ) ),
+	{ page: 'tun', row: 3, icon: ICON.pinsel, off: () => !! rest || steig.on, label: () => 'Hier malen', on: () => malen.an(), act: () => malen.aufstellen(), close: true },
+	{ page: 'tun', row: 3, icon: ICON.buch, label: () => 'Skizzenbuch', act: () => albumPage.show() },
 	{ page: 'tun', row: 3, icon: ICON.schlitten, off: () => ! tour.rodel, label: () => season.now === 'winter' ? 'Schlitten' : 'Rodelbahn', on: () => steig.gast?.mode === 'rodel' && steig.gast.art !== 'ski', act: () => tour.rodel.los( season.now === 'winter' ? 'schlitten' : 'bahn' ), close: true },
 	{ page: 'tun', row: 3, icon: ICON.ski, off: () => ! tour.rodel || season.now !== 'winter', label: () => 'Ski fahren', on: () => steig.gast?.mode === 'rodel' && steig.gast.art === 'ski', act: () => tour.rodel.los( 'ski' ), close: true },
 	{ page: 'tun', row: 3, icon: g => ICON[ { Schneemann: 'mann', Laubhaufen: 'herbst', 'Pfützen': 'pfuetze' }[ spiel.tile() ] ]( g ), off: () => place.now === 'gipfel', label: () => spiel.tile(), act: () => spiel.visit(), close: true },
@@ -12253,6 +12634,61 @@ const questPage = ( () => {
 	} };
 } )();
 
+// Das Skizzenbuch: alle gemalten Bilder. Sie liegen nur auf diesem Gerät ( IndexedDB ). Vorn die festen Malplätze zum Sammeln, dahinter Bild für Bild.
+//   Am Bildschirm eine Seite zum Scrollen, in VR ein Buch an der Stelle des Menüs
+const albumPage = ( () => {
+	const el = document.getElementById( 'album' ), { PLATZ } = malen, KEYS = Object.keys( PLATZ ), group = new THREE.Group(), W = 1280, H = 960, c = Object.assign( document.createElement( 'canvas' ), { width: W, height: H } ), tex = new THREE.CanvasTexture( c );
+	let liste = [], db = null, seite = 0, sicher = 0, lauf = 0, fest = true; const urls = new Map(), bitmaps = new Map();
+	const auf = new Promise( ( ok, nein ) => { try { const r = indexedDB.open( 'waldlichtung-album', 1 ); r.onupgradeneeded = () => r.result.createObjectStore( 'bilder', { keyPath: 'id', autoIncrement: true } ); r.onsuccess = () => ok( r.result ); r.onerror = () => nein( r.error ); } catch ( e ) { nein( e ); } } );
+	const tu = ( art, f ) => new Promise( ( ok, nein ) => { const t = db.transaction( 'bilder', art ), r = f( t.objectStore( 'bilder' ) ); t.oncomplete = () => ok( r.result ); t.onerror = t.onabort = () => nein( t.error ); } );
+	const geladen = auf.then( async d => { db = d; liste = await tu( 'readonly', s => s.getAll() ); } ).catch( () => { fest = false; } ).then( () => zeichne() );
+	const url = b => { let u = urls.get( b.id ); if ( ! u ) urls.set( b.id, u = URL.createObjectURL( b.bild ) ); return u; }, neuste = () => [ ...liste ].reverse(), letztes = k => liste.findLast( b => b.platz === k );
+	const TAGE = { Morgens: 'morgens', Mittags: 'mittags', Abends: 'abends', Nachts: 'nachts' }, titel = b => b.ort, unter = b => `${ SEASONS[ b.zeit ] ?? '' }${ TAGE[ b.tag ] ? ', ' + TAGE[ b.tag ] : '' } · ${ new Date( b.datum ).toLocaleDateString( 'de-DE', { day: 'numeric', month: 'long', year: 'numeric' } ) }`;
+	malen.album.neu = async b => { await geladen; if ( fest ) b.id = await tu( 'readwrite', s => s.add( b ) ); else b.id = 'x' + Date.now(); liste.push( b ); zeichne(); };
+	async function weg( b ) { if ( fest ) await tu( 'readwrite', s => s.delete( b.id ) ); liste = liste.filter( x => x !== b ); const u = urls.get( b.id ); if ( u ) { URL.revokeObjectURL( u ); urls.delete( b.id ); } bitmaps.delete( b.id ); seite = Math.min( seite, liste.length ); zeichne(); }
+	async function sichern( b ) { // als Datei: am Handy über das Teilen-Menü, sonst als Download
+		const name = `Waldlichtung ${ b.ort } ${ new Date( b.datum ).toISOString().slice( 0, 10 ) }.jpg`, f = new File( [ b.bild ], name, { type: 'image/jpeg' } );
+		if ( MOBILE && navigator.canShare?.( { files: [ f ] } ) ) { try { await navigator.share( { files: [ f ] } ); } catch { /* abgebrochen */ } return; }
+		const a = Object.assign( document.createElement( 'a' ), { href: url( b ), download: name } ); document.body.append( a ); a.click(); a.remove();
+	}
+	// --- Bildschirm
+	function html() {
+		const mk = ( tag, cls, text ) => { const e = document.createElement( tag ); if ( cls ) e.className = cls; if ( text ) e.textContent = text; return e; }, btn = ( wo, text, fn, cls ) => { const b = mk( 'button', cls, text ); b.addEventListener( 'click', fn ); wo.append( b ); return b; };
+		const card = mk( 'div', 'card' ), head = mk( 'header' ), da = KEYS.filter( letztes ).length; head.append( mk( 'h2', '', 'Skizzenbuch' ), mk( 'span', '', `${ da } von ${ KEYS.length } Malplätzen` ) ); card.append( head, mk( 'p', '', 'An diesen Plätzen wartet eine Staffelei. Mit „Hier malen“ im Menü stellst du sie auch überall sonst auf.' ) );
+		const plaetze = mk( 'div', 'plaetze' ); for ( const k of KEYS ) { const b = letztes( k ), q = mk( 'button', b ? 'platz' : 'platz leer' ); if ( b ) { const i = mk( 'img' ); i.src = url( b ); i.alt = ''; q.append( i ); } else q.append( mk( 'i', '', 'noch leer' ) ); q.append( mk( 'b', '', PLATZ[ k ].name ), mk( 'small', '', b ? 'noch einmal malen' : 'hingehen und malen' ) ); q.addEventListener( 'click', () => { hide(); malen.zu( k ); } ); plaetze.append( q ); } card.append( plaetze );
+		if ( liste.length ) { card.append( mk( 'h3', '', liste.length === 1 ? 'Dein Bild' : `Deine ${ liste.length } Bilder` ) ); const alle = mk( 'div', 'bilder' ); for ( const b of neuste() ) { const f = mk( 'figure' ), i = mk( 'img' ), t = mk( 'figcaption' ), z = mk( 'div' ); i.src = url( b ); i.alt = `${ titel( b ) }, ${ unter( b ) }`; i.loading = 'lazy'; t.append( mk( 'b', '', titel( b ) ), mk( 'small', '', unter( b ) ) ); btn( z, 'Speichern', () => sichern( b ) ); let t0 = 0; const l = btn( z, 'Löschen', () => { if ( performance.now() - t0 < 4000 ) return weg( b ); t0 = performance.now(); l.textContent = 'Wirklich löschen?'; setTimeout( () => { l.textContent = 'Löschen'; }, 4000 ); } ); f.append( i, t, z ); alle.append( f ); } card.append( alle ); }
+		card.append( mk( 'p', 'klein', fest ? 'Die Bilder liegen nur auf diesem Gerät. Wer sie behalten will, auch wenn die Browserdaten gelöscht werden, speichert sie als Datei.' : 'Dieser Browser erlaubt gerade kein dauerhaftes Speichern. Die Bilder bleiben nur, bis du die Seite schließt.' ) );
+		const foot = mk( 'footer' ); btn( foot, 'Schließen', () => hide(), 'main' ); const top = el.scrollTop; el.replaceChildren( card, foot ); el.scrollTop = top;
+	}
+	const hide = () => el.classList.remove( 'open' );
+	el.addEventListener( 'click', e => { if ( e.target === el ) hide(); } ); addEventListener( 'keydown', e => { if ( e.code === 'Escape' || e.code === 'KeyM' ) hide(); } );
+	// --- VR
+	tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; const flach = t => new THREE.MeshBasicNodeMaterial( { map: t, transparent: true, depthWrite: false, fog: false, toneMapped: false } ), board = new THREE.Mesh( new THREE.PlaneGeometry( 1, 0.75 ), flach( tex ) ); board.position.set( 0, 0.03, - 1.12 ); board.renderOrder = 948; group.add( board );
+	const tiles = [
+		{ icon: ICON.zurueck, label: () => seite ? 'Zurückblättern' : 'Zum Menü', act: () => { if ( seite ) { seite --; zeichne(); } else showVRPage( tiles3D ); } },
+		{ icon: ICON.weiter, label: () => 'Weiterblättern', off: () => seite >= liste.length, act: () => { seite = Math.min( liste.length, seite + 1 ); zeichne(); } },
+		{ icon: ICON.weg, label: () => performance.now() - sicher < 4000 ? 'Wirklich löschen?' : 'Löschen', off: () => ! seite, act: () => { if ( performance.now() - sicher < 4000 ) { sicher = 0; weg( neuste()[ seite - 1 ] ); } else { sicher = performance.now(); zeichne(); setTimeout( zeichne, 4100 ); } } },
+		{ icon: ICON.zu, label: () => 'Schließen', act: () => {}, close: true }
+	];
+	const mache = ( t, w, h, cw, ch, x, y, z ) => { t.canvas = Object.assign( document.createElement( 'canvas' ), { width: cw, height: ch } ); t.tex = new THREE.CanvasTexture( t.canvas ); t.tex.colorSpace = THREE.SRGBColorSpace; t.size = w; t.high = h; t.push = 0; t.mesh = new THREE.Mesh( new THREE.PlaneGeometry( w, h ), flach( t.tex ) ); t.mesh.renderOrder = 950; t.mesh.userData.tile = t; t.home = V3( x, y, z ); t.out = V3( 0, 0, 1 ); t.mesh.position.copy( t.home ); group.add( t.mesh ); };
+	tiles.forEach( ( t, i ) => mache( t, 0.122, 0.122, 256, 256, ( i - 1.5 ) * 0.14, - 0.43, - 1.08 ) ); const nav = [ ...tiles ];
+	KEYS.forEach( ( k, i ) => { const t = { platz: k, act: () => malen.zu( k ), close: true }; mache( t, 0.27, 0.262, 384, 372, ( i % 3 - 1 ) * 0.305, 0.135 - Math.floor( i / 3 ) * 0.285, - 1.1 ); tiles.push( t ); } );
+	const bitmap = async b => { let m = bitmaps.get( b.id ); if ( ! m ) { m = await createImageBitmap( b.bild ); bitmaps.set( b.id, m ); if ( bitmaps.size > 14 ) { const [ k, v ] = bitmaps.entries().next().value; v.close(); bitmaps.delete( k ); } } return m; };
+	async function malSeite() {
+		const nr = ++ lauf, b = seite ? neuste()[ seite - 1 ] : null, g = c.getContext( '2d' ), bm = b ? await bitmap( b ).catch( () => null ) : null; if ( nr !== lauf ) return;
+		g.clearRect( 0, 0, W, H ); g.fillStyle = '#efe5cd'; g.beginPath(); g.roundRect( 6, 6, W - 12, H - 12, 34 ); g.fill(); const s = g.createLinearGradient( 0, 0, 90, 0 ); s.addColorStop( 0, 'rgba(90,60,30,.28)' ); s.addColorStop( 1, 'rgba(90,60,30,0)' ); g.fillStyle = s; g.fill(); stroke( g, 'rgba(110,76,40,.6)', 5, () => g.roundRect( 6, 6, W - 12, H - 12, 34 ) );
+		g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#3c2814';
+		if ( b ) { const w = 1010, h = w * 3 / 4, x = ( W - w ) / 2; g.save(); g.shadowColor = 'rgba(50,30,10,.45)'; g.shadowBlur = 24; g.shadowOffsetY = 8; g.fillStyle = '#fff'; g.fillRect( x, 44, w, h ); g.restore(); if ( bm ) g.drawImage( bm, x, 44, w, h ); g.font = 'italic 600 44px Georgia, serif'; g.fillText( titel( b ), W / 2, 866 ); g.font = '400 29px Georgia, serif'; g.fillText( `${ unter( b ) }   ·   Bild ${ liste.length - seite + 1 } von ${ liste.length }`, W / 2, 912 ); }
+		else { g.font = 'italic 600 48px Georgia, serif'; g.fillText( 'Skizzenbuch', W / 2, 74 ); g.font = '400 27px Georgia, serif'; g.fillText( 'An diesen Plätzen wartet eine Staffelei. „Hier malen“ im Menü stellt sie überall auf.', W / 2, 112 ); g.fillText( liste.length ? `${ liste.length } ${ liste.length === 1 ? 'Bild' : 'Bilder' } zum Durchblättern` : 'Noch kein Bild gemalt', W / 2, 930 ); }
+		tex.needsUpdate = true;
+		for ( const t of nav ) { t.text = t.label(); drawTile( t ); t.tex.needsUpdate = true; }
+		for ( const t of tiles ) if ( t.platz ) { t.mesh.visible = ! seite; if ( seite ) continue; const q = letztes( t.platz ), m = q ? await bitmap( q ).catch( () => null ) : null; if ( nr !== lauf ) return; const k = t.canvas.getContext( '2d' ); k.clearRect( 0, 0, 384, 372 ); k.fillStyle = '#fbf6ea'; k.beginPath(); k.roundRect( 4, 4, 376, 364, 16 ); k.fill(); stroke( k, 'rgba(110,76,40,.5)', 3, () => k.roundRect( 4, 4, 376, 364, 16 ) ); k.textAlign = 'center'; if ( m ) k.drawImage( m, 18, 18, 348, 261 ); else { k.setLineDash( [ 12, 10 ] ); stroke( k, 'rgba(110,76,40,.45)', 3, () => k.roundRect( 22, 22, 340, 253, 8 ) ); k.setLineDash( [] ); k.fillStyle = 'rgba(70,46,22,.6)'; k.font = 'italic 30px Georgia, serif'; k.fillText( 'noch leer', 192, 158 ); } k.fillStyle = '#3c2814'; k.font = '600 29px Georgia, serif'; k.fillText( PLATZ[ t.platz ].name, 192, 318 ); k.font = '400 22px Georgia, serif'; k.fillText( m ? 'noch einmal malen' : 'hingehen und malen', 192, 350 ); t.tex.needsUpdate = true; }
+	}
+	function zeichne() { if ( group.parent ) malSeite(); if ( el.classList.contains( 'open' ) ) html(); refreshTiles(); }
+	const page = { group, tiles, hide, geladen, get liste() { return liste; }, malSeite, weg, sichern, show( bei = 0 ) { if ( inVR ) { if ( ! vrMenuOpen ) setVRMenu( true ); seite = Math.min( bei, liste.length ); showVRPage( group ); malSeite(); return; } closeScreenMenu(); el.scrollTop = 0; el.classList.add( 'open' ); html(); } };
+	malen.album.zeig = () => page.show( liste.length ? 1 : 0 ); return page;
+} )();
+
 // Kurze Meldung, wenn etwas geschafft ist: am Bildschirm oben, in VR leise schwebend unter dem Blick
 const questNote = ( () => {
 	const el = document.getElementById( 'questnote' ), W = 1024, H = 200, c = Object.assign( document.createElement( 'canvas' ), { width: W, height: H } ), tex = new THREE.CanvasTexture( c ), queue = [], dir = V3( 0, 0, - 1 ), at = V3( 0, 0, 0 );
@@ -12379,7 +12815,7 @@ function updateTiles3D( dt ) {
 	const free = usingHands(), before = [ ...hover ];
 	hover.fill( null );
 	let touching = false;
-	const flat = tiles3D.parent ? tiles3D : questPage.group.parent ? questPage.group : null, active = flat ? flat.children.filter( m => m.visible && m.userData.tile && ! m.userData.tile.off?.() ) : [ vrMenuMesh ];
+	const flat = tiles3D.parent ? tiles3D : questPage.group.parent ? questPage.group : albumPage.group.parent ? albumPage.group : null, active = flat ? flat.children.filter( m => m.visible && m.userData.tile && ! m.userData.tile.off?.() ) : [ vrMenuMesh ];
 	for ( let i = 0; i < 2; i ++ ) {
 		const c = renderer.xr.getController( i );
 		if ( ! c.visible ) continue;
@@ -12407,7 +12843,7 @@ function updateTiles3D( dt ) {
 	if ( ! touching ) pokeReady = true;
 	for ( let i = 0; i < 2; i ++ ) if ( hover[ i ] && hover[ i ] !== before[ i ] ) inputs[ i ]?.gamepad?.hapticActuators?.[ 0 ]?.pulse?.( 0.15, 15 );
 	const k = 1 - Math.exp( - 14 * dt );
-	( flat === questPage.group ? questPage.tiles : TILES ).forEach( ( t, n ) => {
+	( flat === questPage.group ? questPage.tiles : flat === albumPage.group ? albumPage.tiles : TILES ).forEach( ( t, n ) => {
 		if ( ! t.mesh.visible ) return;
 		const i = t.nr ?? n, age = menuAge - ( t.since || 0 );
 		t.push += ( ( hover.includes( t ) ? 1 : 0 ) - t.push ) * k;
@@ -12422,8 +12858,8 @@ function updateTiles3D( dt ) {
 
 const vrMenuAnchor = new THREE.Group();
 function showVRPage( page ) {
-	vrMenuAnchor.remove( tiles3D, questPage.group ); vrMenu.remove( vrMenuMesh );
-	if ( page === questPage.group ) { vrMenuAnchor.add( page ); menuAge = 0; } else if ( page === tiles3D ) { vrMenuAnchor.add( tiles3D ); refreshTiles(); menuAge = 0; for ( const t of TILES ) t.since = 0; } else vrMenu.add( vrMenuMesh );
+	vrMenuAnchor.remove( tiles3D, questPage.group, albumPage.group ); vrMenu.remove( vrMenuMesh );
+	if ( page === questPage.group || page === albumPage.group ) { vrMenuAnchor.add( page ); menuAge = 0; } else if ( page === tiles3D ) { vrMenuAnchor.add( tiles3D ); refreshTiles(); menuAge = 0; for ( const t of TILES ) t.since = 0; } else vrMenu.add( vrMenuMesh );
 }
 vrMenuMesh.scale.setScalar( 1.2 );
 vrMenuMesh.position.set( 0, - 0.02, - 1.05 );
@@ -12431,7 +12867,7 @@ vrMenuAnchor.add( vrMenu );
 for ( let i = 0; i < 2; i ++ ) { // die Einstellseite bekommt denselben Strahl wie alles andere
 	const c = renderer.xr.getController( i ), aimer = new THREE.Object3D(), o = new THREE.Vector3(), d = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3( 1, 1, 1 );
 	for ( const type of [ 'move', 'select', 'selectstart', 'selectend' ] ) c.addEventListener( type, () => {
-		if ( ! vrMenuOpen || tiles3D.parent || questPage.group.parent || ! pointer( i, o, d ) ) return;
+		if ( ! vrMenuOpen || tiles3D.parent || questPage.group.parent || albumPage.group.parent || ! pointer( i, o, d ) ) return;
 		aimer.matrixWorld.compose( o, q.setFromUnitVectors( _fwdZ, d ), one );
 		aimer.dispatchEvent( { type } );
 	} );
@@ -13291,6 +13727,12 @@ pastime.audio.wood = () => {
 		if ( ! luft ) { if ( v < 0.1 || actx.state !== 'running' ) return; const n = actx.sampleRate * 3, b = actx.createBuffer( 1, n, actx.sampleRate ), d = b.getChannelData( 0 ); let a = 0; for ( let i = 0; i < n; i ++ ) { a = a * 0.97 + ( Math.random() * 2 - 1 ) * 0.03; d[ i ] = a * 5; } for ( let i = 0; i < 4000; i ++ ) d[ i ] = d[ i ] * i / 4000 + d[ n - 4000 + i ] * ( 1 - i / 4000 ); const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain(); src.buffer = b; src.loop = true; src.loopEnd = ( n - 4000 ) / actx.sampleRate; f.type = 'lowpass'; f.Q.value = 0.6; g.gain.value = 0; src.connect( f ).connect( g ).connect( listener.getInput() ); src.start(); luft = { src, f, g }; }
 		const now = actx.currentTime; luft.f.frequency.setTargetAtTime( 260 + 75 * v, now, 0.5 ); luft.g.gain.setTargetAtTime( sound.on ? 0.022 * v * ( 0.5 + 0.5 * Math.min( 1, sound.wind ) ) : 0, now, 0.6 ); if ( ! v ) { luft.src.stop( now + 2.5 ); luft = null; }
 	};
+	let strich = null; const strichAt = spatial( new THREE.Vector3(), 1, 1 ); // Borsten auf Papier: leises, helles Rauschen, breiter Pinsel dunkler
+	malen.audio.strich = ( v, r = 0.02, pos ) => {
+		if ( ! strich ) { if ( v < 0.02 || actx.state !== 'running' || ! sound.on ) return; const n = actx.sampleRate * 2, b = actx.createBuffer( 1, n, actx.sampleRate ), d = b.getChannelData( 0 ); for ( let i = 0; i < n; i ++ ) d[ i ] = ( Math.random() * 2 - 1 ) * ( 0.55 + 0.45 * Math.sin( i / n * Math.PI * 46 ) ); const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain(); src.buffer = b; src.loop = true; f.type = 'bandpass'; f.Q.value = 0.7; g.gain.value = 0; src.connect( f ).connect( g ).connect( strichAt.input ); src.start(); strich = { src, f, g }; }
+		const now = actx.currentTime, k = Math.min( 1, v ); if ( pos ) { strichAt.pa.position.copy( pos ); strichAt.pa.position.y += 1; strichAt.setVolume( sound.steps, 0.05 ); }
+		strich.f.frequency.setTargetAtTime( ( r > 0.04 ? 1500 : r > 0.015 ? 2300 : 3400 ) * ( 0.8 + 0.5 * k ), now, 0.05 ); strich.g.gain.setTargetAtTime( sound.on ? 0.11 * k ** 0.7 : 0, now, 0.04 ); if ( pos === undefined && ! v ) { strich.src.stop( now + 0.5 ); strich = null; }
+	};
 	steig.audio.surren = ( v, pos ) => { // die Laufrolle singt mit dem Tempo
 		if ( ! fahrt ) { if ( ! pos || v < 0.1 || actx.state !== 'running' || ! sfx( 'rollen', 1 ) ) return; fahrt = play( sfx( 'rollen', 1 ), fahrtAt.input, { loop: true, gain: 0 } ); }
 		const now = actx.currentTime, k = Math.min( 1.5, v / 9 ); if ( pos ) { fahrtAt.pa.position.copy( pos ); fahrtAt.pa.position.y += 1.2; fahrtAt.setVolume( sound.klang, 0.05 ); }
@@ -13606,7 +14048,7 @@ function animateNow( zeit ) {
 	rain.update( dt ); pfuetzen.update( dt );
 	const down = place.now === 'lichtung'; // am Gipfel ruhen die Tiere und Dinge der Lichtung
 	if ( ! sleep.asleep && down ) frogs.update( dt );
-	if ( ! down || place.mit ) gipfel.update( dt ); steig.update( dt ); bergsee.update( dt ); seefahrt.update( dt ); tauchgang.update( dt ); tour.update( dt );
+	if ( ! down || place.mit ) gipfel.update( dt ); steig.update( dt ); bergsee.update( dt ); seefahrt.update( dt ); tauchgang.update( dt ); tour.update( dt ); malen.update( dt );
 	watchQuests( dt ); questNote.update( dt );
 	applyBloom();
 	// Schattenkarte nur jedes 2. (VR: 3.) Bild neu zeichnen: Sonne und Wind bewegen sich langsam
@@ -13748,7 +14190,7 @@ function setSeason( name ) {
 }
 natur?.capture();
 if ( query.has( 'gipfel' ) || place.first === 'gipfel' ) { goPlace( 'gipfel' ); if ( place.first ) applyPlayerCamera( 0 ); else standAt( gipfel.start, gipfel.yaw ); }
-window.__demo = { tour, STEIG, tauchgang, seeweg, STICH, seefahrt, steig2: steig, bergsee, himmel, sky, pointer, hands, moon, sunDisc, alm, ALM, brotzeit, gehknopf: gehen, wandern, spiel, pfuetzen, steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
+window.__demo = { malen, albumPage, tour, STEIG, tauchgang, seeweg, STICH, seefahrt, steig2: steig, bergsee, himmel, sky, pointer, hands, moon, sunDisc, alm, ALM, brotzeit, gehknopf: gehen, wandern, spiel, pfuetzen, steig, place, gipfel, goPlace, travel, kit, batch, bow3, rigBase, hover, vrMenuMesh, treeSpots, solids, reach, torso, knobs, beams, pointer, spots3D, natur, season, falling, setSeason, ritual, air, heaven, tame, forest, touch, PUSH, hands, distant, pastime, fireMood, campfire, wild, rain, weather, SHELTER, shelterPoint, onShelter, overcast, body, POND, DOCK, BROOK, pond, frogs, terrainHeight, walkHeight, pushOutOfTrees, SPOTS, sitDown, standUp, switchPose, setMood, setTimer, sleep, wake, getRest: () => rest, glide, vrRes, vrOpts, drawDirect, goTo, veil, hammock, vrLabel, hands, inputs, TILES, tiles3D, hover, wristBtn, vrHead, usingHands, veil, transition, sfx, listener, bench, step: animate, treeSpots, buildPipeline, U, grass, renderer: () => renderer, scene, settings, rig, camera, player, LOW, params, updateSun, sound, actx, birds, setVRMenu, vrMenu, vrGui, xrBloom: () => xrBloom };
 </script>
 </body>
 </html>
