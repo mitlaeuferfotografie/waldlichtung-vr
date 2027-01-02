@@ -580,6 +580,7 @@ const quests = ( () => {
 		[ 'malen', 'malen', 'Ein Bild malen', 'Der Zauberpinsel hilft: einfach übers Papier streichen' ],
 		[ 'malen', 'malplatz', 'An allen sechs Malplätzen malen', 'Teich, Wasserfall, Baumgrenze, Gipfel, Bergsee und Berghaus', 6 ],
 		[ 'malen', 'maleigen', 'Einen eigenen Malplatz finden', '„Hier malen“ im Menü stellt die Staffelei auf, wo du gerade bist' ],
+		[ 'malen', 'malzahl', 'Ein Bild nach Zahlen ausmalen', '„Zahlen“ auf dem Malbrett; der Zauberpinsel trifft jedes Feld' ],
 		[ 'malen', 'maljahr', 'In allen vier Jahreszeiten malen', 'Derselbe Platz sieht jedes Mal anders aus', 4 ],
 		[ 'himmel', 'schnuppe', 'Eine Sternschnuppe sehen', 'In klaren Nächten, mit etwas Geduld' ],
 		[ 'himmel', 'jahr', 'Alle vier Jahreszeiten erleben', 'Sie lassen sich im Menü wechseln', 4 ],
@@ -2295,7 +2296,7 @@ const rockMat = new THREE.MeshStandardNodeMaterial( { roughness: 0.9 } );
 	const b = builder(), rndA = [], fotos = Array.from( { length: 8 }, () => [] );
 	for ( let i = 0; i < ( LOW ? 55 : 170 ); i ++ ) {
 		const a = q0() * 6.283, r = q( CLEARING * 0.93, CLEARING * ( LOW ? 1.7 : 2.4 ) ), x = Math.cos( a ) * r, z = Math.sin( a ) * r;
-		if ( treeSpots.some( t => ( t.x - x ) ** 2 + ( t.z - z ) ** 2 < 0.25 ) || waterDist( x, z ) < 0.3 || WEG.dist( x, z ) < 0.9 ) continue;
+		if ( treeSpots.some( t => ( t.x - x ) ** 2 + ( t.z - z ) ** 2 < 0.25 ) || waterDist( x, z ) < 0.3 || WEG.dist( x, z ) < 0.9 || Math.hypot( WILD.of( x, z )[ 0 ] + 2.5, WILD.of( x, z )[ 1 ] - 3.5 ) < 2.3 ) continue;
 		const y0 = terrainHeight( x, z ) - 0.03, n = LOW ? 6 : 9, rnd = q0(), size = q( 0.55, 1.05 );
 		if ( natur ) {
 			const g = Object.values( natur.farne )[ LOW ? ( i % 2 ) * 3 : i % 4 ].clone().rotateY( rnd * 40 ).scale( size * 2.2, size * 2.3, size * 2.2 ).translate( x, y0, z ), n = g.attributes.position.count, sh = new Float32Array( n );
@@ -3089,7 +3090,7 @@ const gipfel = ( () => {
 		c = mix( c, c.mul( vec3( 1.5, 1.52, 1.58 ) ).mul( noise2( vec2( p.x.sub( p.z ).mul( 0.5 ), p.y.mul( 0.09 ) ) ).mul( 0.26 ).add( 0.42 ).add( mix( float( 0.43 ), gross.b.mul( 0.5 ).add( mittel.b.mul( 0.36 ) ), weit ) ) ), smoothstep( 0.72, 0.48, N.y ) ); // heller Kletterfels mit Wasserstreifen
 		const turf = mix( vec3( 0.032, 0.045, 0.011 ), vec3( 0.105, 0.125, 0.032 ), soil.add( big.mul( 0.35 ) ).clamp( 0, 1 ) ).mul( soil.mul( 0.5 ).add( 0.62 ) );
 		const gravel = mix( vec3( 0.07, 0.058, 0.044 ), vec3( 0.19, 0.168, 0.138 ), soil ).mul( fine.b.mul( 0.6 ).add( 0.6 ) );
-		const edge = fine.b.add( soil ).sub( 1 ).mul( 0.45 ).add( t.b.sub( 0.5 ).mul( 0.5 ) ), meadow = smoothstep( 0.22, 0.5, W.x.add( edge ) ), worn = smoothstep( 0.3, 0.7, W.z.add( edge ) ), snow = smoothstep( 0.4, 0.55, W.y.add( edge.mul( 0.5 ) ) );
+		const edge = fine.b.add( soil ).sub( 1 ).mul( 0.45 ).add( t.b.sub( 0.5 ).mul( 0.5 ) ), zacken = mittel.b.add( gross.b ).sub( 1 ).mul( 1.3 ).clamp( - 0.35, 0.35 ).sub( 0.42 ).mul( smoothstep( 0.9, 0.68, N.y ) ).mul( smoothstep( 0.02, 0.2, W.x ) ), meadow = smoothstep( 0.2, 0.52, W.x.add( edge ).add( zacken ) ) /* an Felskanten verläuft die Wiese unregelmäßig, sonst sieht man die Dreiecke des Geländes */, worn = smoothstep( 0.3, 0.7, W.z.add( edge ) ), snow = smoothstep( 0.4, 0.55, W.y.add( edge.mul( 0.5 ) ) );
 		c = mix( c, turf, meadow ); c = mix( c, mix( turf, turf.mul( vec3( 1.9, 1.15, 0.7 ) ), U.autumn ), meadow ); c = mix( c, gravel, worn );
 		const fl = p.xz.sub( U.fleck.xy ).length(), hier = fl.lessThan( 38 ).and( U.fleck.z.greaterThan( 0.5 ) ), rand = ( a, b, x, y ) => select( hier, smoothstep( x, y, fl ), smoothstep( vOf( a ), vOf( b ), wuv.y ) );
 		c = mix( c, texture( colTex, wuv ).rgb.mul( fine.b.mul( 0.5 ).add( 0.75 ) ), rand( 20, 40, 14, 28 ) ); // wuv.y = Entfernung vom Gipfel; 0 = immer der nahe Fels
@@ -3584,7 +3585,7 @@ const waldpfad = ( () => {
 	const PART = 8, ferns = Array.from( { length: PART }, () => [] ), blades = Array.from( { length: PART }, () => ( { P: [], U: [], W: [], I: [] } ) ), parts = [], part = f => Math.min( PART - 1, Math.floor( f * PART ) );
 	if ( natur ) for ( let i = 0; i < ( LOW ? 90 : LITE ? 170 : 260 ); i ++ ) {
 		const f = q( 0.1, 0.93 ), o = ( q0() < 0.5 ? - 1 : 1 ) * ( 1.15 + 5 * q0() ** 2 ), [ x, z ] = beside( f, o ), size = q( 0.5, 1 ) * ( 1 - 0.4 * M.smoothstep( f, 0.6, 1 ) ), rnd = q0();
-		if ( WEG.dist( x, z ) < 0.75 + 0.35 * size || waterDist( x, z ) < 0.25 || Math.hypot( WILD.of( x, z )[ 0 ] + 3.2, WILD.of( x, z )[ 1 ] - 2.1 ) < 1.5 || Math.hypot( ...WILD.of( x, z ) ) > 9 && WEG.taken( x, z, 0.45 ) || treeSpots.some( t => Math.hypot( t.x - x, t.z - z ) < 0.5 ) ) continue;
+		if ( WEG.dist( x, z ) < 0.75 + 0.35 * size || waterDist( x, z ) < 0.25 || Math.hypot( WILD.of( x, z )[ 0 ] + 3.2, WILD.of( x, z )[ 1 ] - 2.1 ) < 1.5 || Math.hypot( WILD.of( x, z )[ 0 ] + 2.5, WILD.of( x, z )[ 1 ] - 3.5 ) < 2.3 || /* Bank */ Math.hypot( x - 11.4, z + 3.9 ) < 1.7 || Math.hypot( ...WILD.of( x, z ) ) > 9 && WEG.taken( x, z, 0.45 ) || treeSpots.some( t => Math.hypot( t.x - x, t.z - z ) < 0.5 ) ) continue;
 		const y0 = ground( x, z ) - 0.03, g = Object.values( natur.farne )[ LOW ? ( i % 2 ) * 3 : i % 4 ].clone().rotateY( rnd * 40 ).scale( size * 2.2, size * 2.3, size * 2.2 ).translate( x, y0, z ), n = g.attributes.position.count, sh = new Float32Array( n );
 		for ( let k = 0; k < n; k ++ ) sh[ k ] = Math.min( 1, 0.45 + 1.1 * ( g.attributes.position.getY( k ) - y0 ) );
 		for ( const a of Object.keys( g.attributes ) ) if ( ! [ 'position', 'normal', 'uv' ].includes( a ) ) g.deleteAttribute( a );
@@ -7884,20 +7885,99 @@ const malen = ( () => {
 	const fuelle = ( ziel, mat ) => { voll.material = mat; voll.visible = true; tupfer.visible = false; zeichne( ziel, tisch, ortho ); };
 	const leerMat = quad( () => vec4( 0 ) ), kopie = alt.map( r => quad( u => lies( r, u ) ) ), sichere = quad( u => lies( farbe, u ) );
 
+	// --- Malen nach Zahlen: Aus dem Aquarell werden höchstens 95 Felder in zwölf Farben. Gerechnet wird nebenher in einem Worker, damit nichts stockt
+	const ZW = 256, ZH = 192, ZF = 12;
+	function felder( { d, W, H, kopf, w, h, K } ) {
+		const z = d.length / H, q = W / w, n = w * h, rgb = new Float32Array( n * 3 ), lab = new Float32Array( n * 3 ), RX = Math.ceil( w * 0.0165 ), RY = Math.ceil( h * 0.022 );
+		for ( let y = 0; y < h; y ++ ) for ( let x = 0; x < w; x ++ ) for ( let c = 0; c < 3; c ++ ) { let s = 0; for ( let j = 0; j < q; j ++ ) { const r = y * q + j, o = ( kopf ? H - 1 - r : r ) * z + x * q * 4 + c; for ( let i = 0; i < q; i ++ ) s += d[ o + i * 4 ]; } rgb[ ( y * w + x ) * 3 + c ] = s / q / q / 255; }
+		for ( let m = 0; m < 2; m ++ ) { const a = rgb.slice(); for ( let y = 1; y < h - 1; y ++ ) for ( let x = 1; x < w - 1; x ++ ) for ( let c = 0; c < 3; c ++ ) { let s = 0; for ( let j = - 1; j < 2; j ++ ) for ( let i = - 1; i < 2; i ++ ) s += a[ ( ( y + j ) * w + x + i ) * 3 + c ]; rgb[ ( y * w + x ) * 3 + c ] = s / 9; } }
+		const f = t => t > 0.008856 ? Math.cbrt( t ) : 7.787 * t + 0.138;
+		for ( let i = 0; i < n; i ++ ) { const [ r, g, b ] = [ 0, 1, 2 ].map( c => rgb[ i * 3 + c ] ** 2.2 ), X = f( ( 0.4124 * r + 0.3576 * g + 0.1805 * b ) / 0.95 ), Y = f( 0.2126 * r + 0.7152 * g + 0.0722 * b ), Z = f( ( 0.0193 * r + 0.1192 * g + 0.9505 * b ) / 1.089 ); lab[ i * 3 ] = 116 * Y - 16; lab[ i * 3 + 1 ] = ( X - Y ) * 650; lab[ i * 3 + 2 ] = ( Y - Z ) * 260; } // Farbton zählt etwas mehr als Helligkeit
+		const ab = ( i, m ) => ( lab[ i * 3 ] - m[ 0 ] ) ** 2 + ( lab[ i * 3 + 1 ] - m[ 1 ] ) ** 2 + ( lab[ i * 3 + 2 ] - m[ 2 ] ) ** 2, nahe = ( i, M ) => { let b = 0, e = 1e9; M.forEach( ( m, k ) => { const v = ab( i, m ); if ( v < e ) { e = v; b = k; } } ); return [ b, e ]; };
+		let M = [ [ 0, 1, 2 ].map( c => { let s = 0; for ( let i = 0; i < n; i += 7 ) s += lab[ i * 3 + c ]; return s / Math.ceil( n / 7 ); } ) ], saat = 7; const zufall = () => ( saat = saat * 16807 % 2147483647 ) / 2147483647;
+		while ( M.length < K ) { let sum = 0; const e = []; for ( let i = 3; i < n; i += 11 ) { const v = nahe( i, M )[ 1 ]; sum += v; e.push( [ i, v ] ); } let t = zufall() * sum; const g = e.find( v => ( t -= v[ 1 ] ) <= 0 ) ?? e[ 0 ]; M.push( [ 0, 1, 2 ].map( c => lab[ g[ 0 ] * 3 + c ] ) ); }
+		for ( let r = 0; r < 12; r ++ ) { const s = M.map( () => [ 0, 0, 0, 0 ] ); for ( let i = r % 5; i < n; i += 5 ) { const o = s[ nahe( i, M )[ 0 ] ]; o[ 0 ] += lab[ i * 3 ]; o[ 1 ] += lab[ i * 3 + 1 ]; o[ 2 ] += lab[ i * 3 + 2 ]; o[ 3 ] ++; } M = M.map( ( m, k ) => s[ k ][ 3 ] ? [ 0, 1, 2 ].map( c => s[ k ][ c ] / s[ k ][ 3 ] ) : m ); }
+		for ( let a = 0; a < M.length; a ++ ) for ( let b = a + 1; b < M.length; b ++ ) if ( Math.hypot( ...M[ a ].map( ( v, c ) => v - M[ b ][ c ] ) ) < 5 ) M.splice( b --, 1 ); // kaum zu unterscheiden: eine Farbe genügt
+		let L = new Uint8Array( n ); for ( let i = 0; i < n; i ++ ) L[ i ] = nahe( i, M )[ 0 ];
+		const zahl = new Uint16Array( 64 );
+		for ( let r = 0; r < 4; r ++ ) { const a = L.slice(); for ( let y = 0; y < h; y ++ ) for ( let x = 0; x < w; x ++ ) { zahl.fill( 0 ); let b = a[ y * w + x ], e = 0; for ( let j = Math.max( 0, y - 2 ); j <= Math.min( h - 1, y + 2 ); j ++ ) for ( let i = Math.max( 0, x - 2 ); i <= Math.min( w - 1, x + 2 ); i ++ ) { const l = a[ j * w + i ], v = ++ zahl[ l ]; if ( v > e ) { e = v; b = l; } } L[ y * w + x ] = b; } }
+		let F = new Int32Array( n ), G = [];
+		const teile = () => { F.fill( - 1 ); G = []; const st = new Int32Array( n ); for ( let s = 0; s < n; s ++ ) { if ( F[ s ] >= 0 ) continue; const id = G.length, l = L[ s ]; let k = 0, a = 0; st[ k ++ ] = s; F[ s ] = id; while ( k ) { const p = st[ -- k ], x = p % w; a ++; for ( const o of [ x > 0 ? p - 1 : - 1, x < w - 1 ? p + 1 : - 1, p - w, p + w ] ) if ( o >= 0 && o < n && F[ o ] < 0 && L[ o ] === l ) { F[ o ] = id; st[ k ++ ] = o; } } G.push( { l, a, s } ); } };
+		teile();
+		for ( let t = 12, r = 0; r < 60; r ++ ) { // kleine Felder gehen im ähnlichsten Nachbarn auf
+			const klein = new Set(); G.forEach( ( g, i ) => { if ( g.a < t ) klein.add( i ); } );
+			if ( ! klein.size ) { if ( t >= 110 && G.length <= 95 ) break; t = t < 110 ? Math.min( 110, t * 1.6 ) : t * 1.25; continue; }
+			const rand = new Map(); for ( let p = 0; p < n; p ++ ) for ( const o of [ ( p + 1 ) % w ? p + 1 : - 1, p + w < n ? p + w : - 1 ] ) { if ( o < 0 || F[ o ] === F[ p ] ) continue; for ( const [ i, j ] of [ [ F[ p ], F[ o ] ], [ F[ o ], F[ p ] ] ] ) if ( klein.has( i ) ) { let m = rand.get( i ); if ( ! m ) rand.set( i, m = new Map() ); m.set( j, ( m.get( j ) ?? 0 ) + 1 ); } }
+			const neu = new Map(); for ( const [ i, m ] of [ ...rand ].sort( ( a, b ) => G[ a[ 0 ] ].a - G[ b[ 0 ] ].a ) ) { let b = - 1, e = - 1; for ( const [ j, c ] of m ) { if ( neu.has( j ) ) continue; const v = c / ( 6 + Math.hypot( ...M[ G[ i ].l ].map( ( v, k ) => v - M[ G[ j ].l ][ k ] ) ) ); if ( v > e ) { e = v; b = j; } } if ( b >= 0 ) neu.set( i, G[ b ].l ); }
+			if ( ! neu.size ) break; for ( let p = 0; p < n; p ++ ) { const l = neu.get( F[ p ] ); if ( l !== undefined ) L[ p ] = l; } teile();
+		}
+		const da = [ ...new Set( G.map( g => g.l ) ) ], pal = da.map( l => { const s = [ 0, 0, 0 ]; let c = 0; for ( let p = 0; p < n; p ++ ) if ( L[ p ] === l ) { c ++; for ( let k = 0; k < 3; k ++ ) s[ k ] += rgb[ p * 3 + k ]; } return { l, f: s.map( v => v / c ) }; } ).sort( ( a, b ) => b.f[ 0 ] * 0.3 + b.f[ 1 ] * 0.59 + b.f[ 2 ] * 0.11 - a.f[ 0 ] * 0.3 - a.f[ 1 ] * 0.59 - a.f[ 2 ] * 0.11 ), nr = new Map( pal.map( ( p, i ) => [ p.l, i + 1 ] ) );
+		// Abstand zum Feldrand: Die Zahl steht an der breitesten Stelle
+		const D = new Float32Array( n ), innen = ( x, y ) => x >= RX && y >= RY && x < w - RX && y < h - RY;
+		for ( let p = 0; p < n; p ++ ) { const x = p % w, y = ( p - x ) / w, v = innen( x, y ) ? Math.min( x ? F[ p - 1 ] === F[ p ] ? D[ p - 1 ] + 1 : 1 : 1, y ? F[ p - w ] === F[ p ] ? D[ p - w ] + 1 : 1 : 1, x && y ? F[ p - w - 1 ] === F[ p ] ? D[ p - w - 1 ] + 1.4 : 1 : 1, x < w - 1 && y ? F[ p - w + 1 ] === F[ p ] ? D[ p - w + 1 ] + 1.4 : 1 : 1 ) : 0; D[ p ] = v; }
+		const feld = G.map( g => ( { l: nr.get( g.l ), a: 0, x: 0, y: 0, r: 0 } ) );
+		for ( let p = n - 1; p >= 0; p -- ) { const x = p % w, y = ( p - x ) / w, g = feld[ F[ p ] ]; if ( D[ p ] ) { D[ p ] = Math.min( D[ p ], x < w - 1 ? F[ p + 1 ] === F[ p ] ? D[ p + 1 ] + 1 : 1 : 1, y < h - 1 ? F[ p + w ] === F[ p ] ? D[ p + w ] + 1 : 1 : 1, x < w - 1 && y < h - 1 ? F[ p + w + 1 ] === F[ p ] ? D[ p + w + 1 ] + 1.4 : 1 : 1, x && y < h - 1 ? F[ p + w - 1 ] === F[ p ] ? D[ p + w - 1 ] + 1.4 : 1 : 1 ); g.a ++; } if ( D[ p ] > g.r ) { g.r = D[ p ]; g.x = ( x + 0.5 ) / w; g.y = ( y + 0.5 ) / h; } }
+		// fein: weiche Grenzen in voller Größe, daneben die Linien
+		const N = W * H, B = new Uint8Array( N * 4 ), I = new Uint8Array( N ), S = new Uint8Array( N ), ids = new Int32Array( 16 ), gew = new Float32Array( 16 );
+		for ( let y = 0; y < H; y ++ ) { const gy = ( y + 0.5 ) / q - 0.5, y0 = Math.floor( gy ); for ( let x = 0; x < W; x ++ ) {
+			const gx = ( x + 0.5 ) / q - 0.5, x0 = Math.floor( gx ); let c = 0; for ( let j = - 1; j < 3; j ++ ) { const yy = Math.max( 0, Math.min( h - 1, y0 + j ) ), dy = gy - y0 - j; for ( let i = - 1; i < 3; i ++ ) { const id = F[ yy * w + Math.max( 0, Math.min( w - 1, x0 + i ) ) ], dx = gx - x0 - i, g = Math.exp( - ( dx * dx + dy * dy ) * 0.7 ); let k = 0; while ( k < c && ids[ k ] !== id ) k ++; if ( k === c ) { ids[ c ] = id; gew[ c ++ ] = 0; } gew[ k ] += g; } }
+			let b = 0; for ( let k = 1; k < c; k ++ ) if ( gew[ k ] > gew[ b ] ) b = k; const id = ids[ b ], p = y * W + x, l = feld[ id ].l, fa = pal[ l - 1 ].f; I[ p ] = id + 1; B[ p * 4 ] = fa[ 0 ] * 255; B[ p * 4 + 1 ] = fa[ 1 ] * 255; B[ p * 4 + 2 ] = fa[ 2 ] * 255; B[ p * 4 + 3 ] = l;
+		} }
+		for ( let y = 0; y < H - 1; y ++ ) for ( let x = 0; x < W - 1; x ++ ) { const p = y * W + x; if ( I[ p ] !== I[ p + 1 ] || I[ p ] !== I[ p + W ] ) { S[ p ] = 255; for ( const o of [ 1, - 1, W, - W ] ) if ( S[ p + o ] < 150 ) S[ p + o ] = 120; } }
+		return { B, I, S, F: Uint8Array.from( F, v => v + 1 ), feld, pal: pal.map( p => p.f ) };
+	}
+	const zTex = ( f, n ) => { const t = new THREE.DataTexture( new Uint8Array( W * H * n ), W, H, f ); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; return t; }, zBild = zTex( THREE.RGBAFormat, 4 ), zFeld = zTex( THREE.RedFormat, 1 ), zCanvas = Object.assign( document.createElement( 'canvas' ), { width: W, height: H } ), zStift = new THREE.CanvasTexture( zCanvas ); zStift.flipY = false; zStift.generateMipmaps = false; zStift.minFilter = THREE.LinearFilter;
+	const zLies = ( t, u ) => texture( t, vec2( u.x, u.y.oneMinus() ) ), zAn = uniform( 0 ), zWahl = uniform( 0 ), zHin = uniform( 1 ), zFuell = uniform( 0 ), gleichZ = ( a, b ) => step( a.mul( 255 ).sub( b ).abs(), 0.5 ), zTon = u => mix( zLies( zBild, u ).rgb, lies( vorlage, u ).rgb, 0.22 );
+	const zahlen = { an: false, bereit: false, lauf: 0, pal: [], feld: [], F: null, netz: null, voll: [], fertig: [], schlange: [], wahl: 0 };
+	let rechner = null;
+	const rechne = e => new Promise( ( ja, nein ) => {
+		try { if ( ! rechner ) { const u = URL.createObjectURL( new Blob( [ `${ felder };onmessage=e=>{const r=felder(e.data);postMessage(r,[r.B.buffer,r.I.buffer,r.S.buffer,r.F.buffer])}` ], { type: 'text/javascript' } ) ); rechner = new Worker( u ); } rechner.onmessage = m => ja( m.data ); rechner.onerror = v => { rechner = null; v.preventDefault?.(); nein( v ); }; rechner.postMessage( e ); } catch ( v ) { nein( v ); }
+	} );
+	async function teileEin() { // nach jeder neuen Vorlage und beim Umschalten
+		const lauf = ++ zahlen.lauf; zahlen.bereit = false; if ( ! zahlen.an || ! sam.bereit ) return;
+		try {
+			const roh = await renderer.readRenderTargetPixelsAsync( vorlage, 0, 0, W, H ); if ( lauf !== zahlen.lauf ) return;
+			const e = { d: new Uint8Array( roh.buffer.slice( roh.byteOffset, roh.byteOffset + roh.byteLength ) ), W, H, kopf: ! renderer.backend.isWebGPUBackend, w: ZW, h: ZH, K: ZF }, r = await rechne( e ).catch( () => felder( e ) ); if ( lauf !== zahlen.lauf || ! zahlen.an ) return;
+			zBild.image.data.set( r.B ); zFeld.image.data.set( r.I ); zBild.needsUpdate = zFeld.needsUpdate = true;
+			const g = zCanvas.getContext( '2d' ), id = g.createImageData( W, H ); for ( let p = 0; p < W * H; p ++ ) { id.data[ p * 4 ] = r.S[ p ] * 0.72; id.data[ p * 4 + 3 ] = 255; } g.putImageData( id, 0, 0 ); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#f00';
+			for ( const f of r.feld ) if ( f.r > 1.5 ) { g.font = `700 ${ Math.round( M.clamp( f.r * ( f.l > 9 ? 4.6 : 5.6 ), 19, 36 ) ) }px "Trebuchet MS", system-ui, sans-serif`; g.fillText( f.l, f.x * W, f.y * H + 1 ); }
+			zStift.needsUpdate = true; Object.assign( zahlen, { bereit: true, pal: r.pal, feld: r.feld, F: r.F, netz: new Uint8Array( ZW * ZH ), voll: r.feld.map( () => 0 ), fertig: r.feld.map( f => f.a < 12 ), schlange: [], wahl: 0 } );
+			if ( pinsel === 3 ) greif( 1, true ); zahlen.nimm( 0, true );
+			if ( ! zahlen.erklaert ) { zahlen.erklaert = true; sagen( 'Farbnapf mit einer Zahl antippen,\ndann die Felder mit dieser Zahl ausmalen', 8 ); }
+		} catch ( v ) { console.warn( 'Malen nach Zahlen:', v ); if ( lauf === zahlen.lauf ) { zahlen.an = false; zeigNaepfe(); } }
+	}
+	zahlen.nimm = ( i, still ) => { if ( ! zahlen.pal[ i ] ) return; zahlen.wahl = i + 1; zWahl.value = i + 1; if ( still ) { bunt.splice( 0, 3, ...zahlen.pal[ i ] ); nass = false; hatFarbe = true; zeigFarbe(); } else nimm( zahlen.pal[ i ] ); zeigNaepfe(); };
+	zahlen.stand = () => [ zahlen.netz.slice(), zahlen.voll.slice(), zahlen.fertig.slice() ];
+	zahlen.rest = l => zahlen.feld.reduce( ( s, f, i ) => s + ( f.l === l && ! zahlen.fertig[ i ] ? 1 : 0 ), 0 );
+	zahlen.merk = ( u, v, r ) => { // was der Pinsel bedeckt; ist ein Feld fast voll, läuft die Farbe von selbst in die Ecken
+		const ry = r * ZH * 0.85, cx = u * ZW, cy = ( 1 - v ) * ZH, leer = art() === 'wasser', { F, netz, feld: fe, voll: vo, fertig: fi } = zahlen;
+		for ( let y = Math.max( 0, Math.ceil( cy - ry ) ); y <= Math.min( ZH - 1, cy + ry ); y ++ ) for ( let x = Math.max( 0, Math.ceil( cx - ry ) ); x <= Math.min( ZW - 1, cx + ry ); x ++ ) {
+			if ( ( x - cx ) ** 2 + ( y - cy ) ** 2 > ry * ry || x < 5 || y < 5 || x >= ZW - 5 || y >= ZH - 5 ) continue; const p = y * ZW + x, i = F[ p ] - 1, f = fe[ i ]; if ( leer ) { if ( netz[ p ] ) { netz[ p ] = 0; vo[ i ] --; if ( f.a >= 12 ) fi[ i ] = false; } continue; }
+			if ( netz[ p ] || pinsel !== 3 && f.l !== zahlen.wahl ) continue; netz[ p ] = 1; vo[ i ] ++;
+			if ( ! fi[ i ] && vo[ i ] > f.a * 0.84 ) { fi[ i ] = true; zahlen.schlange.push( [ i + 1, 7 ] ); if ( ! zahlen.rest( f.l ) ) { ding( 'klack', 2, spot.aim, 0.2 ); zeigNaepfe(); if ( fi.every( Boolean ) ) { quests.hit( 'malzahl' ); sagen( 'Alle Felder sind ausgemalt.\n„Fertig“ legt das Bild ins Skizzenbuch.', 6 ); } } }
+		}
+	};
+	zahlen.laufe = alles => { for ( let k = 0; zahlen.schlange.length && ( alles || k < 2 ); k ++ ) { const s = zahlen.schlange[ 0 ]; zFuell.value = s[ 0 ]; fuelle( farbe, fuellMat ); if ( -- s[ 1 ] <= 0 ) zahlen.schlange.shift(); } };
+	const fuellMat = quad( u => vec4( zTon( u ), gleichZ( zLies( zFeld, u ).r, zFuell ).mul( 0.34 ) ) ); fuellMat.transparent = true; fuellMat.blending = THREE.NormalBlending;
+	function modus( an2 ) { // „Zahlen“ und „Skizze“ auf dem Brett
+		if ( wechsel > 0 || zahlen.an === an2 ) return; if ( gemalt >= 12 && sam.laeuft ) return; zahlen.an = an2; zahlen.bereit = false; zahlen.lauf ++; if ( ! an2 ) { greif( 3, true ); hatFarbe = false; zeigFarbe(); } zeigNaepfe();
+		if ( gemalt >= 12 ) { fertig(); return; } reihe.length = 0; fuelle( farbe, leerMat ); gemalt = 0; merke = []; teileEin();
+	}
+
 	// --- Tupfer: Borsten laufen längs des Strichs, die Körnung des Papiers lässt kleine Stellen frei
 	const MAX = 320, AS = new THREE.InstancedBufferAttribute( new Float32Array( MAX * 4 ), 4 ), AA = new THREE.InstancedBufferAttribute( new Float32Array( MAX * 2 ), 2 ); AS.setUsage( THREE.DynamicDrawUsage ); AA.setUsage( THREE.DynamicDrawUsage );
 	const tg = new THREE.InstancedBufferGeometry(); { const p = new THREE.PlaneGeometry( 2, 2 ); tg.index = p.index; tg.setAttribute( 'position', p.attributes.position ); tg.setAttribute( 'uv', p.attributes.uv ); tg.setAttribute( 'aS', AS ); tg.setAttribute( 'aA', AA ); }
 	const pinselFarbe = uniform( new THREE.Vector3( 0.2, 0.4, 0.6 ) ), korn = u => noise2( u.mul( vec2( 176, 132 ) ) ).mul( 0.6 ).add( noise2( u.mul( vec2( 61, 46 ) ).add( 7 ) ).mul( 0.4 ) );
-	const tupfMat = art => {
+	const tupfMat = art => { const zahl = art.startsWith( 'zahl' );
 		const m = new THREE.MeshBasicNodeMaterial( { fog: false, depthTest: false, depthWrite: false, transparent: true } ), S = attribute( 'aS', 'vec4' ), P = positionGeometry.xy, c = cos( S.w ), s = sin( S.w );
 		const o = vec2( P.x.mul( c ).sub( P.y.mul( s ) ), P.x.mul( s ).add( P.y.mul( c ) ) ).mul( S.z ), u = S.xy.add( vec2( o.x.mul( H / W ), o.y ) ), vu = varying( u ), vp = varying( P ), va = varying( attribute( 'aA', 'vec2' ) );
 		m.vertexNode = vec4( u.mul( 2 ).sub( 1 ), 0.5, 1 );
-		const weich = smoothstep( art === 'zauber' ? 0.2 : 0.5, 1, vp.length() ).oneMinus(), borste = smoothstep( - 0.45, 0.35, noise2( vec2( vp.y.mul( 4.2 ).add( va.y ), vp.x.mul( 0.25 ).add( va.y.mul( 3 ) ) ) ) ), a = weich.mul( mix( float( 0.3 ), float( 1 ), borste ) ).mul( smoothstep( - 0.75, 0.05, korn( vu ).add( va.x.mul( 0.5 ) ) ).mul( 0.6 ).add( 0.4 ) ).mul( va.x ).clamp( 0, 1 );
-		m.fragmentNode = vec4( art === 'zauber' ? lies( vorlage, vu ).rgb : art === 'farbe' ? pinselFarbe : vec3( 0 ), a );
+		const weich = smoothstep( art === 'zauber' ? 0.2 : zahl ? 0.7 : 0.5, 1, vp.length() ).oneMinus(), borste = smoothstep( - 0.45, 0.35, noise2( vec2( vp.y.mul( 4.2 ).add( va.y ), vp.x.mul( 0.25 ).add( va.y.mul( 3 ) ) ) ) ), a = weich.mul( mix( float( 0.3 ), float( 1 ), borste ) ).mul( smoothstep( - 0.75, 0.05, korn( vu ).add( va.x.mul( 0.5 ) ) ).mul( 0.6 ).add( 0.4 ) ).mul( va.x ).clamp( 0, 1 );
+		m.fragmentNode = zahl ? vec4( zTon( vu ), art === 'zahl' ? a.mul( gleichZ( zLies( zBild, vu ).a, zWahl ) ) : a ) : vec4( art === 'zauber' ? lies( vorlage, vu ).rgb : art === 'farbe' ? pinselFarbe : vec3( 0 ), a );
 		if ( art === 'wasser' ) { m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.ZeroFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; } // sauberer, nasser Pinsel nimmt Farbe wieder auf
 		return m;
 	};
-	const TUPF = { farbe: tupfMat( 'farbe' ), zauber: tupfMat( 'zauber' ), wasser: tupfMat( 'wasser' ) }, tupfer = new THREE.Mesh( tg, TUPF.farbe ); tupfer.frustumCulled = false; tisch.add( tupfer );
+	const TUPF = { farbe: tupfMat( 'farbe' ), zauber: tupfMat( 'zauber' ), wasser: tupfMat( 'wasser' ), zahl: tupfMat( 'zahl' ), zahlzauber: tupfMat( 'zahlzauber' ) }, tupfer = new THREE.Mesh( tg, TUPF.farbe ); tupfer.frustumCulled = false; tisch.add( tupfer );
 	const reihe = []; // wartende Tupfer: u, v, Größe, Richtung, Deckkraft, Borstenbild
 	function tupfe() {
 		while ( reihe.length ) {
@@ -7929,8 +8009,8 @@ const malen = ( () => {
 	// --- So sieht das Blatt aus: Papier, Bleistift, Farbe; ein schmaler Rand bleibt weiß wie unter Klebeband
 	const skizze = uniform( 0 ), blattBild = u => {
 		const k = korn( u ), p = lies( farbe, u ), r = min( min( u.x, u.x.oneMinus() ).mul( W / H ), min( u.y, u.y.oneMinus() ) ).add( noise2( u.mul( 70 ) ).mul( 0.0012 ) ), innen = smoothstep( RAND, RAND + 0.002, r ), a = p.a.mul( innen );
-		const papier = vec3( 0.955, 0.935, 0.89 ).mul( k.mul( 0.022 ).add( 0.985 ) ), stift = lies( vorlage, u ).a.mul( innen ).mul( skizze ).mul( smoothstep( - 0.7, 0.3, k ).mul( 0.5 ).add( 0.5 ) );
-		return mix( papier, vec3( 0.25, 0.24, 0.26 ), stift.mul( 0.85 ) ).mul( a.oneMinus() ).add( p.rgb.mul( innen ).mul( k.mul( 0.05 ).add( 1 ) ) );
+		const papier = vec3( 0.955, 0.935, 0.89 ).mul( k.mul( 0.022 ).add( 0.985 ) ), zl = gleichZ( zLies( zBild, u ).a, zWahl ).mul( zAn ).mul( zHin ).mul( innen ).mul( sin( time.mul( 2.4 ) ).mul( 0.1 ).add( 0.3 ) ), stift = mix( lies( vorlage, u ).a.mul( skizze ), zLies( zStift, u ).r, zAn ).mul( innen ).mul( smoothstep( - 0.7, 0.3, k ).mul( 0.5 ).add( 0.5 ) );
+		return mix( mix( papier, mix( pinselFarbe, vec3( 1, 0.8, 0.35 ), 0.35 ), zl ), vec3( 0.25, 0.24, 0.26 ), stift.mul( 0.85 ) ).mul( a.oneMinus() ).add( p.rgb.mul( innen ).mul( k.mul( 0.05 ).add( 1 ) ) );
 	};
 	const druckMat = quad( u => vec4( blattBild( u ), 1 ) );
 
@@ -7955,7 +8035,7 @@ const malen = ( () => {
 	const dinge = [], ding2 = ( id, x, z, w, t, go, wart = 0.05, hoch = 0.035 ) => { const d = { id, x, z, w, t, go, wart, hoch }; dinge.push( d ); return d; };
 	{
 		const list = [ kasten( 0.78, 0.016, 0.262, 0, - 0.009, 0 ), kasten( 0.78, 0.012, 0.01, 0, 0.004, 0.126, DUNKEL ), kasten( 0.78, 0.012, 0.01, 0, 0.004, - 0.126, DUNKEL ) ];
-		FARBEN.forEach( ( f, i ) => { const x = - 0.262 + ( i % 7 ) * 0.045, z = - 0.082 + Math.floor( i / 7 ) * 0.047; list.push( bemalt( new THREE.BoxGeometry( 0.039, 0.011, 0.04 ).translate( x, 0.004, z ), 0.78, 0.77, 0.74 ), bemalt( new THREE.CylinderGeometry( 0.0155, 0.0165, 0.006, 18 ).translate( x, 0.0085, z ), ...lin( f ) ) ); ding2( 'napf', x, z, 0.022, 0.0225, () => nimm( f ) ); } );
+		FARBEN.forEach( ( f, i ) => { const x = - 0.262 + ( i % 7 ) * 0.045, z = - 0.082 + Math.floor( i / 7 ) * 0.047; list.push( bemalt( new THREE.BoxGeometry( 0.039, 0.011, 0.04 ).translate( x, 0.004, z ), 0.78, 0.77, 0.74 ), bemalt( new THREE.CylinderGeometry( 0.0155, 0.0165, 0.006, 18 ).translate( x, 0.0085, z ), ...lin( f ) ) ); ding2( 'napf', x, z, 0.022, 0.0225, () => { if ( ! zahlen.an ) nimm( f ); else if ( zahlen.bereit ) zahlen.nimm( i ); } ); } );
 		list.push( bemalt( new THREE.LatheGeometry( [ [ 0, 0.002 ], [ 0.036, 0.003 ], [ 0.045, 0.012 ], [ 0.047, 0.012 ], [ 0.04, - 0.001 ] ].map( p => new THREE.Vector2( ...p ) ), 28 ).translate( 0.083, 0, - 0.058 ), 0.8, 0.79, 0.76 ), bemalt( new THREE.CircleGeometry( 0.0385, 28 ).rotateX( - Math.PI / 2 ).translate( 0.083, 0.0048, - 0.058 ), 0.86, 0.85, 0.82 ) );
 		for ( let i = 0; i < 4; i ++ ) list.push( kasten( 0.05, 0.007, 0.012, 0.162 + i * 0.055, 0.003, - 0.035, DUNKEL ), kasten( 0.05, 0.007, 0.012, 0.162 + i * 0.055, 0.003, 0.05, DUNKEL ) );
 		teil( list, brett ); ding2( 'schale', 0.083, - 0.058, 0.045, 0.045, () => mische(), 0.05 );
@@ -7966,13 +8046,24 @@ const malen = ( () => {
 		const g = new THREE.MeshStandardNodeMaterial( { roughness: 0.08, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false, color: 0xdfeef0 } ), o = new THREE.Mesh( new THREE.CylinderGeometry( 0.033, 0.029, 0.082, 24, 1, true ).translate( 0, 0.041, 0 ), g ), m = new THREE.MeshStandardNodeMaterial( { roughness: 0.1, transparent: true, opacity: 0.72 } ), w = new THREE.Mesh( new THREE.CylinderGeometry( 0.0305, 0.028, 0.052, 24 ).translate( 0, 0.028, 0 ), m ); m.colorNode = glasFarbe.pow( 2.2 ); m.emissiveNode = m.colorNode.mul( LUX );
 		const gl = new THREE.Group(); gl.add( w, o ); gl.position.set( - 0.335, 0, - 0.055 ); gl.rotation.x = - 0.24; w.renderOrder = 20; o.renderOrder = 21; brett.add( gl ); ding2( 'wasser', - 0.335, - 0.055, 0.036, 0.04, () => wasche(), 0.05, 0.095 );
 	}
-	const SCHILD = [ [ 'skizze', 'Skizze', 0.3 ], [ 'zurueck', 'Rückgängig', 0.3 ], [ 'fertig', 'Fertig', 0.55 ], [ 'buch', 'Skizzenbuch', 0.45 ] ], sc = Object.assign( document.createElement( 'canvas' ), { width: 1560, height: 524 } ), stex = new THREE.CanvasTexture( sc ); stex.colorSpace = THREE.SRGBColorSpace; stex.anisotropy = 8;
-	SCHILD.forEach( ( [ id, , wart ], i ) => ding2( id, - 0.325 + i * 0.108, 0.088, 0.05, 0.026, () => TUN[ id ](), wart ) ); PINSEL.forEach( ( p, i ) => { p.x = 0.162 + i * 0.055; ding2( 'pinsel' + i, p.x, 0.0, 0.027, 0.12, () => greif( i ), 0.22 ); } );
+	const SCHILD = [ [ 'skizze', 'Skizze', 0.3 ], [ 'zahlen', 'Zahlen', 0.3 ], [ 'zurueck', 'Rückgängig', 0.3 ], [ 'fertig', 'Fertig', 0.55 ], [ 'buch', 'Skizzenbuch', 0.45 ] ], sc = Object.assign( document.createElement( 'canvas' ), { width: 1560, height: 524 } ), stex = new THREE.CanvasTexture( sc ); stex.colorSpace = THREE.SRGBColorSpace; stex.anisotropy = 8;
+	SCHILD.forEach( ( [ id, , wart ], i ) => ding2( id, - 0.336 + i * 0.094, 0.088, 0.045, 0.026, () => TUN[ id ](), wart ) ); PINSEL.forEach( ( p, i ) => { p.x = 0.162 + i * 0.055; ding2( 'pinsel' + i, p.x, 0.0, 0.027, 0.12, () => greif( i ), 0.22 ); } );
 	{
 		const g = sc.getContext( '2d' ), q = 2000, X = x => ( x + 0.39 ) * q, Z = z => ( z + 0.131 ) * q; g.textAlign = 'center'; g.textBaseline = 'middle';
-		SCHILD.forEach( ( [ , t ], i ) => { const x = X( - 0.325 + i * 0.108 ), y = Z( 0.088 ); g.fillStyle = t === 'Fertig' ? '#e9c069' : '#efe3c6'; g.beginPath(); g.roundRect( x - 99, y - 46, 198, 92, 22 ); g.fill(); g.strokeStyle = 'rgba(70,42,18,.55)'; g.lineWidth = 4; g.stroke(); g.fillStyle = '#3a2410'; g.font = `700 ${ t.length > 9 ? 31 : 40 }px "Trebuchet MS", system-ui, sans-serif`; g.fillText( t, x, y + 2 ); } );
+		SCHILD.forEach( ( [ , t ], i ) => { const x = X( - 0.336 + i * 0.094 ), y = Z( 0.088 ); g.fillStyle = t === 'Fertig' ? '#e9c069' : '#efe3c6'; g.beginPath(); g.roundRect( x - 87, y - 46, 174, 92, 22 ); g.fill(); g.strokeStyle = 'rgba(70,42,18,.55)'; g.lineWidth = 4; g.stroke(); g.fillStyle = '#3a2410'; g.font = `700 ${ t.length > 9 ? 27 : 38 }px "Trebuchet MS", system-ui, sans-serif`; g.fillText( t, x, y + 2 ); } );
 		g.fillStyle = '#2c1a0b'; g.font = '700 27px "Trebuchet MS", system-ui, sans-serif'; PINSEL.forEach( p => g.fillText( p.name, X( p.x ), Z( 0.108 ) ) );
 		const m = new THREE.MeshStandardNodeMaterial( { roughness: 0.9, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: - 2, polygonOffsetUnits: - 2 } ), t = texture( stex ); m.colorNode = t.rgb; m.opacityNode = t.a; m.emissiveNode = t.rgb.mul( LUX.mul( 1.6 ) ); const o = new THREE.Mesh( new THREE.PlaneGeometry( 0.78, 0.262 ).rotateX( - Math.PI / 2 ).translate( 0, 0.0005, 0 ), m ); o.receiveShadow = true; brett.add( o );
+	}
+	// Im Zahlen-Modus liegen die Farben des Bildes in den Näpfen, mit Zahl; ein Haken heißt: alle Felder ausgemalt
+	const nc = Object.assign( document.createElement( 'canvas' ), { width: 1280, height: 400 } ), ntex = new THREE.CanvasTexture( nc ); ntex.colorSpace = THREE.SRGBColorSpace; ntex.anisotropy = 8;
+	const naepfe = ( () => { const m = new THREE.MeshStandardNodeMaterial( { roughness: 0.6, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: - 2, polygonOffsetUnits: - 2 } ), t = texture( ntex ); m.colorNode = t.rgb; m.opacityNode = t.a; m.emissiveNode = t.rgb.mul( LUX.mul( 1.6 ) ); const o = new THREE.Mesh( new THREE.PlaneGeometry( 0.32, 0.1 ).rotateX( - Math.PI / 2 ).translate( - 0.127, 0.0124, - 0.0585 ), m ); o.receiveShadow = true; o.visible = false; brett.add( o ); return o; } )();
+	function zeigNaepfe() {
+		naepfe.visible = zahlen.an; if ( ! zahlen.an ) return; const g = nc.getContext( '2d' ), q = 4000; g.clearRect( 0, 0, 1280, 400 ); g.textAlign = 'center'; g.textBaseline = 'middle';
+		for ( let i = 0; i < 14; i ++ ) { const x = ( - 0.262 + ( i % 7 ) * 0.045 + 0.287 ) * q, y = ( - 0.082 + Math.floor( i / 7 ) * 0.047 + 0.1085 ) * q, f0 = zahlen.bereit && zahlen.pal[ i ], f = f0 && f0.map( v => Math.max( 0, f0[ 0 ] * 0.3 + f0[ 1 ] * 0.59 + f0[ 2 ] * 0.11 + ( v - f0[ 0 ] * 0.3 - f0[ 1 ] * 0.59 - f0[ 2 ] * 0.11 ) * 1.5 ) ** 1.4 ), w = f && zahlen.wahl === i + 1;
+			g.beginPath(); g.arc( x, y, w ? 79 : 70, 0, 7 ); g.fillStyle = w ? '#ffc94f' : '#d9d5c9'; g.fill(); if ( ! f ) continue;
+			g.beginPath(); g.arc( x, y, 68, 0, 7 ); g.fillStyle = `rgb(${ f.map( v => Math.round( v * 255 ) ) })`; g.fill(); const dunkel = f[ 0 ] * 0.3 + f[ 1 ] * 0.59 + f[ 2 ] * 0.11 > 0.52; g.fillStyle = g.strokeStyle = dunkel ? '#2a1c10' : '#fff8e6';
+			if ( zahlen.rest( i + 1 ) ) { g.font = '700 84px "Trebuchet MS", system-ui, sans-serif'; g.fillText( i + 1, x, y + 5 ); } else { g.lineWidth = 15; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo( x - 32, y + 2 ); g.lineTo( x - 8, y + 27 ); g.lineTo( x + 34, y - 26 ); g.stroke(); } }
+		ntex.needsUpdate = true;
 	}
 	const ringOn = uniform( 0 ), ringVoll = uniform( 0 ), ring = ( () => { const m = new THREE.MeshBasicNodeMaterial( { transparent: true, depthTest: false, depthWrite: false, fog: false } ), p = uv().sub( 0.5 ).mul( 2 ), r = p.length(); m.colorNode = vec3( 1, 0.78, 0.35 ).mul( mix( float( 1 ), float( 0.5 ), U.night ) ); m.opacityNode = smoothstep( 0.8, 0.84, r ).mul( smoothstep( 0.96, 1, r ).oneMinus() ).mul( ringOn ).mul( mix( float( 0.5 ), float( 1 ), step( atan( p.x, p.y ).div( 6.28319 ).add( 0.5 ), ringVoll ) ) ); const o = new THREE.Mesh( new THREE.PlaneGeometry( 1, 1 ).rotateX( - Math.PI / 2 ), m ); o.renderOrder = 930; o.visible = false; brett.add( o ); return o; } )();
 
@@ -8039,12 +8130,12 @@ const malen = ( () => {
 	}
 	function belichten() {
 		sam.gleich = false; if ( place.now === 'lichtung' ) forest.update( [ kamera ], false ); ohneMich( () => zeichne( sicht, scene, kamera, true ) );
-		fuelle( mittel, messen ); fuelle( zwischen, schritt1 ); fuelle( druck, schritt2 ); fuelle( vorlage, schritt3 ); sam.laeuft = false; sam.bereit = true; if ( sam.nochmal ) aufnehmen();
+		fuelle( mittel, messen ); fuelle( zwischen, schritt1 ); fuelle( druck, schritt2 ); fuelle( vorlage, schritt3 ); sam.laeuft = false; sam.bereit = true; if ( sam.nochmal ) aufnehmen(); else teileEin();
 	}
 	let gemalt = 0, merke = [], nr = 0, wechsel = 0, zeigSkizze = true;
-	function neuesBlatt() { reihe.length = 0; fuelle( farbe, leerMat ); gemalt = 0; merke = []; skizze.value = 0; schaleAn.value = 0; schale = null; aufnehmen(); }
+	function neuesBlatt() { zahlen.bereit = false; zahlen.lauf ++; zahlen.schlange = []; zAn.value = 0; zeigNaepfe(); reihe.length = 0; fuelle( farbe, leerMat ); gemalt = 0; merke = []; skizze.value = 0; schaleAn.value = 0; schale = null; aufnehmen(); }
 	async function bild() { // Blatt als Bilddatei
-		tupfe(); fuelle( druck, druckMat ); const d = await renderer.readRenderTargetPixelsAsync( druck, 0, 0, W, H ), c = Object.assign( document.createElement( 'canvas' ), { width: W, height: H } ), g = c.getContext( '2d' ), id = g.createImageData( W, H ), kopf = ! renderer.backend.isWebGPUBackend, z = d.length / H;
+		tupfe(); zahlen.laufe( true ); zHin.value = 0; fuelle( druck, druckMat ); zHin.value = 1; const d = await renderer.readRenderTargetPixelsAsync( druck, 0, 0, W, H ), c = Object.assign( document.createElement( 'canvas' ), { width: W, height: H } ), g = c.getContext( '2d' ), id = g.createImageData( W, H ), kopf = ! renderer.backend.isWebGPUBackend, z = d.length / H;
 		for ( let y = 0; y < H; y ++ ) id.data.set( d.subarray( ( kopf ? H - 1 - y : y ) * z, ( kopf ? H - 1 - y : y ) * z + W * 4 ), y * W * 4 );
 		g.putImageData( id, 0, 0 ); return new Promise( r => c.toBlob( r, 'image/jpeg', 0.92 ) );
 	}
@@ -8057,21 +8148,21 @@ const malen = ( () => {
 	}
 
 	// ======================= Pinsel und Farbe =======================
-	let pinsel = 3, letzter = 1, nass = false, hatFarbe = false, schale = null, hand = - 1; const bunt = [ 0.16, 0.34, 0.68 ], art = () => pinsel === 3 ? 'zauber' : nass ? 'wasser' : 'farbe';
+	let pinsel = 3, letzter = 1, nass = false, hatFarbe = false, schale = null, hand = - 1; const bunt = [ 0.16, 0.34, 0.68 ], art = () => pinsel === 3 ? zahlen.an ? 'zahlzauber' : 'zauber' : nass ? 'wasser' : zahlen.an ? 'zahl' : 'farbe';
 	function zeigFarbe() { pinselFarbe.value.set( ...bunt ); spitzeFarbe.value.set( ...( nass ? [ 0.62, 0.66, 0.64 ] : bunt ) ); PINSEL.forEach( ( p, i ) => { if ( i < 3 ) p.haar.material = i === pinsel && ( nass || hatFarbe ) ? nassMat : p.haar.userData.trocken; } ); }
 	const normal = () => { if ( pinsel === 3 ) greif( letzter, true ); };
 	function greif( i, still ) { tupfe(); if ( i < 3 ) letzter = i; pinsel = i; zeigFarbe(); if ( ! still ) ding( 'klack', 0, spot.aim, 0.16 ); }
 	function nimm( f ) { tupfe(); normal(); bunt.splice( 0, 3, ...f ); nass = false; hatFarbe = true; zeigFarbe(); touch.audio.dip?.( spot.aim, 0.12 ); }
 	const mix2 = ( a, b ) => { const m = a.map( ( v, i ) => ( Math.sqrt( ( v ** 2.2 + 0.015 ) * ( b[ i ] ** 2.2 + 0.015 ) ) * 0.72 + ( v ** 2.2 + b[ i ] ** 2.2 ) * 0.14 ) ** ( 1 / 2.2 ) ), l = m[ 0 ] * 0.3 + m[ 1 ] * 0.59 + m[ 2 ] * 0.11; return m.map( v => M.clamp( l + ( v - l ) * 1.25, 0, 1 ) ); }; // wie echte Farbe: Blau und Gelb gibt Grün
-	function mische() { tupfe(); normal(); if ( nass || ! hatFarbe ) { if ( ! schale ) return; bunt.splice( 0, 3, ...schale ); nass = false; hatFarbe = true; } else { schale = schale ? mix2( schale, bunt ) : [ ...bunt ]; bunt.splice( 0, 3, ...schale ); } schaleFarbe.value.set( ...schale ); schaleAn.value = 1; zeigFarbe(); touch.audio.dip?.( spot.aim, 0.08 ); }
+	function mische() { if ( zahlen.an ) return; tupfe(); normal(); if ( nass || ! hatFarbe ) { if ( ! schale ) return; bunt.splice( 0, 3, ...schale ); nass = false; hatFarbe = true; } else { schale = schale ? mix2( schale, bunt ) : [ ...bunt ]; bunt.splice( 0, 3, ...schale ); } schaleFarbe.value.set( ...schale ); schaleAn.value = 1; zeigFarbe(); touch.audio.dip?.( spot.aim, 0.08 ); }
 	function wasche() { tupfe(); normal(); if ( nass ) { schale = null; schaleAn.value = 0; } else if ( hatFarbe ) { const g = glasFarbe.value; g.lerp( _a.set( ...bunt ), 0.22 ); } nass = true; zeigFarbe(); touch.audio.dip?.( spot.aim, 0.5 ); }
-	function zurueck() { tupfe(); const m = merke.pop(); if ( ! m ) return; fuelle( farbe, kopie[ m[ 0 ] ] ); gemalt = m[ 1 ]; ding( 'streif', 0, spot.aim, 0.3 ); }
-	const TUN = { skizze() { zeigSkizze = ! zeigSkizze; ding( 'klack', 1, spot.aim, 0.16 ); }, zurueck, fertig: () => { fertig(); }, buch() { album.zeig?.(); } };
+	function zurueck() { tupfe(); const m = merke.pop(); if ( ! m ) return; fuelle( farbe, kopie[ m[ 0 ] ] ); gemalt = m[ 1 ]; if ( m[ 2 ] && zahlen.bereit ) { [ zahlen.netz, zahlen.voll, zahlen.fertig ] = m[ 2 ]; zahlen.schlange = []; zeigNaepfe(); } ding( 'streif', 0, spot.aim, 0.3 ); }
+	const TUN = { zahlen() { ding( 'klack', 1, spot.aim, 0.16 ); modus( true ); }, skizze() { if ( zahlen.an ) { zeigSkizze = true; modus( false ); } else zeigSkizze = ! zeigSkizze; ding( 'klack', 1, spot.aim, 0.16 ); }, zurueck, fertig: () => { fertig(); }, buch() { album.zeig?.(); } };
 
 	// --- Striche: weiche Kurve durch die Punkte, darauf Tupfer in gleichem Abstand
 	const zug = { an: false, u: 0, v: 0, mu: 0, mv: 0, rest: 0, bild: 0, d: 0.5, weg: 0, w: 0 }, A = W / H;
-	function setz( u, v, d, w ) { const p = PINSEL[ pinsel ]; if ( pinsel === 3 && ! sam.bereit ) return; reihe.push( [ u, v, p.r * ( 0.55 + 0.75 * d ) * rnd( 0.96, 1.04 ), w, p.op * ( 0.65 + 0.5 * d ), zug.bild ] ); gemalt ++; }
-	function ansetzen( u, v, d ) { const i = nr ++ % 4; tupfe(); fuelle( alt[ i ], sichere ); merke = merke.filter( m => m[ 0 ] !== i ); merke.push( [ i, gemalt ] ); Object.assign( zug, { an: true, u, v, mu: u, mv: v, rest: 0, bild: rnd( 0, 50 ), d } ); setz( u, v, d, rnd( 0, 6 ) ); }
+	function setz( u, v, d, w ) { const p = PINSEL[ pinsel ]; if ( pinsel === 3 && ! sam.bereit ) return; reihe.push( [ u, v, p.r * ( 0.55 + 0.75 * d ) * rnd( 0.96, 1.04 ), w, ( zahlen.an && ! nass ? Math.max( 0.42, p.op ) : p.op ) * ( 0.65 + 0.5 * d ), zug.bild ] ); gemalt ++; if ( zahlen.bereit ) zahlen.merk( u, v, p.r * ( 0.55 + 0.75 * d ) ); }
+	const wartet = () => zahlen.an && ! zahlen.bereit; function ansetzen( u, v, d ) { if ( wartet() ) return; const i = nr ++ % 4; tupfe(); zahlen.laufe( true ); fuelle( alt[ i ], sichere ); merke = merke.filter( m => m[ 0 ] !== i ); merke.push( [ i, gemalt, zahlen.bereit ? zahlen.stand() : null ] ); Object.assign( zug, { an: true, u, v, mu: u, mv: v, rest: 0, bild: rnd( 0, 50 ), d } ); setz( u, v, d, rnd( 0, 6 ) ); }
 	function ziehen( u, v, d, schluss = false ) {
 		if ( ! zug.an ) return; const mu = schluss ? u : ( zug.u + u ) / 2, mv = schluss ? v : ( zug.v + v ) / 2, l = Math.hypot( ( mu - zug.mu ) * A, mv - zug.mv ); if ( ! schluss && Math.hypot( ( u - zug.u ) * A, v - zug.v ) < 0.0015 ) { zug.d += ( d - zug.d ) * 0.2; return; }
 		const schritt = PINSEL[ pinsel ].r * 0.24, n = Math.max( 2, Math.ceil( l * 1.15 / schritt * 2 ) ); let x = zug.mu, y = zug.mv;
@@ -8118,7 +8209,7 @@ const malen = ( () => {
 			if ( i === hand ) { halter( i, h ); if ( ! ruhig ) ruhig = _t.clone(); const w = _t.distanceTo( ruhig ); ruhig.lerp( _t, 1 - Math.exp( - dt * ( src.hand ? 14 : 24 ) - w * 30 ) ); _t.copy( ruhig ); } else _t.copy( h.tip ).applyMatrix4( _inv );
 			spitze[ i ].copy( _t );
 			if ( i === hand && wechsel <= 0 ) { // malen
-				const b = aufBlatt( _t ), drin = b.u > - 0.01 && b.u < 1.01 && b.v > - 0.01 && b.v < 1.01, nah = drin && b.d < ( zug.an ? 0.02 : 0.011 ) && b.d > - 0.14; naehe += ( ( drin && b.d < 0.02 && b.d > - 0.14 ? 1 : 0 ) - naehe ) * Math.min( 1, dt * 18 );
+				const b = aufBlatt( _t ), drin = b.u > - 0.01 && b.u < 1.01 && b.v > - 0.01 && b.v < 1.01, nah = drin && ! wartet() && b.d < ( zug.an ? 0.02 : 0.011 ) && b.d > - 0.14; naehe += ( ( drin && b.d < 0.02 && b.d > - 0.14 ? 1 : 0 ) - naehe ) * Math.min( 1, dt * 18 );
 				if ( nah ) { const d = M.clamp( ( 0.014 - b.d ) / 0.045, 0.12, 1 ), v0 = zug.weg; if ( ! zug.an ) { ansetzen( b.u, b.v, d ); touch.buzz?.( i, 0.18, 18 ); } else ziehen( b.u, b.v, d ); gemalt2 = true; if ( ( puls += zug.weg - v0 ) > 0.025 ) { puls = 0; touch.buzz?.( i, 0.05 + 0.08 * d, 12 ); } } else if ( zug.an ) absetzen();
 				_t.addScaledVector( _c.set( 0, 0, 1 ).transformDirection( blatt.matrix ), - b.d * ( drin ? b.d < 0 ? 1 : naehe : 0 ) ); // der Pinsel bleibt auf dem Papier liegen, auch wenn die Hand weiter drückt
 				const p = PINSEL[ pinsel ].o; p.position.copy( _t ); p.quaternion.slerp( _q.setFromUnitVectors( HOCH, _d1.negate() ), 1 - Math.exp( - dt * 22 ) );
@@ -8154,7 +8245,8 @@ const malen = ( () => {
 		if ( da < 1 ) { da = Math.min( 1, da + dt * 2.2 ); const s = 1 - ( 1 - da ) ** 3; group.scale.setScalar( Math.max( 0.02, s ) ); }
 		if ( ! inVR && rest?.spot === spot ) { const s = M.clamp( 1.25 - camera.aspect, 0, 0.78 ) * 0.97 + 0.03, y = pose.yaw; pose.pitch = - 0.47 + s * 0.17; pose.eye.set( EYE0.x + Math.sin( y ) * s, EYE0.y + s * 0.18, EYE0.z + Math.cos( y ) * s ); } else pose.eye.copy( EYE0 ); // hochkant weiter weg, damit alles ins Bild passt
 		const jetzt = an(); if ( jetzt !== war ) { war = jetzt; if ( jetzt ) anfang(); else ende(); }
-		if ( sam.gleich ) belichten(); else if ( reihe.length ) tupfe();
+		if ( sam.gleich ) belichten(); else if ( reihe.length ) tupfe(); else if ( zahlen.schlange.length ) zahlen.laufe();
+		zAn.value += ( ( zahlen.bereit ? 1 : 0 ) - zAn.value ) * Math.min( 1, dt * 2.2 );
 		skizze.value += ( ( sam.bereit && zeigSkizze ? 1 : 0 ) - skizze.value ) * Math.min( 1, dt * 1.6 );
 		if ( wechsel > 0 ) { const v = wechsel; wechsel = Math.max( 0, wechsel - dt * 1.15 ); if ( v > 1 && wechsel <= 1 ) neuesBlatt(); const k = wechsel > 1 ? 2 - wechsel : wechsel, e = k * k * ( 3 - 2 * k ); bogen.position.set( wechsel > 1 ? - e * 0.62 : 0, wechsel > 1 ? e * 0.05 : - e * 0.08, e * 0.12 ); bogen.rotation.z = wechsel > 1 ? e * 0.35 : 0; bogen.scale.setScalar( wechsel > 1 ? 1 - e * 0.55 : 1 - e * 0.96 ); }
 		if ( jetzt ) { if ( inVR ) vr( dt ); else desk( dt ); }
@@ -8163,7 +8255,7 @@ const malen = ( () => {
 	}
 	// eine Taste am Bildschirm, damit F nicht Steine wirft
 	const album = { neu: null, zeig: null }, text = () => an() && ! inVR ? gemalt >= 12 ? 'Fertig: ins Skizzenbuch' : 'Skizzenbuch ansehen' : null, act = () => { if ( gemalt >= 12 ) fertig(); else album.zeig?.(); };
-	return { audio, album, PLATZ, PINSEL, FARBEN, group, blatt, brett, dinge, spot, spitze, sam, zug, farbe, vorlage, sicht, TUN, an, text, act, update, aufstellen, zu, greif, nimm, mische, wasche, zurueck, fertig, bild, stelle, suche, triff, ansetzen, ziehen, absetzen, neuesBlatt, haelt: i => i === hand && hand >= 0 && an(), faengt: () => maus.id !== null, get hier() { return hier; }, get gemalt() { return gemalt; }, get hand() { return hand; }, get pinsel() { return pinsel; }, get bunt() { return bunt; } };
+	return { audio, album, zahlen, PLATZ, PINSEL, FARBEN, group, blatt, brett, dinge, spot, spitze, sam, zug, farbe, vorlage, sicht, TUN, an, text, act, update, aufstellen, zu, greif, nimm, mische, wasche, zurueck, fertig, bild, stelle, suche, triff, ansetzen, ziehen, absetzen, neuesBlatt, haelt: i => i === hand && hand >= 0 && an(), faengt: () => maus.id !== null, get hier() { return hier; }, get gemalt() { return gemalt; }, get hand() { return hand; }, get pinsel() { return pinsel; }, get bunt() { return bunt; } };
 } )();
 
 // --- Egoperspektive am PC -------------------------------------------------
@@ -10695,6 +10787,7 @@ const ritual = ( () => {
 		if ( flow ) { _b.copy( cup.position ).setY( cup.position.y + lv ); jet.position.copy( _a ); _b.sub( _a ); const l = _b.length(); jet.scale.set( 1, l, 1 ); jet.quaternion.setFromUnitVectors( _c.set( 0, - 1, 0 ), _b.divideScalar( l ) ); }
 
 		// Laternen in der Hand
+		if ( lamp && lamp.t > 1.5 && ( place.now !== 'lichtung' || steig.on || rest && rest.spot !== SPOTS.steg || pondDist( camera.position.x, camera.position.z ) > 7 ) ) { lamp.state = 'back'; lamp = null; } // wer weggeht, lässt sie am Steg zurück
 		if ( lamp ) { cam( 0.2, - 0.3, - 0.62 ); lamp.t += 0; lamp.p.lerpVectors( lamp.from, _a, M.smoothstep( lamp.t, 0, 0.5 ) ); lamp.yaw = Math.atan2( U.eye.value.x - lamp.p.x, U.eye.value.z - lamp.p.z ) + 0.4; }
 		for ( let i = 0; i < 2; i ++ ) { const b = inHand[ i ]; if ( b && pastime.handAt( i, _a, _q ) ) { _a.y -= 0.1; _b.set( 0, 0, - 1 ).applyQuaternion( _q ); b.p.lerpVectors( b.from, _a, M.smoothstep( b.t, 0, 0.35 ) ); b.yaw = Math.atan2( _b.x, _b.z ); } }
 		sail( dt );
